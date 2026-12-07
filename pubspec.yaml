@@ -1,0 +1,31 @@
+name: kevintexts
+description: "A household texting app, with Kevin."
+publish_to: 'none'
+# The release tag sets the version and the build number (scripts/build-apk.sh).
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+dependencies:
+  flutter:
+    sdk: flutter
+  # Kevin's login is kept in Android's encrypted storage.
+  flutter_secure_storage: ^11.2.0
+  # The app's own storage: AES-256 only, no RSA (packages/secure_box).
+  secure_box:
+    path: packages/secure_box
+  material_ui: ^1.12.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^6.0.0
+flutter:
+  uses-material-design: true
+  # A build for a server with its own CA adds assets/server_ca.crt here
+  # (lib/main.dart, Relay.kt). Without it the app trusts the public CAs.
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito.ttf

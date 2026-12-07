@@ -1,0 +1,230 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Kevin and secure chat: the home server. Plain texts do not use this. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Secure chat stays connected while the app is closed, so a new
+         message can show as a notification (SecureService.kt). It starts
+         again after the phone restarts. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
+    <!-- "Check all chats again" keeps running when the person leaves the
+         app (RescanService.kt), with a notification and a Stop button. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- A tablet with no phone part can still install the app. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false"/>
+    <!-- Read, send and get plain texts. The app is the phone's texting app. -->
+    <uses-permission android:name="android.permission.READ_SMS"/>
+    <uses-permission android:name="android.permission.SEND_SMS"/>
+    <uses-permission android:name="android.permission.RECEIVE_SMS"/>
+    <!-- Picture and group texts (MMS). -->
+    <uses-permission android:name="android.permission.RECEIVE_MMS"/>
+    <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH"/>
+    <!-- Android checks that the texting app holds the "read cell
+         broadcasts" app-op. Without it, Android logged that this app "lost
+         android:read_cell_broadcasts", and asking Android which app is the
+         texting app gave no answer. The SMS role
+         grants it only to an app that asks for it. (The pictures fetched
+         again at every start were a different bug: see
+         TextStore.dropNoticeOf.) -->
+    <uses-permission android:name="android.permission.READ_CELL_BROADCASTS"/>
+    <!-- Which SIM a picture text is for, and this phone's own number: a
+         group text lists every member, and the phone itself is not one of
+         "the others". -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
+    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS"/>
+    <!-- Keep the phone awake for the seconds a picture text takes to fetch. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- Show a name, not only a number. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS"/>
+    <!-- Tell the person that a text came (Android 13+ asks). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- A private chat opens only after a fingerprint or the phone's PIN.
+         The phone does the check; the app gets only yes or no. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <!-- Texts stay on this phone. allowBackup stops cloud backup on old
+         phones; on Android 12 and newer, res/xml/data_extraction_rules.xml
+         stops cloud backup and the copy to a new phone. -->
+    <application
+        android:label="Kevin Texts"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <!-- Specifies an Android theme to apply to this Activity as soon as
+                 the Android process has started. This theme is visible to the user
+                 while the Flutter UI initializes. After that, this theme continues
+                 to determine the Window background behind the Flutter UI. -->
+            <meta-data
+              android:name="io.flutter.embedding.android.NormalTheme"
+              android:resource="@style/NormalTheme"
+              />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- "Send a text to this number" from another app. The phone
+                 needs this before it offers the app as the texting app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SENDTO"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="sms"/>
+                <data android:scheme="smsto"/>
+                <data android:scheme="mms"/>
+                <data android:scheme="mmsto"/>
+            </intent-filter>
+            <!-- The share menu of other apps: words, links, pictures and
+                 a video (ShareIn.kt). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="video/*"/>
+            </intent-filter>
+            <!-- "New conversation" on the app icon, and chat faces at the top
+                 of the share menu (shortcuts.xml, ChatShortcuts.kt). -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts"/>
+        </activity>
+        <!-- The phone's video player opens a video of a picture text
+             through this, one copy at a time (Videos.viewIntent). Not
+             exported: only the one link the app hands over can be read. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.videos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/video_paths"/>
+        </provider>
+        <!-- The four doors below make the app able to be the phone's texting
+             app (Receivers.kt). Each one can be opened only by the phone
+             itself: the permission on it is one that no normal app holds. -->
+        <receiver
+            android:name=".SmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_DELIVER"/>
+            </intent-filter>
+        </receiver>
+        <!-- The phone company's note that a picture text is waiting. The
+             library's receiver reads it and asks the phone to fetch the text. -->
+        <receiver
+            android:name="com.android.mms.transaction.PushReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_WAP_PUSH">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.WAP_PUSH_DELIVER"/>
+                <data android:mimeType="application/vnd.wap.mms-message"/>
+            </intent-filter>
+        </receiver>
+        <service android:name="com.android.mms.transaction.TransactionService" android:exported="false"/>
+        <!-- The library finds these two by their taskAffinity. They are for
+             this app only: the phone answers through a PendingIntent that
+             this app made. -->
+        <receiver
+            android:name=".MmsDownloaded"
+            android:exported="false"
+            android:taskAffinity="com.klinker.android.messaging.MMS_RECEIVED"/>
+        <receiver
+            android:name=".MmsSent"
+            android:exported="false"
+            android:taskAffinity="com.klinker.android.messaging.MMS_SENT"/>
+        <service
+            android:name=".HeadlessSmsSendService"
+            android:exported="true"
+            android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.RESPOND_VIA_MESSAGE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="sms"/>
+                <data android:scheme="smsto"/>
+                <data android:scheme="mms"/>
+                <data android:scheme="mmsto"/>
+            </intent-filter>
+        </service>
+        <!-- The chat widget (ChatWidget.kt): one square that opens one chat.
+             The phone's home screen is the one that talks to it. -->
+        <receiver
+            android:name=".ChatWidget"
+            android:exported="true"
+            android:label="@string/chat_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/chat_widget_info"/>
+        </receiver>
+        <!-- Exported because the launcher starts it to set up a new chat
+             widget (APPWIDGET_CONFIGURE). It refuses a missing widget id and
+             returns only that id, never chat data.
+             nosemgrep: java.android.security.exported_activity.exported_activity -->
+        <activity
+            android:name=".ChatWidgetChoose"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.DeviceDefault.Light.DarkActionBar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/>
+            </intent-filter>
+        </activity>
+        <!-- Secure chat while the app is closed. For this app only. -->
+        <service
+            android:name=".SecureService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging"/>
+        <!-- "Check all chats again" in the background. For this app only. -->
+        <service
+            android:name=".RescanService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"/>
+        <!-- Keeps the app running while Kevin checks a new text for spam
+             (SpamRunner.kt). Only the phone's job system may start it. -->
+        <service
+            android:name=".SpamJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+            </intent-filter>
+        </receiver>
+        <!-- For this app only: send reports and notification buttons. -->
+        <receiver android:name=".SentReceiver" android:exported="false"/>
+        <receiver android:name=".DeliveredReceiver" android:exported="false"/>
+        <receiver android:name=".NotificationActionReceiver" android:exported="false"/>
+        <!-- Don't delete the meta-data below.
+             This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+    <!-- Required to query activities that can process text, see:
+         https://developer.android.com/training/package-visibility and
+         https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
+
+         In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT"/>
+            <data android:mimeType="text/plain"/>
+        </intent>
+    </queries>
+</manifest>

@@ -1,0 +1,958 @@
+// The phone's plain texts (SMS). The other end of this line is the Android
+// side: android/.../TextsBridge.kt. Nothing here talks to a server.
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
+/// What the app may do on this phone right now.
+class TextsStatus {
+  const TextsStatus({
+    required this.isDefault,
+    required this.canRead,
+    required this.canSend,
+    required this.canContacts,
+    required this.canNotify,
+    this.knowsOwnNumber = true,
+    this.version,
+  });
+
+  /// The app's version, for Settings.
+  final String? version;
+
+  /// The phone's main texting app. Only that app gets new texts.
+  final bool isDefault;
+  final bool canRead, canSend, canContacts, canNotify;
+
+  /// Ready to show and send texts.
+  /// False if neither the SIM nor the person told the app this phone's
+  /// number. Group texts need it.
+  final bool knowsOwnNumber;
+
+  bool get ready => isDefault && canRead && canSend;
+
+  static TextsStatus fromMap(Map<Object?, Object?> m) => TextsStatus(
+    isDefault: m['isDefault'] == true,
+    canRead: m['canRead'] == true,
+    canSend: m['canSend'] == true,
+    canContacts: m['canContacts'] == true,
+    canNotify: m['canNotify'] == true,
+    knowsOwnNumber: m['knowsOwnNumber'] != false,
+    version: m['version'] is String ? m['version'] as String : null,
+  );
+}
+
+/// One chat for a rescan: its id and its one phone number.
+typedef RescanChat = ({int id, String number});
+
+/// Where the background rescan stands (RescanJob.status in Kotlin).
+class RescanStatus {
+  const RescanStatus({
+    this.running = false,
+    this.stopping = false,
+    this.done = 0,
+    this.all = 0,
+    this.words,
+    this.finished = 0,
+  });
+
+  final bool running;
+
+  /// The person tapped Stop; the chats Kevin checks now still end.
+  final bool stopping;
+  final int done;
+  final int all;
+
+  /// The end words of the last rescan, if one ended.
+  final String? words;
+
+  /// When the last rescan ended, in ms (0: none since the app started).
+  final int finished;
+}
+
+/// One chat in the list.
+class ChatThread {
+  const ChatThread({
+    required this.id,
+    required this.date,
+    required this.addresses,
+    required this.names,
+    required this.snippet,
+    required this.unread,
+    this.pinned = false,
+    this.pinRank = 0,
+    this.groupName,
+  });
+
+  final int id;
+  final DateTime date;
+
+  /// The name the person gave this group, if any. Only on this phone.
+  final String? groupName;
+
+  /// The phone numbers in the chat. More than one for a group.
+  final List<String> addresses;
+
+  /// A contact's name for each number, or the number itself.
+  final List<String> names;
+  final String snippet;
+  final int unread;
+
+  /// The person pinned it to the top of the list.
+  final bool pinned;
+
+  /// Where it is among the pinned chats: 0 is the top. The person sets the
+  /// order by dragging.
+  final int pinRank;
+
+  ChatThread copyWith({bool? pinned, int? pinRank}) => ChatThread(
+    id: id,
+    date: date,
+    addresses: addresses,
+    names: names,
+    snippet: snippet,
+    unread: unread,
+    pinned: pinned ?? this.pinned,
+    pinRank: pinRank ?? this.pinRank,
+    groupName: groupName,
+  );
+
+  /// The group's name, or the names of its people (Logic.chatTitle).
+  String get title =>
+      groupName ?? (names.isEmpty ? 'No number' : names.join(', '));
+
+  static ChatThread fromMap(Map<Object?, Object?> m) => ChatThread(
+    id: _int(m['id']),
+    date: DateTime.fromMillisecondsSinceEpoch(_int(m['date'])),
+    addresses: _strings(m['addresses']),
+    names: _strings(m['names']),
+    snippet: '${m['snippet'] ?? ''}',
+    unread: _int(m['unread']),
+    pinned: m['pinned'] == true,
+    pinRank: _int(m['pinRank']),
+    groupName: m['groupName'] is String ? m['groupName'] as String : null,
+  );
+}
+
+enum TextState { done, sending, failed }
+
+/// One attached file of a picture text.
+class TextPart {
+  const TextPart(this.id, this.mime, this.name);
+  final int id;
+  final String mime, name;
+  bool get isImage => mime.startsWith('image/');
+  bool get isVideo => mime.startsWith('video/');
+}
+
+/// A picture or a video the person chose to send. The phone keeps the file
+/// itself under [token]; [small] is a little picture of it for the screen.
+class Picked {
+  const Picked(this.token, this.small, {this.video = false});
+  final int token;
+  final Uint8List small;
+
+  /// A video fills a whole text: it goes on its own.
+  final bool video;
+}
+
+/// The picked video is too long for one text, even made small.
+class VideoTooLong implements Exception {
+  const VideoTooLong(this.seconds);
+
+  /// About the longest video that fits, in seconds.
+  final int seconds;
+}
+
+/// Words for a video that does not fit in a text. [seconds] 0: its length
+/// fits, but it could not be made small enough.
+String videoTooLongWords(int seconds) {
+  if (seconds <= 0) {
+    return 'That video could not be made small enough for a text. Try a shorter one.';
+  }
+  final minutes = seconds ~/ 60;
+  final rest = seconds % 60;
+  final most = minutes == 0
+      ? '$seconds seconds'
+      : rest == 0
+      ? '$minutes minute${minutes == 1 ? '' : 's'}'
+      : '$minutes min $rest s';
+  return 'That video is too long for a text. A text can hold about $most of video.';
+}
+
+/// Words and pictures typed in a chat and not sent yet.
+class UnsentDraft {
+  const UnsentDraft(this.words, this.pictures);
+  final String words;
+  final List<Picked> pictures;
+}
+
+/// The chats that are open now, by chat key (`t:<thread>`, `s:<room>`),
+/// each with a way to take its unsent draft. A chat that is opened again
+/// (a share, a notification) keeps those words instead of losing them.
+final openDrafts = <String, UnsentDraft Function()>{};
+
+/// The draft of a chat that had [old] in its box and gets [words] and
+/// [pictures] now: the old ones first. [left] are the pictures past the
+/// five a text holds; they are not used.
+({String? words, List<Picked> pictures, List<Picked> left}) mergeDraft(
+  UnsentDraft? old,
+  String? words,
+  List<Picked> pictures,
+) {
+  final oldWords = old?.words.trim() ?? '';
+  final newWords = words?.trim() ?? '';
+  String? merged;
+  if (oldWords.isEmpty) {
+    merged = words;
+  } else if (newWords.isEmpty) {
+    merged = old!.words;
+  } else {
+    merged = '$oldWords\n$newWords';
+  }
+  final kept = <Picked>[];
+  final left = <Picked>[];
+  for (final p in [...?old?.pictures, ...pictures]) {
+    if (fitsWith(kept, p)) {
+      kept.add(p);
+    } else {
+      left.add(p);
+    }
+  }
+  return (words: merged, pictures: kept, left: left);
+}
+
+/// True if [next] can go in one text with [chosen]: at most five pictures,
+/// or one video on its own.
+bool fitsWith(List<Picked> chosen, Picked next) {
+  if (chosen.isEmpty) return true;
+  if (next.video || chosen.any((p) => p.video)) return false;
+  return chosen.length < 5;
+}
+
+/// One text in a chat.
+class TextMessage {
+  const TextMessage({
+    required this.id,
+    required this.threadId,
+    required this.address,
+    required this.body,
+    required this.date,
+    required this.mine,
+    required this.state,
+    this.mms = false,
+    this.waiting = false,
+    this.delivered = false,
+    this.error = 0,
+    this.parts = const [],
+  });
+
+  final int id, threadId;
+  final String address, body;
+  final DateTime date;
+
+  /// The user sent it.
+  final bool mine;
+  final TextState state;
+
+  /// A picture or group text. Its [id] is not in the same list as a plain
+  /// text's id, so the two are told apart by this.
+  final bool mms;
+
+  /// The phone company holds it and the phone has not fetched it yet.
+  final bool waiting;
+
+  /// The phone company reported that it arrived (delivery reports on).
+  final bool delivered;
+
+  /// Why the phone did not send it ([whyNotSent]); 0 or -1 for no reason.
+  final int error;
+  final List<TextPart> parts;
+
+  /// One name for this text in a list, different for a plain text and a
+  /// picture text with the same [id].
+  String get key => '${mms ? 'm' : 's'}$id';
+
+  static TextMessage fromMap(Map<Object?, Object?> m) => TextMessage(
+    id: _int(m['id']),
+    threadId: _int(m['thread']),
+    address: '${m['address'] ?? ''}',
+    body: '${m['body'] ?? ''}',
+    date: DateTime.fromMillisecondsSinceEpoch(_int(m['date'])),
+    mine: m['mine'] == true,
+    state: switch (m['state']) {
+      'failed' => TextState.failed,
+      'sending' => TextState.sending,
+      _ => TextState.done,
+    },
+    mms: m['mms'] == true,
+    waiting: m['waiting'] == true,
+    delivered: m['delivered'] == true,
+    error: _int(m['error']),
+    parts: [
+      for (final p in m['parts'] is List ? m['parts'] as List : const [])
+        if (p is Map)
+          TextPart(_int(p['id']), '${p['mime'] ?? ''}', '${p['name'] ?? ''}'),
+    ],
+  );
+}
+
+/// A failed text's code: the phone never said how it went (Logic.kt).
+const noAnswer = -2;
+
+/// The reason a plain text did not go out, for the person, with its code.
+/// Null if the phone gave no reason. 1 and up are Android's own codes
+/// (SmsManager.RESULT_...); -2 and -3 are this app's (Logic.kt). -1 is
+/// Android's "no code", and what older versions of this app saved.
+String? whyNotSent(int code) {
+  if (code == 0 || code == -1) return null;
+  final words = switch (code) {
+    noAnswer => 'It may have been sent: the phone did not say.',
+    -3 => 'The phone refused it.',
+    2 => 'The phone\'s radio is off. Check airplane mode.',
+    4 => 'There is no cell service.',
+    5 || 106 => 'Too many texts in a short time. Wait a while.',
+    6 => 'The SIM only allows some numbers.',
+    7 || 8 => 'The phone does not allow texts to this short number.',
+    // Airplane mode gives 100 on some phones (seen on Android 11).
+    9 || 100 =>
+      'The phone\'s radio is off or not ready. Check airplane mode, then '
+          'restart the phone.',
+    10 || 102 => 'The phone company refused it.',
+    17 || 112 || 116 => 'The phone company\'s network had a problem.',
+    20 || 117 => 'The phone company or SIM does not allow it.',
+    32 => 'No SIM is chosen for texts. Check the SIM settings.',
+    120 => 'There is no SIM.',
+    122 => 'The phone company blocks texts for now.',
+    _ => 'The phone could not send it.',
+  };
+  return '$words (Code $code)';
+}
+
+class Contact {
+  const Contact(this.name, this.number);
+  final String name, number;
+}
+
+/// Why the app was opened: from a notification, or to write to a number.
+class Launch {
+  const Launch({
+    this.threadId,
+    this.to = const [],
+    this.body,
+    this.share = false,
+    this.pictures = const [],
+    this.videos = 0,
+    this.failed = 0,
+    this.more = 0,
+    this.newChat = false,
+    this.alone = 0,
+    this.tooLong,
+  });
+  final int? threadId;
+  final List<String> to;
+  final String? body;
+
+  /// From another app's share menu. [threadId] is set when the person
+  /// tapped a chat's face there; if not, they pick the chat.
+  final bool share;
+
+  /// Shared pictures, ready to send (tokens, as from [TextsApi.pickPicture]).
+  final List<Picked> pictures;
+
+  /// Shared files that were left out: videos past the one a text holds,
+  /// files that could not be read, pictures past the five a text holds, and
+  /// pictures left out because a video goes on its own ([alone]).
+  final int videos, failed, more, alone;
+
+  /// Set when the shared video was too long: about the longest that fits,
+  /// in seconds.
+  final int? tooLong;
+
+  /// The app icon's "New conversation": pick who to text.
+  final bool newChat;
+
+  static Launch? fromMap(Map<Object?, Object?>? m) {
+    if (m == null) return null;
+    if (m['share'] == true) return _shareFromMap(m);
+    if (m['new'] == true) return const Launch(newChat: true);
+    final thread = m['thread'];
+    final to = _strings(m['to']);
+    // A widget names the chat and, in case that chat is gone, its numbers.
+    if (thread is int) return Launch(threadId: thread, to: to);
+    final body = m['body'];
+    if (to.isEmpty && body is! String) return null;
+    return Launch(to: to, body: body is String ? body : null);
+  }
+}
+
+/// A share from another app (ShareIn.kt).
+Launch _shareFromMap(Map<Object?, Object?> m) {
+  final thread = m['thread'];
+  final body = m['body'];
+  final pictures = <Picked>[];
+  final raw = m['pictures'];
+  if (raw is List) {
+    for (final p in raw) {
+      if (p is! Map) continue;
+      final token = p['token'], small = p['small'];
+      if (token is int && small is Uint8List) {
+        pictures.add(Picked(token, small, video: p['video'] == true));
+      }
+    }
+  }
+  return Launch(
+    threadId: thread is int ? thread : null,
+    body: body is String ? body : null,
+    share: true,
+    pictures: pictures,
+    videos: _int(m['videos']),
+    failed: _int(m['failed']),
+    more: _int(m['more']),
+    alone: _int(m['alone']),
+    tooLong: m['tooLong'] is int ? m['tooLong'] as int : null,
+  );
+}
+
+int _int(Object? v) => v is int ? v : 0;
+List<String> _strings(Object? v) => v is List
+    ? [
+        for (final x in v)
+          if (x is String) x,
+      ]
+    : const [];
+
+/// The answer to "prove it is you".
+enum Unlock {
+  ok,
+
+  /// Not proved: a wrong try, or the person closed the question.
+  no,
+
+  /// The phone has no screen lock, so it can't ask.
+  noLock,
+}
+
+/// What the screens need from the phone's texts. Tests use a fake one.
+abstract interface class TextsApi {
+  /// Fires when a text arrives, is sent, is read, or is deleted.
+  Stream<void> get changes;
+
+  /// Fires when the open app is asked to show something. Then [takeLaunch].
+  Stream<void> get launches;
+  Future<TextsStatus> status();
+
+  /// Ask the phone to make this its texting app. True if it now is.
+  Future<bool> requestDefault();
+
+  /// Ask for what is still missing. True if the app may read texts.
+  Future<bool> requestPermissions();
+  Future<Launch?> takeLaunch();
+
+  /// The chats, newest first. [limit]: only the newest that many, plus all
+  /// pinned chats. That one is quick, for the first look at the list.
+  Future<List<ChatThread>> threads({int? limit});
+
+  /// The newest [limit] texts of a chat, oldest first.
+  Future<List<TextMessage>> messages(int threadId, {int limit});
+
+  /// Send to one person or to a group. With [pictures] (tokens from
+  /// [pickPicture]) or more than one person, it goes as a picture text.
+  /// [thread]: the chat, so it shows in the phone's share menu.
+  /// False if the phone did not take the text at all.
+  Future<bool> send(
+    List<String> addresses,
+    String body, {
+    List<int> pictures,
+    int? thread,
+  });
+  Future<void> markRead(int threadId);
+  Future<void> deleteThread(int threadId);
+
+  /// Hide the app from screenshots and screen recorders, or show it again.
+  /// On while a private chat is on the screen.
+  Future<void> setSecure(bool on);
+
+  /// Ask the person to prove it is them: a fingerprint, or the phone's PIN.
+  /// The phone asks. The app gets only the answer.
+  Future<Unlock> unlock();
+
+  /// Open a link from a text in the browser or a maps app, after the person
+  /// said yes. Only web links and "geo:" map spots. False if nothing can
+  /// open it.
+  Future<bool> openLink(String url);
+
+  /// The name the person gave a group chat, or null.
+  Future<String?> groupName(int threadId);
+
+  /// Name a group chat, or take its name away (null). Only this phone knows
+  /// the name. Gives the name as it was saved.
+  Future<String?> setGroupName(int threadId, String? name);
+
+  /// Keep a chat at the top of the list, or let it go.
+  Future<void> setPinned(int threadId, bool on);
+
+  /// Put the pinned chats in this order, top first. A new pin goes to the
+  /// bottom of the pins.
+  Future<void> setPinOrder(List<int> threadIds);
+
+  /// True only if the app may read the contacts and [number] is in none of
+  /// them. False when in doubt.
+  Future<bool> isStranger(String number);
+
+  /// The first [limit] plain texts that came in on a chat, oldest first.
+  Future<List<TextMessage>> firstIncoming(int threadId, int limit);
+
+  /// Reactions this phone knows for sure in one chat (see ReactionLink).
+  Future<Map<String, String>> reactionLinks(int threadId);
+
+  /// Save a reaction link, or remove it ([value] null).
+  Future<void> setReactionLink(int threadId, String link, String? value);
+
+  /// The phone's own block list.
+  Future<List<String>> blocked();
+
+  /// Put a number on the phone's block list. False if the phone said no.
+  Future<bool> block(String number);
+  Future<void> unblock(String number);
+
+  /// One of the app's own settings, or null if it was never set.
+  Future<String?> setting(String key);
+  Future<void> setSetting(String key, String? value);
+
+  /// Mark chat [threadId] as sent to Kevin for a spam check ("asked"), as
+  /// one more try, only if [spamOpen]. Gives the try's ticket, or null:
+  /// another check has it, or had it.
+  Future<int?> claimSpam(int threadId);
+
+  /// The try with [ticket] got Kevin's [mark]. Saved only if that try still
+  /// owns the chat (a mark the person set meanwhile stays). Gives back the
+  /// chat's mark after it.
+  Future<String?> answerSpam(int threadId, int ticket, String mark);
+
+  /// The try with [ticket] got no answer: if it still owns the chat, the
+  /// chat may be tried again (or stays "asked" after its last try).
+  Future<bool> releaseSpam(int threadId, int ticket);
+
+  /// Kevin may check chat [threadId] now: no answer yet (a try that was
+  /// killed counts as none), and tries left.
+  Future<bool> spamOpen(int threadId);
+
+  /// Every chat's spam mark (see spamKey), by chat id.
+  Future<Map<int, String>> spamMarks();
+
+  /// Write one line in the phone's spam history (SpamLog.kt): fixed words,
+  /// never a text or a number. It never fails.
+  Future<void> logSpam(int threadId, String event);
+
+  /// Start "Check all chats again" in the background (RescanService.kt).
+  /// False: one runs already, or Android did not allow it.
+  Future<bool> startRescan(List<RescanChat> chats);
+
+  /// Where the background rescan stands.
+  Future<RescanStatus> rescanStatus();
+
+  /// Stop the background rescan after the chats Kevin checks now.
+  Future<void> stopRescan();
+
+  /// Forget chat [threadId]'s spam check (mark and tries), for a rescan.
+  /// False: a check of it runs now, and nothing changed.
+  Future<bool> resetSpam(int threadId);
+
+  /// The archived chats: key (see archiveKey) to the chat's unread count
+  /// when it was archived.
+  Future<Map<String, int>> archived();
+
+  /// Archive a chat with its unread count now, or bring it back (null).
+  Future<void> setArchived(String key, int? unread);
+  Future<void> deleteMessage(int id, {bool mms});
+
+  /// The chat for these phone numbers. The phone makes one if there is none.
+  Future<int> threadFor(List<String> addresses);
+
+  /// Let the person choose a picture or a video to send. Null if they chose
+  /// none. A video is made small first (it takes some seconds); one that
+  /// can't fit even then throws [VideoTooLong].
+  Future<Picked?> pickPicture();
+
+  /// Forget a chosen picture that will not be sent.
+  Future<void> dropPicture(int token);
+
+  /// A picture of a picture text, made small: its long side is near [side].
+  Future<Uint8List?> part(int id, {int side});
+
+  /// A little picture of a picture text's video: its first frame.
+  Future<Uint8List?> videoThumb(int id);
+
+  /// Play a picture text's video in the phone's video player. False if it
+  /// could not be read.
+  Future<bool> openVideo(int id);
+
+  /// Delete the copies made for the video player (a chat closes).
+  Future<void> forgetVideoCopies();
+
+  /// This phone's own number, typed by the person. Null forgets it.
+  Future<void> setOwnNumber(String? number);
+
+  /// How many picture texts the phone company holds that the phone could
+  /// not fetch yet.
+  Future<int> waitingPictureTexts();
+
+  /// Try again to fetch them.
+  Future<void> fetchWaiting();
+
+
+  /// Tell the phone which chat is on the screen, so it shows no
+  /// notification for it. Null: no chat is on the screen.
+  Future<void> setOpenThread(int? threadId);
+  Future<List<Contact>> contacts();
+}
+
+class Texts implements TextsApi {
+  Texts() {
+    _methods.setMethodCallHandler((call) async {
+      if (call.method == 'launch') _launches.add(null);
+    });
+  }
+
+  static const _methods = MethodChannel('io.github.kevin_the_llm.kevintexts/texts');
+  static const _events = EventChannel('io.github.kevin_the_llm.kevintexts/changes');
+  final _launches = StreamController<void>.broadcast();
+
+  @override
+  late final Stream<void> changes = _events.receiveBroadcastStream().map<void>(
+    (_) {},
+  );
+
+  @override
+  Stream<void> get launches => _launches.stream;
+
+  @override
+  Future<TextsStatus> status() async => TextsStatus.fromMap(
+    await _methods.invokeMapMethod<Object?, Object?>('status') ?? const {},
+  );
+
+  @override
+  Future<bool> requestDefault() async =>
+      await _methods.invokeMethod<bool>('requestDefault') ?? false;
+
+  @override
+  Future<bool> requestPermissions() async =>
+      await _methods.invokeMethod<bool>('requestPermissions') ?? false;
+
+  @override
+  Future<Launch?> takeLaunch() async => Launch.fromMap(
+    await _methods.invokeMapMethod<Object?, Object?>('takeLaunch'),
+  );
+
+  @override
+  Future<List<ChatThread>> threads({int? limit}) async => [
+    for (final m
+        in await _methods.invokeListMethod<Object?>('threads', {
+              'limit': limit,
+            }) ??
+            const [])
+      if (m is Map) ChatThread.fromMap(m),
+  ];
+
+  @override
+  Future<List<TextMessage>> messages(int threadId, {int limit = 200}) async => [
+    for (final m
+        in await _methods.invokeListMethod<Object?>('messages', {
+              'thread': threadId,
+              'limit': limit,
+            }) ??
+            const [])
+      if (m is Map) TextMessage.fromMap(m),
+  ];
+
+  @override
+  Future<bool> send(
+    List<String> addresses,
+    String body, {
+    List<int> pictures = const [],
+    int? thread,
+  }) async =>
+      await _methods.invokeMethod<bool>('send', {
+        'addresses': addresses,
+        'body': body,
+        'pictures': pictures,
+        'thread': ?thread,
+      }) ??
+      false;
+
+  @override
+  Future<void> markRead(int threadId) =>
+      _methods.invokeMethod<void>('markRead', {'thread': threadId});
+
+  @override
+  Future<void> deleteThread(int threadId) =>
+      _methods.invokeMethod<void>('deleteThread', {'thread': threadId});
+
+  @override
+  Future<void> setSecure(bool on) =>
+      _methods.invokeMethod<void>('setSecure', {'on': on});
+
+  @override
+  Future<Unlock> unlock() async {
+    try {
+      return switch (await _methods.invokeMethod<String>('unlock')) {
+        'ok' => Unlock.ok,
+        'noLock' => Unlock.noLock,
+        // Any other answer is a no.
+        _ => Unlock.no,
+      };
+    } catch (_) {
+      return Unlock.no;
+    }
+  }
+
+  @override
+  Future<bool> openLink(String url) async {
+    try {
+      return await _methods.invokeMethod<bool>('openLink', {'url': url}) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<Map<String, String>> reactionLinks(int threadId) async {
+    final m = await _methods.invokeMapMethod<String, Object?>('reactionLinks', {
+      'thread': threadId,
+    });
+    return {
+      for (final e in (m ?? const {}).entries)
+        if (e.value is String) e.key: e.value as String,
+    };
+  }
+
+  @override
+  Future<void> setReactionLink(int threadId, String link, String? value) =>
+      _methods.invokeMethod<void>('setReactionLink', {
+        'thread': threadId,
+        'link': link,
+        'value': value,
+      });
+
+  @override
+  Future<bool> isStranger(String number) async {
+    try {
+      return await _methods.invokeMethod<bool>('isStranger', {
+            'number': number,
+          }) ==
+          true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<List<TextMessage>> firstIncoming(int threadId, int limit) async => [
+    for (final m
+        in await _methods.invokeListMethod<Object?>('firstIncoming', {
+              'thread': threadId,
+              'limit': limit,
+            }) ??
+            const [])
+      if (m is Map) TextMessage.fromMap(m),
+  ];
+
+  @override
+  Future<List<String>> blocked() async => [
+    for (final n
+        in await _methods.invokeListMethod<Object?>('blocked') ?? const [])
+      if (n is String) n,
+  ];
+
+  @override
+  Future<bool> block(String number) async =>
+      await _methods.invokeMethod<bool>('block', {'number': number}) ?? false;
+
+  @override
+  Future<void> unblock(String number) =>
+      _methods.invokeMethod<void>('unblock', {'number': number});
+
+  @override
+  Future<String?> setting(String key) =>
+      _methods.invokeMethod<String>('setting', {'key': key});
+
+  @override
+  Future<void> setSetting(String key, String? value) =>
+      _methods.invokeMethod<void>('setSetting', {'key': key, 'value': value});
+
+  @override
+  Future<int?> claimSpam(int threadId) async {
+    final ticket = await _methods.invokeMethod<int>('claimSpam', {
+      'thread': threadId,
+    });
+    return ticket == null || ticket <= 0 ? null : ticket;
+  }
+
+  @override
+  Future<String?> answerSpam(int threadId, int ticket, String mark) =>
+      _methods.invokeMethod<String>('answerSpam', {
+        'thread': threadId,
+        'ticket': ticket,
+        'mark': mark,
+      });
+
+  @override
+  Future<bool> spamOpen(int threadId) async =>
+      await _methods.invokeMethod<bool>('spamOpen', {'thread': threadId}) ??
+      false;
+
+  @override
+  Future<bool> releaseSpam(int threadId, int ticket) async =>
+      await _methods.invokeMethod<bool>('releaseSpam', {
+        'thread': threadId,
+        'ticket': ticket,
+      }) ??
+      false;
+
+  @override
+  Future<void> logSpam(int threadId, String event) async {
+    try {
+      await _methods.invokeMethod<void>('logSpam', {
+        'thread': threadId,
+        'event': event,
+      });
+    } catch (_) {
+      // The history is a help for a bug report, never a reason to stop.
+    }
+  }
+
+  @override
+  Future<bool> startRescan(List<RescanChat> chats) async =>
+      await _methods.invokeMethod<bool>('startRescan', {
+        'ids': [for (final c in chats) c.id],
+        'numbers': [for (final c in chats) c.number],
+      }) ??
+      false;
+
+  @override
+  Future<RescanStatus> rescanStatus() async {
+    final m = await _methods.invokeMapMethod<String, Object?>('rescanStatus');
+    if (m == null) return const RescanStatus();
+    int number(Object? v) => v is num ? v.toInt() : 0;
+    return RescanStatus(
+      running: m['running'] == true,
+      stopping: m['stopping'] == true,
+      done: number(m['done']),
+      all: number(m['all']),
+      words: m['words'] as String?,
+      finished: number(m['finished']),
+    );
+  }
+
+  @override
+  Future<void> stopRescan() => _methods.invokeMethod<void>('stopRescan');
+
+  @override
+  Future<bool> resetSpam(int threadId) async =>
+      await _methods.invokeMethod<bool>('resetSpam', {'thread': threadId}) ??
+      false;
+
+  @override
+  Future<Map<int, String>> spamMarks() async {
+    final m = await _methods.invokeMapMethod<String, Object?>('spamMarks');
+    final marks = <int, String>{};
+    for (final e in (m ?? const {}).entries) {
+      final id = int.tryParse(e.key);
+      final mark = e.value;
+      if (id != null && mark is String) marks[id] = mark;
+    }
+    return marks;
+  }
+
+  @override
+  Future<Map<String, int>> archived() async {
+    final m = await _methods.invokeMapMethod<String, Object?>('archived');
+    return {
+      for (final e in (m ?? const {}).entries)
+        if (e.value is int) e.key: e.value as int,
+    };
+  }
+
+  @override
+  Future<void> setArchived(String key, int? unread) =>
+      _methods.invokeMethod<void>('setArchived', {'key': key, 'date': unread});
+
+  @override
+  Future<String?> groupName(int threadId) =>
+      _methods.invokeMethod<String>('groupName', {'thread': threadId});
+
+  @override
+  Future<String?> setGroupName(int threadId, String? name) => _methods
+      .invokeMethod<String>('setGroupName', {'thread': threadId, 'name': name});
+
+  @override
+  Future<void> setPinned(int threadId, bool on) =>
+      _methods.invokeMethod<void>('setPinned', {'thread': threadId, 'on': on});
+
+  @override
+  Future<void> setPinOrder(List<int> threadIds) =>
+      _methods.invokeMethod<void>('setPinOrder', {'threads': threadIds});
+
+  @override
+  Future<void> deleteMessage(int id, {bool mms = false}) =>
+      _methods.invokeMethod<void>('deleteMessage', {'id': id, 'mms': mms});
+
+  @override
+  Future<int> threadFor(List<String> addresses) async =>
+      await _methods.invokeMethod<int>('threadFor', {'addresses': addresses}) ??
+      -1;
+
+  @override
+  Future<Picked?> pickPicture() async {
+    final m = await _methods.invokeMapMethod<Object?, Object?>('pickPicture');
+    final token = m?['token'], small = m?['small'];
+    if (m?['tooLong'] == true) throw VideoTooLong(_int(m?['seconds']));
+    if (token is! int || small is! Uint8List) return null;
+    return Picked(token, small, video: m?['video'] == true);
+  }
+
+  @override
+  Future<void> dropPicture(int token) =>
+      _methods.invokeMethod<void>('dropPicture', {'token': token});
+
+  @override
+  Future<Uint8List?> part(int id, {int side = 600}) =>
+      _methods.invokeMethod<Uint8List>('part', {'id': id, 'side': side});
+
+  @override
+  Future<Uint8List?> videoThumb(int id) =>
+      _methods.invokeMethod<Uint8List>('videoThumb', {'id': id});
+
+  @override
+  Future<void> forgetVideoCopies() =>
+      _methods.invokeMethod<void>('forgetVideoCopies');
+
+  @override
+  Future<bool> openVideo(int id) async =>
+      await _methods.invokeMethod<bool>('openVideo', {'id': id}) ?? false;
+
+  @override
+  Future<void> setOwnNumber(String? number) =>
+      _methods.invokeMethod<void>('setOwnNumber', {'number': number});
+
+  @override
+  Future<int> waitingPictureTexts() async =>
+      await _methods.invokeMethod<int>('waiting') ?? 0;
+
+  @override
+  Future<void> fetchWaiting() => _methods.invokeMethod<void>('fetchWaiting');
+
+
+  @override
+  Future<void> setOpenThread(int? threadId) =>
+      _methods.invokeMethod<void>('setOpenThread', {'thread': threadId ?? -1});
+
+  @override
+  Future<List<Contact>> contacts() async => [
+    for (final m
+        in await _methods.invokeListMethod<Object?>('contacts') ?? const [])
+      if (m is Map && m['name'] is String && m['number'] is String)
+        Contact(m['name'] as String, m['number'] as String),
+  ];
+}

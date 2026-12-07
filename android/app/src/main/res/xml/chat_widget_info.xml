@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One square. It never updates by itself: it shows a name, not messages. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="io.github.kevin_the_llm.kevintexts.ChatWidgetChoose"
+    android:description="@string/chat_widget_description"
+    android:initialLayout="@layout/chat_widget"
+    android:minHeight="40dp"
+    android:minWidth="40dp"
+    android:previewLayout="@layout/chat_widget"
+    android:resizeMode="none"
+    android:targetCellHeight="1"
+    android:targetCellWidth="1"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

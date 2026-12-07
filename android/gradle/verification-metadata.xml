@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The picture-text library comes from JitPack, which builds it from the
+     source on GitHub when it is first asked for. A later build with the same
+     version number could be different. So its files are pinned here to the
+     checksums of the build this app was tested with (1.0.1, read 2026-11-21);
+     Gradle refuses any other file. Every other library comes from Google's
+     or Maven Central's own store and is not checked here. -->
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.3.xsd">
+   <configuration>
+      <verify-metadata>true</verify-metadata>
+      <verify-signatures>false</verify-signatures>
+      <trusted-artifacts>
+         <trust group="^(?!org\.fossify$).*$" regex="true"/>
+      </trusted-artifacts>
+   </configuration>
+   <components>
+      <component group="org.fossify" name="mmslib" version="1.0.1">
+         <artifact name="mmslib-1.0.1.aar">
+            <sha256 value="6e2d2af2ca5c5f5e71440e139618be111c29b50c9b73c38eae83b46614ff5de5" origin="jitpack.io, 2026-11-21"/>
+         </artifact>
+         <artifact name="mmslib-1.0.1.module">
+            <sha256 value="6038d02d6fe6807ee5ee38b1163fd77ba0fda1f421bf9d5c18b0516e5dc6e33e" origin="jitpack.io, 2026-11-21"/>
+         </artifact>
+         <artifact name="mmslib-1.0.1.pom">
+            <sha256 value="c6f38c17a60997c883c91fbbe97dc797ea12a922e749d6f0f5b78ff45777c4c0" origin="jitpack.io, 2026-11-21"/>
+         </artifact>
+      </component>
+   </components>
+</verification-metadata>

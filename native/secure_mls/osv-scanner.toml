@@ -1,0 +1,26 @@
+# Advisories accepted for the secure_mls crate, each with the reason it does
+# not reach the app. Recheck these when moving to openmls 0.10.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0329"
+reason = "libcrux-hmac-drbg: only the auto-reseeding generator panics. openmls_libcrux_crypto 0.4.0 reseeds by hand and splits requests (crypto.rs fill_random). 0.0.2 needs openmls_libcrux_crypto 0.5."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0387"
+reason = "crypto-bigint 0.5.5 comes in through p256/p384. Every chat uses X-Wing with Ed25519, and other key packages are refused, so no P-curve code runs."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0620"
+reason = "curve25519-dalek 4.1.3: only the AVX-512 backend is wrong, which 4.x enables only on nightly with a cfg flag. The app builds for ARM64 and x86_64 on stable."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0459"
+reason = "libsqlite3-sys is in Cargo.lock through openmls's optional SQLite storage, which is not enabled: cargo tree finds it in no build. The app uses in-memory storage."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0374"
+reason = "basic-toml is unmaintained, not vulnerable. It runs only at build time, inside uniffi's askama templates."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0173"
+reason = "proc-macro-error2 is unmaintained, not vulnerable. It runs only at build time, inside hax-lib's macros."

@@ -1,0 +1,514 @@
+// Kevin's own screens: sign in, and the person's talk with Kevin.
+import 'package:material_ui/material_ui.dart';
+
+import 'kevin.dart';
+import 'kevin_api.dart';
+import 'look.dart';
+import 'parts.dart';
+
+const kevinAwayWords = 'Kevin is at home. He can\'t hear you from here.';
+
+/// Pops with true after a good sign-in.
+class KevinSignIn extends StatefulWidget {
+  const KevinSignIn({super.key, required this.kevin, this.server});
+  final Kevin kevin;
+
+  /// The address to start with (to change Kevin's address).
+  final String? server;
+
+  @override
+  State<KevinSignIn> createState() => _KevinSignInState();
+}
+
+class _KevinSignInState extends State<KevinSignIn> {
+  late final _server = TextEditingController(text: widget.server ?? '');
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _busy = false;
+  String? _note;
+
+  @override
+  void dispose() {
+    _server.dispose();
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _go() async {
+    setState(() {
+      _busy = true;
+      _note = null;
+    });
+    try {
+      final server = kevinAddress(_server.text);
+      await widget.kevin.signIn(server, _email.text, _password.text);
+      if (mounted) Navigator.of(context).pop(true);
+      return;
+    } on KevinError catch (e) {
+      _note = e.message;
+    } catch (_) {
+      _note = 'That did not work. Try again.';
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = KevinColors.of(context);
+    InputDecoration box(String label) => InputDecoration(
+      labelText: label,
+      filled: true,
+      fillColor: k.card,
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: k.edge),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: k.coralDeep, width: 2),
+      ),
+    );
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: k.bg,
+        foregroundColor: k.ink,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        title: const Text(
+          'Sign in to Kevin',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+        ),
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          children: [
+            Text(
+              'Use the same address, email and password as in the Kevin app. '
+              'You must be at home, or on the home VPN.',
+              style: TextStyle(fontSize: 16, height: 1.35, color: k.soft),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _server,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              decoration: box(
+                'Kevin\'s address',
+              ).copyWith(hintText: 'https://kevin.example.com'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              autofillHints: const [AutofillHints.username],
+              decoration: box('Email'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _password,
+              obscureText: true,
+              autofillHints: const [AutofillHints.password],
+              onSubmitted: (_) => _busy ? null : _go(),
+              decoration: box('Password'),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'The password goes to your home server one time. The app does '
+              'not keep it.',
+              style: TextStyle(fontSize: 13, color: k.soft),
+            ),
+            if (_note != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  _note!,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: k.chipInk,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 20),
+            SizedBox(
+              height: 56,
+              child: FilledButton(
+                onPressed: _busy ? null : _go,
+                style: FilledButton.styleFrom(
+                  backgroundColor: k.coralDeep,
+                  foregroundColor: Colors.white,
+                  textStyle: const TextStyle(
+                    fontFamily: 'Nunito',
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                child: Text(_busy ? 'Signing in' : 'Sign in'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Open the sign-in screen. True if the person is signed in after it.
+Future<bool> signInToKevin(
+  BuildContext context,
+  Kevin kevin, {
+  String? server,
+}) async =>
+    await Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        builder: (_) => KevinSignIn(kevin: kevin, server: server),
+      ),
+    ) ==
+    true;
+
+/// Screen 4: the person's own talk with Kevin. Only the person's own words
+/// go to Kevin here; no text from another chat does.
+class KevinChatScreen extends StatefulWidget {
+  const KevinChatScreen({super.key, required this.kevin});
+  final Kevin kevin;
+
+  @override
+  State<KevinChatScreen> createState() => _KevinChatScreenState();
+}
+
+class _KevinChatScreenState extends State<KevinChatScreen> {
+  final _box = TextEditingController();
+  List<KevinMessage> _talk = const [];
+  KevinState? _state;
+  String? _note, _waitingFor;
+
+  @override
+  void initState() {
+    super.initState();
+    _box.addListener(() => setState(() {}));
+    _open();
+  }
+
+  @override
+  void dispose() {
+    _box.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    KevinState state;
+    try {
+      state = await widget.kevin.state();
+    } catch (_) {
+      state = KevinState.away;
+    }
+    if (!mounted) return;
+    setState(() => _state = state);
+    if (state != KevinState.home) return;
+    await _run(() async => _talk = await widget.kevin.talk());
+  }
+
+  /// One job for Kevin, with every way it can fail turned into words.
+  Future<void> _run(Future<void> Function() job) async {
+    String? note;
+    try {
+      await job();
+    } on SignedOut {
+      if (mounted) setState(() => _state = KevinState.signedOut);
+      return;
+    } on NotHome {
+      if (mounted) setState(() => _state = KevinState.away);
+      return;
+    } on KevinError catch (e) {
+      note = e.message;
+      _modelFailed = e is KevinFailed;
+    } catch (_) {
+      note = 'That did not work. Try again.';
+    }
+    if (mounted) setState(() => _note = note);
+  }
+
+  /// The last job failed because Kevin's model gave up (not a lost answer).
+  bool _modelFailed = false;
+
+  Future<void> _send() async {
+    final words = _box.text.trim();
+    if (words.isEmpty || _waitingFor != null) return;
+    setState(() {
+      _waitingFor = words;
+      _note = null;
+      _modelFailed = false;
+      _box.clear();
+    });
+    await _run(() async => _talk = await widget.kevin.say(words));
+    if (!mounted) return;
+    if (_note != null && _state == KevinState.home) {
+      // Kevin may have got the words before it went wrong, and here he has
+      // his tools. So the words do NOT go back in the box for a second
+      // send. Show the talk as the server has it, and say what happened.
+      // When his model gave up, the server said so: keep those words.
+      if (!_modelFailed) {
+        _note =
+            'Kevin did not answer. He may have got your words. Look here before you ask again.';
+      }
+      try {
+        _talk = await widget.kevin.talk();
+      } catch (_) {}
+      if (!mounted) return;
+    }
+    setState(() => _waitingFor = null);
+  }
+
+  Future<void> _signIn() async {
+    if (await signInToKevin(context, widget.kevin)) _open();
+  }
+
+  Future<void> _signOut() async {
+    try {
+      await widget.kevin.signOut();
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _talk = const [];
+        _state = KevinState.signedOut;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = KevinColors.of(context);
+    final state = _state;
+    final home = state == KevinState.home;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: k.peach,
+        foregroundColor: k.ink,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        titleSpacing: 0,
+        toolbarHeight: MediaQuery.textScalerOf(context).scale(40) + 16,
+        title: Row(
+          children: [
+            KevinFace(asleep: state != null && !home),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Kevin',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                  ),
+                  Text(
+                    switch (state) {
+                      null => 'Looking for Kevin',
+                      KevinState.home => 'At home and ready',
+                      KevinState.away => 'At home. Not in reach.',
+                      KevinState.signedOut => 'Not signed in',
+                    },
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: k.ink),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          if (state != null && state != KevinState.signedOut)
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              onSelected: (_) => _signOut(),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'out', child: Text('Sign out of Kevin')),
+              ],
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: state == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : !home
+                  ? Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            state == KevinState.away
+                                ? '$kevinAwayWords Turn on the home VPN, then try again.'
+                                : 'Sign in to talk to Kevin.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 16,
+                              height: 1.35,
+                              color: k.soft,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton(
+                            onPressed: state == KevinState.away
+                                ? _open
+                                : _signIn,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: k.coralDeep,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(120, 48),
+                            ),
+                            child: Text(
+                              state == KevinState.away
+                                  ? 'Try again'
+                                  : 'Sign in',
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ListView(
+                      reverse: true,
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                      children: [
+                        if (_note != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              _note!,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: k.chipInk,
+                              ),
+                            ),
+                          ),
+                        if (_waitingFor != null) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              'Kevin is thinking',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: k.soft,
+                              ),
+                            ),
+                          ),
+                          _KevinBubble(_waitingFor!, mine: true),
+                        ],
+                        for (final m in _talk.reversed)
+                          if (m.text.isNotEmpty)
+                            _KevinBubble(m.text, mine: m.fromUser),
+                        if (_talk.isEmpty && _waitingFor == null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 24),
+                            child: Text(
+                              'Ask Kevin a thing. What you write here goes to '
+                              'Kevin at home.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 16, color: k.soft),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+            if (home)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _box,
+                        minLines: 1,
+                        maxLines: 5,
+                        textCapitalization: TextCapitalization.sentences,
+                        style: TextStyle(fontSize: 16, color: k.ink),
+                        decoration: InputDecoration(
+                          hintText: 'Ask Kevin',
+                          hintStyle: TextStyle(color: k.soft),
+                          filled: true,
+                          fillColor: k.card,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 12,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide: BorderSide(color: k.edge),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide: BorderSide(
+                              color: k.coralDeep,
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    RoundButton(
+                      icon: Icons.arrow_upward,
+                      label: 'Send to Kevin',
+                      filled: true,
+                      onTap: _waitingFor != null || _box.text.trim().isEmpty
+                          ? null
+                          : _send,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _KevinBubble extends StatelessWidget {
+  const _KevinBubble(this.words, {required this.mine});
+  final String words;
+  final bool mine;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = KevinColors.of(context);
+    const round = Radius.circular(20), tight = Radius.circular(6);
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(top: 8),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: mine ? k.coralDeep : k.card,
+          border: Border.all(color: mine ? k.coralDeep : k.edge),
+          borderRadius: BorderRadius.only(
+            topLeft: round,
+            topRight: round,
+            bottomLeft: mine ? round : tight,
+            bottomRight: mine ? tight : round,
+          ),
+        ),
+        child: SelectableText(
+          words,
+          style: TextStyle(
+            fontSize: 16,
+            height: 1.4,
+            color: mine ? Colors.white : k.ink,
+          ),
+        ),
+      ),
+    );
+  }
+}

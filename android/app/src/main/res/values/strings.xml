@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_widget_name">One chat</string>
+    <string name="chat_widget_description">A square that opens one chat.</string>
+    <string name="new_chat_short">New conversation</string>
+    <string name="new_chat_long">New conversation</string>
+</resources>

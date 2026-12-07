@@ -1,0 +1,21 @@
+name: secure_box
+description: "The phone's encrypted storage: AES-256-GCM with a key that never leaves Android's Keystore."
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.14.0
+  flutter: '>=3.50.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+# A plugin, not plain Dart, so Android registers it in every Flutter engine
+# the app starts, also one that runs in the background.
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: io.github.kevin_the_llm.securebox
+        pluginClass: SecureBoxPlugin

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the folder of video copies for the phone's video player
+     (Videos.VIEW_FOLDER). No other file of the app can be handed out. -->
+<paths>
+    <cache-path name="open_videos" path="open_videos/"/>
+</paths>
