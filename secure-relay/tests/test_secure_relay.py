@@ -1,0 +1,324 @@
+"""The secure chat relay: who may call it, and how sealed messages move.
+
+The relay runs for real on a free port with a throwaway database. Kevin's
+login check is stood in by a table of fake tokens, so no network is needed."""
+import base64
+import http.client
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+SERVICE_DIRECTORY = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, SERVICE_DIRECTORY)
+TEMP_DIRECTORY = tempfile.mkdtemp()
+os.environ["RELAY_DB"] = os.path.join(TEMP_DIRECTORY, "relay-test.db")
+
+import http.server  # noqa: E402
+
+import login  # noqa: E402
+import mailbox  # noqa: E402
+import relay  # noqa: E402
+
+FAKE_LOGINS = {
+    "token-alex": ("alex", "Alex"),
+    "token-sam": ("sam", "Sam"),
+    "token-robin": ("robin", "Robin"),
+}
+
+
+def fake_who_is(token):
+    """Kevin's login check, from the table above."""
+    return FAKE_LOGINS.get(token)
+
+
+def sealed(text):
+    """Stand-in sealed bytes, as the base64 the phone sends."""
+    return base64.b64encode(text.encode()).decode()
+
+
+class RelayTest(unittest.TestCase):
+    """Starts a fresh relay and database for each test."""
+
+    def setUp(self):
+        if os.path.exists(mailbox.DB_PATH):
+            os.remove(mailbox.DB_PATH)
+        mailbox.init()
+        login.who_is = fake_who_is
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), relay.RelayHandler)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.tokens = {}
+        for kevin_token in FAKE_LOGINS:
+            status, answer = self.call("POST", "/api/devices", kevin_token, {})
+            self.assertEqual(status, 200)
+            self.tokens[kevin_token] = answer["token"]
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def call(self, method, path, token=None, body=None):
+        """(status, JSON answer) for one request to the relay."""
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_address[1], timeout=10)
+        headers = {}
+        raw = None
+        if token:
+            relay_token = getattr(self, "tokens", {}).get(token, token)
+            headers["Authorization"] = "Bearer " + relay_token
+        if body is not None:
+            raw = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        connection.request(method, path, body=raw, headers=headers)
+        response = connection.getresponse()
+        answer = json.loads(response.read() or b"{}")
+        connection.close()
+        return response.status, answer
+
+    def send_text(self, token, group, recipients, text, ephemeral=False):
+        """Send one stand-in chat message."""
+        body = {"kind": "message", "group": group, "to": recipients,
+                "body": sealed(text), "ephemeral": ephemeral}
+        return self.call("POST", "/api/messages", token, body)
+
+    def inbox(self, token, after=0):
+        """The decoded texts waiting for this token's account."""
+        status, answer = self.call("GET", "/api/messages?after=%d" % after, token)
+        self.assertEqual(status, 200)
+        texts = []
+        for message in answer["messages"]:
+            texts.append(base64.b64decode(message["body"]).decode())
+        return texts, answer["messages"]
+
+
+class Doors(RelayTest):
+    def test_health_needs_no_login(self):
+        status, _ = self.call("GET", "/healthz")
+        self.assertEqual(status, 200)
+
+    def test_every_other_door_needs_a_relay_token(self):
+        for method, path in (("GET", "/api/me"), ("GET", "/api/messages"), ("POST", "/api/messages")):
+            status, _ = self.call(method, path, "not-a-login", {})
+            self.assertEqual(status, 401, path)
+            status, _ = self.call(method, path, None, {})
+            self.assertEqual(status, 401, path)
+
+    def test_a_kevin_login_alone_does_not_open_the_doors(self):
+        self.tokens.clear()
+        status, _ = self.call("GET", "/api/me", "token-alex")
+        self.assertEqual(status, 401)
+
+    def test_signing_in_needs_a_kevin_login(self):
+        status, _ = self.call("POST", "/api/devices", "not-a-login", {})
+        self.assertEqual(status, 401)
+
+    def test_a_new_phone_replaces_the_old_one(self):
+        self.call("POST", "/api/key-packages", "token-sam", {"packages": [sealed("old")]})
+        old_token = self.tokens["token-sam"]
+        self.tokens.pop("token-sam")
+        status, answer = self.call("POST", "/api/devices", "token-sam", {})
+        self.assertEqual(status, 200)
+        self.tokens["token-sam"] = answer["token"]
+        _, me = self.call("GET", "/api/me", "token-sam")
+        self.assertEqual(me["key_packages"], 0)
+        self.tokens["old"] = old_token
+        status, _ = self.call("GET", "/api/me", "old")
+        self.assertEqual(status, 401)
+
+    def test_signed_out_phone_is_refused(self):
+        status, _ = self.call("POST", "/api/devices/sign-out", "token-alex", {})
+        self.assertEqual(status, 200)
+        status, _ = self.call("GET", "/api/me", "token-alex")
+        self.assertEqual(status, 401)
+
+    def _age_every_token(self, seconds):
+        """Make every relay token look `seconds` older than it is."""
+        with mailbox.connect() as connection:
+            connection.execute("UPDATE devices SET added_at = added_at - ?", (seconds,))
+
+    def test_a_token_ends_after_its_lifetime_even_when_used(self):
+        self._age_every_token(mailbox.DEVICE_LIFETIME_SECONDS - 60)
+        status, _ = self.call("GET", "/api/me", "token-alex")
+        self.assertEqual(status, 200)
+        self._age_every_token(120)
+        status, _ = self.call("GET", "/api/me", "token-alex")
+        self.assertEqual(status, 401)
+
+    def test_me_says_when_the_token_ends(self):
+        _, answer = self.call("GET", "/api/me", "token-alex")
+        lifetime_left = answer["expires_at"] - time.time()
+        self.assertGreater(lifetime_left, mailbox.DEVICE_LIFETIME_SECONDS - 60)
+        self.assertLessEqual(lifetime_left, mailbox.DEVICE_LIFETIME_SECONDS)
+
+    def test_clean_up_deletes_ended_tokens(self):
+        self._age_every_token(mailbox.DEVICE_LIFETIME_SECONDS + 60)
+        mailbox.drop_old()
+        with mailbox.connect() as connection:
+            left = connection.execute("SELECT COUNT(*) FROM devices").fetchone()[0]
+        self.assertEqual(left, 0)
+
+    def test_a_parent_can_cut_an_account_off(self):
+        dropped = mailbox.drop_account_devices("alex")
+        self.assertEqual(dropped, 1)
+        status, _ = self.call("GET", "/api/me", "token-alex")
+        self.assertEqual(status, 401)
+        status, _ = self.call("GET", "/api/me", "token-sam")
+        self.assertEqual(status, 200)
+
+    def test_only_the_tokens_hash_is_stored(self):
+        with mailbox.connect() as connection:
+            stored = [row["token_hash"] for row in connection.execute("SELECT token_hash FROM devices")]
+        for token in self.tokens.values():
+            self.assertNotIn(token, stored)
+
+    def test_me_names_the_caller(self):
+        status, answer = self.call("GET", "/api/me", "token-alex")
+        self.assertEqual(status, 200)
+        self.assertEqual(answer["account"], "alex")
+        self.assertEqual(answer["name"], "Alex")
+
+    def test_people_leaves_out_the_one_asking(self):
+        _, answer = self.call("GET", "/api/people?term=", "token-alex")
+        accounts = [person["account"] for person in answer["people"]]
+        self.assertNotIn("alex", accounts)
+        self.assertIn("sam", accounts)
+
+    def test_people_matches_names(self):
+        _, answer = self.call("GET", "/api/people?term=SA", "token-alex")
+        self.assertEqual(answer["people"], [{"account": "sam", "name": "Sam"}])
+
+
+class KeyPackages(RelayTest):
+    def test_a_key_package_is_given_out_once(self):
+        self.call("POST", "/api/key-packages", "token-sam", {"packages": [sealed("kp1")]})
+        status, answer = self.call("POST", "/api/key-packages/claim", "token-alex", {"account": "sam"})
+        self.assertEqual(status, 200)
+        self.assertEqual(base64.b64decode(answer["package"]), b"kp1")
+        status, _ = self.call("POST", "/api/key-packages/claim", "token-alex", {"account": "sam"})
+        self.assertEqual(status, 404)
+
+    def test_me_counts_what_is_left(self):
+        self.call("POST", "/api/key-packages", "token-sam", {"packages": [sealed("a"), sealed("b")]})
+        _, answer = self.call("GET", "/api/me", "token-sam")
+        self.assertEqual(answer["key_packages"], 2)
+
+    def test_not_base64_is_refused(self):
+        status, _ = self.call("POST", "/api/key-packages", "token-sam", {"packages": ["%%%"]})
+        self.assertEqual(status, 400)
+
+
+class Messages(RelayTest):
+    def test_a_message_reaches_only_its_recipients(self):
+        status, _ = self.send_text("token-alex", "g1", ["sam"], "hi sam")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.inbox("token-sam")[0], ["hi sam"])
+        self.assertEqual(self.inbox("token-robin")[0], [])
+        self.assertEqual(self.inbox("token-alex")[0], [])
+
+    def test_unknown_recipients_are_refused(self):
+        status, _ = self.send_text("token-alex", "g1", ["stranger"], "hi")
+        self.assertEqual(status, 400)
+
+    def test_done_forgets_delivered_messages(self):
+        self.send_text("token-alex", "g1", ["sam"], "one")
+        self.send_text("token-alex", "g1", ["sam"], "two")
+        _, messages = self.inbox("token-sam")
+        status, _ = self.call("POST", "/api/messages/done", "token-sam", {"up_to": messages[0]["id"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.inbox("token-sam")[0], ["two"])
+
+    def test_after_skips_what_the_phone_has(self):
+        self.send_text("token-alex", "g1", ["sam"], "one")
+        self.send_text("token-alex", "g1", ["sam"], "two")
+        _, messages = self.inbox("token-sam")
+        self.assertEqual(self.inbox("token-sam", after=messages[0]["id"])[0], ["two"])
+
+    def test_an_old_typing_note_is_not_delivered(self):
+        self.send_text("token-alex", "g1", ["sam"], "typing", ephemeral=True)
+        real_time = time.time
+        try:
+            time.time = lambda: real_time() + mailbox.EPHEMERAL_SECONDS + 1
+            self.assertEqual(self.inbox("token-sam")[0], [])
+        finally:
+            time.time = real_time
+
+    def test_many_old_typing_notes_do_not_hide_a_real_message(self):
+        real_time = time.time
+        try:
+            time.time = lambda: real_time() - mailbox.EPHEMERAL_SECONDS - 1
+            for _ in range(250):
+                self.send_text("token-alex", "g1", ["sam"], "typing", ephemeral=True)
+        finally:
+            time.time = real_time
+        self.send_text("token-alex", "g1", ["sam"], "real message")
+        self.assertEqual(self.inbox("token-sam")[0], ["real message"])
+
+    def test_clean_up_deletes_old_typing_notes(self):
+        real_time = time.time
+        try:
+            time.time = lambda: real_time() - mailbox.EPHEMERAL_SECONDS - 1
+            self.send_text("token-alex", "g1", ["sam"], "typing", ephemeral=True)
+        finally:
+            time.time = real_time
+        mailbox.drop_old()
+        with mailbox.connect() as connection:
+            left = connection.execute("SELECT count(*) AS left FROM inbox").fetchone()["left"]
+        self.assertEqual(left, 0)
+
+    def test_a_waiting_phone_wakes_when_a_message_lands(self):
+        results = {}
+
+        def wait_for_mail():
+            results["answer"] = self.call("GET", "/api/messages?after=0&wait=10", "token-sam")
+
+        waiter = threading.Thread(target=wait_for_mail)
+        started = time.monotonic()
+        waiter.start()
+        time.sleep(0.3)
+        self.send_text("token-alex", "g1", ["sam"], "wake up")
+        waiter.join(timeout=10)
+        self.assertLess(time.monotonic() - started, 5)
+        status, answer = results["answer"]
+        self.assertEqual(status, 200)
+        self.assertEqual(len(answer["messages"]), 1)
+
+
+class Commits(RelayTest):
+    def commit(self, token, epoch, recipients, welcome_to=None):
+        """Send a stand-in chat change at `epoch`."""
+        body = {"kind": "commit", "group": "g1", "epoch": epoch,
+                "body": sealed("commit"), "to": recipients}
+        if welcome_to:
+            body["welcome"] = sealed("welcome")
+            body["welcome_to"] = welcome_to
+        return self.call("POST", "/api/messages", token, body)
+
+    def test_a_new_chat_welcomes_its_members(self):
+        status, answer = self.commit("token-alex", 0, [], welcome_to=["sam", "robin"])
+        self.assertEqual(status, 200)
+        self.assertEqual(answer["epoch"], 1)
+        self.assertEqual(self.inbox("token-sam")[1][0]["kind"], "welcome")
+        self.assertEqual(self.inbox("token-robin")[1][0]["kind"], "welcome")
+
+    def test_two_changes_at_the_same_epoch_cannot_both_land(self):
+        self.commit("token-alex", 0, [], welcome_to=["sam"])
+        status, _ = self.commit("token-alex", 1, ["sam"])
+        self.assertEqual(status, 200)
+        status, _ = self.commit("token-sam", 1, ["alex"])
+        self.assertEqual(status, 409)
+        status, _ = self.commit("token-sam", 2, ["alex"])
+        self.assertEqual(status, 200)
+
+    def test_a_refused_change_queues_nothing(self):
+        self.commit("token-alex", 0, [], welcome_to=["sam"])
+        self.commit("token-alex", 1, ["sam"])
+        before = len(self.inbox("token-alex")[0])
+        self.commit("token-sam", 1, ["alex"])
+        self.assertEqual(len(self.inbox("token-alex")[0]), before)
+
+
+if __name__ == "__main__":
+    unittest.main()
