@@ -1,0 +1,269 @@
+//! Whole chats between stand-in phones, with the relay played by hand.
+
+use std::sync::Arc;
+
+use openmls::prelude::tls_codec::Deserialize;
+use openmls::prelude::{MlsMessageBodyIn, MlsMessageIn, ProtocolVersion};
+use secure_mls::{CIPHERSUITE, ChatChange, ChatSettings, MlsProblem, Opened, SecureMls};
+
+/// A phone for `account` with a few key packages ready.
+fn phone(account: &str) -> (Arc<SecureMls>, Vec<Vec<u8>>) {
+    let phone = SecureMls::open(account.to_owned(), None).expect("new phone");
+    let key_packages = phone.new_key_packages(3).expect("key packages");
+    (phone, key_packages)
+}
+
+/// Alex starts a chat with Sam; Sam joins from the welcome.
+fn chat_of_alex_and_sam() -> (Arc<SecureMls>, Arc<SecureMls>, String) {
+    let (alex, _) = phone("alex");
+    let (sam, sam_packages) = phone("sam");
+    let change = alex
+        .start_chat(vec![sam_packages[0].clone()], ChatSettings::default())
+        .expect("start chat");
+    alex.change_accepted(change.chat_id.clone()).expect("merge");
+    let joined = sam
+        .open_message(change.welcome.clone().expect("welcome"))
+        .expect("join");
+    assert!(matches!(joined, Opened::Joined { ref chat_id } if *chat_id == change.chat_id));
+    (alex, sam, change.chat_id)
+}
+
+/// The text of an opened message, or a panic naming what it was instead.
+fn text_of(opened: Opened) -> (String, Vec<u8>) {
+    match opened {
+        Opened::Text { sender, body, .. } => (sender, body),
+        _ => panic!("expected a text"),
+    }
+}
+
+/// Apply a change on the sender's phone and on every other member's.
+fn deliver_change(sender: &SecureMls, change: &ChatChange, others: &[&SecureMls]) {
+    sender
+        .change_accepted(change.chat_id.clone())
+        .expect("merge own change");
+    for other in others {
+        other
+            .open_message(change.commit.clone())
+            .expect("open change");
+    }
+}
+
+#[test]
+fn both_phones_agree_on_the_epoch_and_the_people() {
+    let (alex, sam, chat_id) = chat_of_alex_and_sam();
+    let on_alex = alex.chat(chat_id.clone()).unwrap();
+    let on_sam = sam.chat(chat_id).unwrap();
+    assert_eq!(on_alex.epoch, 1);
+    assert_eq!(on_sam.epoch, 1);
+    assert_eq!(on_sam.members, vec!["alex".to_owned(), "sam".to_owned()]);
+}
+
+#[test]
+fn a_sealed_message_opens_on_the_other_phone_with_its_sender() {
+    let (alex, sam, chat_id) = chat_of_alex_and_sam();
+    let sealed = alex.seal(chat_id, b"{\"text\":\"hi\"}".to_vec()).unwrap();
+    let (sender, body) = text_of(sam.open_message(sealed).unwrap());
+    assert_eq!(sender, "alex");
+    assert_eq!(body, b"{\"text\":\"hi\"}");
+}
+
+#[test]
+fn the_sealed_bytes_do_not_hold_the_text() {
+    let (alex, _sam, chat_id) = chat_of_alex_and_sam();
+    let sealed = alex.seal(chat_id, b"a secret plan".to_vec()).unwrap();
+    let found = sealed.windows(6).any(|window| window == b"secret");
+    assert!(!found);
+}
+
+#[test]
+fn kevin_is_off_until_someone_turns_it_on() {
+    let (alex, sam, chat_id) = chat_of_alex_and_sam();
+    assert!(!sam.chat(chat_id.clone()).unwrap().settings.kevin_can_help);
+    let settings = ChatSettings {
+        name: Some("Trip".to_owned()),
+        kevin_can_help: true,
+        private: false,
+    };
+    let change = sam
+        .change_settings(chat_id.clone(), settings.clone())
+        .unwrap();
+    deliver_change(&sam, &change, &[&alex]);
+    assert_eq!(alex.chat(chat_id.clone()).unwrap().settings, settings);
+    assert_eq!(sam.chat(chat_id).unwrap().settings, settings);
+}
+
+#[test]
+fn an_added_person_gets_the_settings_and_can_read_new_messages() {
+    let (alex, sam, chat_id) = chat_of_alex_and_sam();
+    let settings = ChatSettings {
+        name: None,
+        kevin_can_help: true,
+        private: false,
+    };
+    let change = alex
+        .change_settings(chat_id.clone(), settings.clone())
+        .unwrap();
+    deliver_change(&alex, &change, &[&sam]);
+
+    let (kid, kid_packages) = phone("kid");
+    let change = alex
+        .add_people(chat_id.clone(), vec![kid_packages[0].clone()])
+        .unwrap();
+    deliver_change(&alex, &change, &[&sam]);
+    kid.open_message(change.welcome.unwrap()).unwrap();
+
+    assert_eq!(kid.chat(chat_id.clone()).unwrap().settings, settings);
+    let sealed = sam.seal(chat_id, b"welcome kid".to_vec()).unwrap();
+    let (sender, body) = text_of(kid.open_message(sealed).unwrap());
+    assert_eq!(sender, "sam");
+    assert_eq!(body, b"welcome kid");
+}
+
+#[test]
+fn a_removed_person_is_told_and_cannot_read_what_follows() {
+    let (alex, sam, chat_id) = chat_of_alex_and_sam();
+    let change = alex
+        .remove_people(chat_id.clone(), vec!["sam".to_owned()])
+        .unwrap();
+    alex.change_accepted(chat_id.clone()).unwrap();
+    let opened = sam.open_message(change.commit).unwrap();
+    assert!(matches!(opened, Opened::Removed { .. }));
+    assert!(sam.chat_ids().is_empty());
+
+    let sealed = alex.seal(chat_id, b"after".to_vec()).unwrap();
+    assert!(matches!(sam.open_message(sealed).unwrap(), Opened::Ignored));
+}
+
+#[test]
+fn a_refused_change_is_forgotten_and_the_chat_goes_on() {
+    let (alex, sam, chat_id) = chat_of_alex_and_sam();
+    let settings = ChatSettings {
+        name: Some("Alex's".to_owned()),
+        kevin_can_help: false,
+        private: false,
+    };
+    let refused = alex.change_settings(chat_id.clone(), settings).unwrap();
+    alex.change_refused(chat_id.clone()).unwrap();
+    assert_eq!(alex.chat(chat_id.clone()).unwrap().epoch, refused.epoch);
+
+    let winning = sam
+        .change_settings(
+            chat_id.clone(),
+            ChatSettings {
+                name: Some("Sam's".to_owned()),
+                kevin_can_help: false,
+                private: false,
+            },
+        )
+        .unwrap();
+    deliver_change(&sam, &winning, &[&alex]);
+    assert_eq!(
+        alex.chat(chat_id).unwrap().settings.name.as_deref(),
+        Some("Sam's")
+    );
+}
+
+#[test]
+fn a_saved_phone_picks_up_where_it_left_off() {
+    let (alex, sam, chat_id) = chat_of_alex_and_sam();
+    let saved = sam.save().unwrap();
+    let sam_again = SecureMls::open("sam".to_owned(), Some(saved)).unwrap();
+    assert_eq!(sam_again.chat_ids(), vec![chat_id.clone()]);
+    let sealed = alex.seal(chat_id, b"still there?".to_vec()).unwrap();
+    let (_, body) = text_of(sam_again.open_message(sealed).unwrap());
+    assert_eq!(body, b"still there?");
+}
+
+#[test]
+fn a_saved_state_does_not_open_for_another_account() {
+    let (_alex, sam, _chat_id) = chat_of_alex_and_sam();
+    let saved = sam.save().unwrap();
+    let wrong = SecureMls::open("alex".to_owned(), Some(saved));
+    assert!(matches!(wrong, Err(MlsProblem::WrongSavedState)));
+}
+
+#[test]
+fn a_message_from_just_before_a_change_still_opens() {
+    let (alex, sam, chat_id) = chat_of_alex_and_sam();
+    let early = alex.seal(chat_id.clone(), b"sent before".to_vec()).unwrap();
+    let change = sam
+        .change_settings(
+            chat_id,
+            ChatSettings {
+                name: None,
+                kevin_can_help: true,
+                private: false,
+            },
+        )
+        .unwrap();
+    deliver_change(&sam, &change, &[]);
+    let (_, body) = text_of(sam.open_message(early).unwrap());
+    assert_eq!(body, b"sent before");
+}
+
+#[test]
+fn a_key_package_works_only_once() {
+    let (alex, _) = phone("alex");
+    let (sam, sam_packages) = phone("sam");
+    let first = alex
+        .start_chat(vec![sam_packages[0].clone()], ChatSettings::default())
+        .unwrap();
+    alex.change_accepted(first.chat_id.clone()).unwrap();
+    let second = alex
+        .start_chat(vec![sam_packages[0].clone()], ChatSettings::default())
+        .unwrap();
+    alex.change_accepted(second.chat_id.clone()).unwrap();
+    sam.open_message(first.welcome.unwrap()).unwrap();
+    assert!(sam.open_message(second.welcome.unwrap()).is_err());
+}
+
+#[test]
+fn every_key_package_is_post_quantum() {
+    let (_alex, packages) = phone("alex");
+    for package_bytes in packages {
+        let message = MlsMessageIn::tls_deserialize_exact(package_bytes.as_slice()).unwrap();
+        let MlsMessageBodyIn::KeyPackage(package) = message.extract() else {
+            panic!("expected a key package");
+        };
+        let crypto = openmls_libcrux_crypto::CryptoProvider::new().unwrap();
+        let checked = package.validate(&crypto, ProtocolVersion::Mls10).unwrap();
+        assert_eq!(checked.ciphersuite(), CIPHERSUITE);
+    }
+    assert_eq!(u16::from(CIPHERSUITE), 0x004D);
+}
+
+#[test]
+fn a_private_chat_says_so_on_every_phone() {
+    let (alex, _) = phone("alex");
+    let (sam, sam_packages) = phone("sam");
+    let settings = ChatSettings {
+        name: None,
+        kevin_can_help: false,
+        private: true,
+    };
+    let change = alex
+        .start_chat(vec![sam_packages[0].clone()], settings)
+        .unwrap();
+    alex.change_accepted(change.chat_id.clone()).unwrap();
+    sam.open_message(change.welcome.unwrap()).unwrap();
+    assert!(sam.chat(change.chat_id).unwrap().settings.private);
+}
+
+#[test]
+fn a_bad_key_package_leaves_no_empty_chat() {
+    let (alex, _) = phone("alex");
+    let started = alex.start_chat(vec![b"not a key package".to_vec()], ChatSettings::default());
+    assert!(started.is_err());
+    assert!(alex.chat_ids().is_empty());
+}
+
+#[test]
+fn a_new_chat_whose_send_failed_is_forgotten() {
+    let (alex, _) = phone("alex");
+    let (_sam, sam_packages) = phone("sam");
+    let change = alex
+        .start_chat(vec![sam_packages[0].clone()], ChatSettings::default())
+        .expect("start chat");
+    alex.change_refused(change.chat_id.clone()).expect("drop");
+    assert!(alex.chat_ids().is_empty());
+}

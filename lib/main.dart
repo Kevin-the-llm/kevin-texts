@@ -1,0 +1,149 @@
+// Kevin Texts: a household texting app, with Kevin.
+//
+// It does plain, picture and group texts, and Kevin helps when the person
+// taps a Kevin button. Secure chat comes in a later step.
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+
+import 'chat_list.dart';
+import 'kevin.dart';
+import 'kevin_api.dart';
+import 'kevin_memory.dart';
+import 'look.dart';
+import 'secure.dart';
+import 'setup.dart';
+import 'spam.dart';
+import 'texts.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final texts = Texts();
+  final kevin = await _homeKevin();
+  try {
+    appTheme.value = themeFrom(await texts.setting(themeSetting));
+  } catch (_) {}
+  // While the app is open, Android asks this engine to check a new text
+  // for spam (one Kevin login in use, not two).
+  answerSpamCalls(texts, kevin);
+  runApp(KevinTextsApp(api: texts, secure: SecureChannel(), kevin: kevin));
+}
+
+/// The spam check of a new text while the app is closed: Android starts
+/// this with no screen (SpamRunner.kt), asks for the check, then ends it.
+@pragma('vm:entry-point')
+Future<void> spamMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  answerSpamCalls(Texts(), await _homeKevin());
+  await spamChannel.invokeMethod<void>('ready');
+}
+
+/// "Check all chats again" in the background: Android starts this with no
+/// screen (RescanService.kt) and ends it when the rescan is done.
+@pragma('vm:entry-point')
+Future<void> rescanMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await runRescanJob(Texts(), await _homeKevin());
+}
+
+/// Kevin on your server. A build for a server with its own CA bundles it as
+/// assets/server_ca.crt, and Kevin's connection then trusts only that CA.
+Future<Kevin> _homeKevin() async {
+  List<int>? ca;
+  try {
+    ca = (await rootBundle.load('assets/server_ca.crt')).buffer.asUint8List();
+  } catch (_) {
+    // No bundled CA: Kevin's connection trusts the public CAs.
+  }
+  return HomeKevin(
+    const SecureMemory(),
+    connect: (base, cookie, keep) => KevinApi(
+      base,
+      refreshCookie: cookie,
+      onRefreshCookie: keep,
+      http: homeHttpClient(ca),
+    ),
+  );
+}
+
+class KevinTextsApp extends StatelessWidget {
+  const KevinTextsApp({super.key, required this.api, this.kevin, this.secure});
+  final TextsApi api;
+  final Kevin? kevin;
+  final SecureApi? secure;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+    valueListenable: appTheme,
+    builder: (_, mode, _) => MaterialApp(
+      title: 'Kevin Texts',
+      theme: kevinTheme(Brightness.light),
+      darkTheme: kevinTheme(Brightness.dark),
+      themeMode: mode,
+      home: Gate(api: api, kevin: kevin, secure: secure),
+    ),
+  );
+}
+
+/// Shows the set-up screen until the app is the phone's texting app and may
+/// read texts. Then it shows the chats.
+class Gate extends StatefulWidget {
+  const Gate({super.key, required this.api, this.kevin, this.secure});
+  final TextsApi api;
+  final Kevin? kevin;
+  final SecureApi? secure;
+
+  @override
+  State<Gate> createState() => _GateState();
+}
+
+class _GateState extends State<Gate> with WidgetsBindingObserver {
+  TextsStatus? _status;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _check();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // The person can change the texting app in the phone's settings and come
+  // back, so look again each time the app comes to the front.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _check();
+  }
+
+  Future<void> _check() async {
+    TextsStatus status;
+    try {
+      status = await widget.api.status();
+    } catch (_) {
+      status = TextsStatus.fromMap(const {});
+    }
+    if (!mounted) return;
+    // No longer the texting app: close any open chat, so the set-up screen
+    // is what the person sees.
+    if (!status.ready) Navigator.of(context).popUntil((r) => r.isFirst);
+    setState(() => _status = status);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final status = _status;
+    if (status == null) return const Scaffold(body: SizedBox.shrink());
+    if (!status.ready) {
+      return SetupScreen(api: widget.api, status: status, onDone: _check);
+    }
+    return ChatListScreen(
+      api: widget.api,
+      kevin: widget.kevin,
+      secure: widget.secure,
+    );
+  }
+}

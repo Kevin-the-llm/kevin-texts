@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Press and hold the app icon: "New conversation" on top, then the newest
+     chats (ChatShortcuts.showRecent). The same as Google Messages.
+     A chat's shortcut (ChatShortcuts.kt) is also its face in the share menu
+     of other apps, for what the app can send. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_chat"
+        android:enabled="true"
+        android:icon="@mipmap/ic_shortcut_new_chat"
+        android:shortcutShortLabel="@string/new_chat_short"
+        android:shortcutLongLabel="@string/new_chat_long">
+        <intent
+            android:action="io.github.kevin_the_llm.kevintexts.NEW_CHAT"
+            android:targetPackage="io.github.kevin_the_llm.kevintexts"
+            android:targetClass="io.github.kevin_the_llm.kevintexts.MainActivity" />
+    </shortcut>
+    <share-target android:targetClass="io.github.kevin_the_llm.kevintexts.MainActivity">
+        <data android:mimeType="text/plain"/>
+        <data android:mimeType="image/*"/>
+        <data android:mimeType="video/*"/>
+        <category android:name="io.github.kevin_the_llm.kevintexts.category.SHARE_TARGET"/>
+    </share-target>
+</shortcuts>

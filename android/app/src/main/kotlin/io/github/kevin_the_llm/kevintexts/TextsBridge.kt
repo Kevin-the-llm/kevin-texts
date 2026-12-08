@@ -1,0 +1,792 @@
+package io.github.kevin_the_llm.kevintexts
+
+import android.Manifest
+import android.app.Activity
+import android.app.KeyguardManager
+import android.app.role.RoleManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.net.Uri
+import android.os.Build
+import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
+import android.provider.Telephony
+import android.util.Log
+import android.view.WindowManager
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+
+/**
+ * The one line between the Flutter screens and the phone's texts
+ * (lib/texts.dart is the other end). Flutter asks; this answers from the
+ * text store on the background thread.
+ */
+class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
+    MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
+
+    private val main = Handler(Looper.getMainLooper())
+    private val methods = MethodChannel(messenger, "io.github.kevin_the_llm.kevintexts/texts")
+    private val changes = EventChannel(messenger, "io.github.kevin_the_llm.kevintexts/changes")
+    private var sink: EventChannel.EventSink? = null
+    private var roleAnswer: MethodChannel.Result? = null
+    private var permissionAnswer: MethodChannel.Result? = null
+    private var launch: Map<String, Any?>? = null
+    private var pictureAnswer: MethodChannel.Result? = null
+    private var unlockAnswer: MethodChannel.Result? = null
+
+    /** Pictures the person chose and has not sent yet, ready to send. */
+    private val picked = java.util.concurrent.ConcurrentHashMap<Int, Attachment>()
+    private var nextToken = 1
+
+    private val tell = Runnable { sink?.success(null) }
+    private val observer = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) {
+            // Many small changes come at once. Tell Flutter one time.
+            main.removeCallbacks(tell)
+            main.postDelayed(tell, 150)
+        }
+    }
+
+    init {
+        methods.setMethodCallHandler(this)
+        changes.setStreamHandler(this)
+        // A video copy for the player is not kept past the visit it was opened in.
+        Work.read.execute { Videos(activity).forgetViewCopies() }
+        // On Work.media, so it never runs while a video is being encoded.
+        Work.media.execute { Videos(activity).forgetLeftoverEncodes() }
+        // A send report is lost if the phone restarts or the app is stopped
+        // in the middle of a send. Do not show "Sending" for ever.
+        val app = activity.applicationContext
+        Work.thread.execute {
+            try {
+                val n = TextStore(app).failStaleOutgoing(System.currentTimeMillis())
+                if (n > 0) Log.i(Sender.TAG, "texts that never went out: " + n)
+                // And try again to fetch a picture text that is still waiting.
+                if (granted(Manifest.permission.READ_SMS)) {
+                    MmsFetch.again(app)
+                    // And clear the copies the old fetch-again bug saved.
+                    if (isDefault()) MmsFetch.dropCopies(app)
+                }
+            } catch (e: RuntimeException) {
+                // No permission yet, or no text store. Nothing to tidy.
+                Log.i(Sender.TAG, "no tidy of old sends: " + e.javaClass.simpleName)
+            }
+        }
+        // The app can be stopped before every notification followed the
+        // "Hide words" choice. Finish that now.
+        Work.thread.execute {
+            try {
+                Notifier(app).refreshThreads()
+            } catch (e: RuntimeException) {
+                Log.w(Sender.TAG, "no check of notifications: " + e.javaClass.simpleName)
+            }
+        }
+    }
+
+    fun dispose() {
+        Notifier.openThread.clear(this)
+        methods.setMethodCallHandler(null)
+        changes.setStreamHandler(null)
+        onCancel(null)
+    }
+
+    override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+        sink = events
+        try {
+            activity.contentResolver.registerContentObserver(TextStore.ALL, true, observer)
+        } catch (e: SecurityException) {
+            // No permission yet. The screens ask again after it is given.
+        }
+    }
+
+    override fun onCancel(arguments: Any?) {
+        sink = null
+        main.removeCallbacks(tell)
+        activity.contentResolver.unregisterContentObserver(observer)
+    }
+
+    private fun granted(permission: String) =
+        activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun isDefault(): Boolean {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val roles = activity.getSystemService(RoleManager::class.java)
+            if (roles != null && roles.isRoleHeld(RoleManager.ROLE_SMS)) return true
+        }
+        return Telephony.Sms.getDefaultSmsPackage(activity) == activity.packageName
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "status" -> result.success(mapOf(
+                "isDefault" to isDefault(),
+                "canRead" to granted(Manifest.permission.READ_SMS),
+                "canSend" to granted(Manifest.permission.SEND_SMS),
+                "canContacts" to granted(Manifest.permission.READ_CONTACTS),
+                "canNotify" to (Build.VERSION.SDK_INT < 33 ||
+                    granted(Manifest.permission.POST_NOTIFICATIONS)),
+                "knowsOwnNumber" to OwnNumbers(activity).all().isNotEmpty(),
+                "version" to try {
+                    activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
+                } catch (e: Exception) { null },
+            ))
+            "setOwnNumber" -> {
+                OwnNumbers(activity).save(call.argument<String>("number"))
+                result.success(null)
+            }
+            "waiting" -> background(result) {
+                TextStore(activity).waitingMms(System.currentTimeMillis()).size
+            }
+            "fetchWaiting" -> background(result) { MmsFetch.again(activity) }
+
+            "requestDefault" -> requestDefault(result)
+            "requestPermissions" -> requestPermissions(result)
+            "takeLaunch" -> {
+                result.success(launch)
+                launch = null
+            }
+            "threads" -> {
+                val limit = (call.argument<Number>("limit"))?.toInt()
+                listThreads(result, limit?.coerceIn(1, 500))
+            }
+            "messages" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                val limit = (call.argument<Number>("limit") ?: 200).toInt()
+                background(result, Work.read) {
+                    TextStore(activity).messages(thread, limit).map { TextStore.toMap(it) }
+                }
+            }
+            "send" -> {
+                val to = (call.argument<List<*>>("addresses") ?: emptyList<Any>())
+                    .filterIsInstance<String>()
+                val body = call.argument<String>("body") ?: ""
+                val tokens = (call.argument<List<*>>("pictures") ?: emptyList<Any>())
+                    .filterIsInstance<Number>().map { it.toInt() }
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                background(result) {
+                    val sender = Sender(activity.applicationContext)
+                    val pictures = tokens.mapNotNull { picked[it] }
+                    val ok = when {
+                        pictures.size != tokens.size -> false
+                        // A video fills the text: it goes on its own.
+                        pictures.size > 1 && pictures.any { it.isVideo } -> false
+                        // One person and only words: a plain text.
+                        to.size == 1 && pictures.isEmpty() -> sender.send(to[0], body) != null
+                        else -> sender.sendMms(to, body, pictures)
+                    }
+                    if (ok) tokens.forEach { picked.remove(it) }
+                    if (ok && thread >= 0) offerInShareMenu(thread)
+                    ok
+                }
+            }
+            "pickPicture" -> pickPicture(result)
+            "dropPicture" -> {
+                picked.remove((call.argument<Number>("token") ?: -1).toInt())
+                result.success(null)
+            }
+            "videoThumb" -> {
+                val id = (call.argument<Number>("id") ?: -1).toLong()
+                background(result, Work.read) {
+                    Videos(activity).thumbnail(Uri.parse("content://mms/part/$id"), 600)
+                }
+            }
+            "forgetVideoCopies" -> background(result, Work.read) {
+                Videos(activity).forgetViewCopies()
+                true
+            }
+            "openVideo" -> {
+                val id = (call.argument<Number>("id") ?: -1).toLong()
+                background(result, Work.read) {
+                    val open = Videos(activity).viewIntent(id) ?: return@background false
+                    main.post {
+                        try {
+                            activity.startActivity(open)
+                        } catch (e: RuntimeException) {
+                            Log.w(Sender.TAG, "no video player: " + e.javaClass.simpleName)
+                        }
+                    }
+                    true
+                }
+            }
+            "part" -> {
+                val id = (call.argument<Number>("id") ?: -1).toLong()
+                val side = (call.argument<Number>("side") ?: 600).toInt().coerceIn(64, 2400)
+                background(result) {
+                    Pictures(activity).small(Uri.parse("content://mms/part/$id"), side)
+                }
+            }
+            "markRead" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                background(result) {
+                    TextStore(activity).markThreadRead(thread)
+                    Notifier(activity).cancel(thread)
+                    true
+                }
+            }
+            "deleteThread" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                background(result) {
+                    Pins(activity).setPinned(thread, false)
+                    // Before the texts go: the widget's title comes from
+                    // the chat's people.
+                    nameGroup(thread, null)
+                    ChatShortcuts(activity.applicationContext).remove(thread)
+                    ReactionLinks(activity).clear(thread)
+                    TextStore(activity).deleteThread(thread)
+                    Notifier(activity).cancel(thread)
+                    ChatShortcuts(activity.applicationContext).showRecent()
+                    true
+                }
+            }
+            "deleteMessage" -> {
+                val id = (call.argument<Number>("id") ?: -1).toLong()
+                val mms = call.argument<Boolean>("mms") ?: false
+                background(result) {
+                    TextStore(activity).deleteMessage(id, mms)
+                    true
+                }
+            }
+            "threadFor" -> {
+                val to = (call.argument<List<*>>("addresses") ?: emptyList<Any>())
+                    .filterIsInstance<String>().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                if (to.isEmpty()) result.error("bad_number", "There is no number.", null)
+                else background(result) { TextStore(activity).threadIdFor(to) }
+            }
+            "setOpenThread" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                Notifier.openThread.set(this, thread)
+                if (thread >= 0) Notifier(activity).cancel(thread)
+                result.success(null)
+            }
+            "unlock" -> unlock(result)
+            "openLink" -> result.success(openLink(call.argument<String>("url") ?: ""))
+            "setSecure" -> {
+                // A private chat is on the screen: screenshots and screen
+                // recordings of the app show black, and the recent-apps
+                // preview is blank (FLAG_SECURE).
+                val on = call.argument<Boolean>("on") ?: false
+                activity.runOnUiThread {
+                    if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    result.success(null)
+                }
+            }
+            "isStranger" -> {
+                val number = call.argument<String>("number") ?: ""
+                background(result, Work.read) { Contacts(activity).isStranger(number) }
+            }
+            "firstIncoming" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                val limit = (call.argument<Number>("limit") ?: 5).toInt()
+                background(result, Work.read) {
+                    TextStore(activity).firstIncoming(thread, limit).map { TextStore.toMap(it) }
+                }
+            }
+            "blocked" -> background(result) { Blocked(activity).all() }
+            "block" -> {
+                val number = call.argument<String>("number") ?: ""
+                background(result) { Blocked(activity).block(number) }
+            }
+            "unblock" -> {
+                val number = call.argument<String>("number") ?: ""
+                background(result) { Blocked(activity).unblock(number); null }
+            }
+            "setting" -> result.success(AppSettings(activity).get(call.argument<String>("key") ?: ""))
+            "setSetting" -> {
+                val key = call.argument<String>("key") ?: ""
+                AppSettings(activity).set(key, call.argument<String>("value"))
+                if (key == AppSettings.LOCK_WORDS) {
+                    val app = activity.applicationContext
+                    Work.thread.execute { Notifier(app).refreshThreads() }
+                }
+                result.success(null)
+            }
+            "claimSpam" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                result.success(AppSettings(activity).claimSpam(thread))
+            }
+            "spamOpen" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                result.success(AppSettings(activity).spamOpen(thread))
+            }
+            "releaseSpam" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                val ticket = (call.argument<Number>("ticket") ?: 0).toLong()
+                result.success(AppSettings(activity).releaseSpam(thread, ticket))
+            }
+            "answerSpam" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                val ticket = (call.argument<Number>("ticket") ?: 0).toLong()
+                val mark = call.argument<String>("mark") ?: ""
+                result.success(AppSettings(activity).answerSpam(thread, ticket, mark))
+            }
+            "spamMarks" -> result.success(AppSettings(activity).spamMarks())
+            "logSpam" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                SpamLog(activity).add(thread, call.argument<String>("event") ?: "")
+                result.success(null)
+            }
+            "startRescan" -> {
+                val ids = (call.argument<List<Number>>("ids") ?: emptyList()).map { it.toLong() }
+                val numbers = call.argument<List<String>>("numbers") ?: emptyList()
+                val ok = ids.size == numbers.size &&
+                    RescanService.start(activity, ids.toLongArray(), numbers.toTypedArray())
+                result.success(ok)
+            }
+            "rescanStatus" -> result.success(RescanJob.status())
+            "stopRescan" -> {
+                RescanService.stop(activity)
+                result.success(null)
+            }
+            "resetSpam" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                result.success(AppSettings(activity).resetSpam(thread))
+            }
+            "reactionLinks" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                result.success(ReactionLinks(activity).of(thread))
+            }
+            "setReactionLink" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                ReactionLinks(activity).set(thread, call.argument<String>("link") ?: "",
+                    call.argument<String>("value"))
+                result.success(null)
+            }
+            "archived" -> result.success(Archive(activity).all())
+            "setArchived" -> {
+                val key = call.argument<String>("key") ?: ""
+                val date = (call.argument<Number>("date"))?.toLong()
+                Archive(activity).change(key, date)
+                result.success(null)
+            }
+            "setPinned" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                Pins(activity).setPinned(thread, call.argument<Boolean>("on") ?: false)
+                // The chat list reads the chats again.
+                tell.run()
+                result.success(null)
+            }
+            "groupName" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                result.success(GroupNames(activity).of(thread))
+            }
+            "setGroupName" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                val name = call.argument<String>("name")
+                background(result) {
+                    nameGroup(thread, name)
+                    // The chat list reads the chats again.
+                    main.post(tell)
+                    GroupNames(activity).of(thread)
+                }
+            }
+            "setPinOrder" -> {
+                val ids = (call.argument<List<Any?>>("threads") ?: emptyList())
+                    .mapNotNull { (it as? Number)?.toLong() }
+                Pins(activity).setOrder(ids)
+                tell.run()
+                result.success(null)
+            }
+            "contacts" -> background(result) { Contacts(activity).all() }
+            else -> result.notImplemented()
+        }
+    }
+
+    /** Name a group chat (null: no name), everywhere its title shows. */
+    private fun nameGroup(thread: Long, name: String?) {
+        val app = activity.applicationContext
+        val names = GroupNames(app)
+        val before = names.of(thread)
+        names.set(thread, name)
+        if (names.of(thread) == before) return
+        val who = TextStore(app).who(thread)
+        ChatWidget.rename(app, thread, who.title.ifBlank { "No number" })
+        ChatShortcuts(app).rename(who)
+    }
+
+    /**
+     * Callers that wait for a chat list, one group for the full list and one
+     * for the quick list. All callers in a group get the next build.
+     */
+    private class ListAsks {
+        val waiting = ArrayList<MethodChannel.Result>()
+        var queued = false
+    }
+    private val fullAsks = ListAsks()
+    private val quickAsks = ListAsks()
+
+    /**
+     * Build the chat list ([limit]: only the newest chats and the pins).
+     * Many changes come at once (a send is two or three), and each asks for
+     * the list. They all share ONE build that starts after the newest ask,
+     * not one build each. Each kind of list has its own line, so neither
+     * waits behind the other or behind the open chat.
+     */
+    private fun listThreads(result: MethodChannel.Result, limit: Int?) {
+        val asks = if (limit == null) fullAsks else quickAsks
+        synchronized(asks) {
+            asks.waiting.add(result)
+            if (asks.queued) return
+            asks.queued = true
+        }
+        (if (limit == null) Work.list else Work.first).execute {
+            val waiting = synchronized(asks) {
+                asks.queued = false
+                ArrayList(asks.waiting).also { asks.waiting.clear() }
+            }
+            try {
+                val t0 = android.os.SystemClock.elapsedRealtime()
+                val value = TextStore(activity).threads(limit)
+                // Only a count and a time: never a number or words.
+                Log.i(Sender.TAG, "chat list: " + value.size + " chats in " +
+                    (android.os.SystemClock.elapsedRealtime() - t0) + " ms")
+                main.post { waiting.forEach { it.success(value) } }
+            } catch (e: SecurityException) {
+                main.post { waiting.forEach { it.error("no_permission", "The app may not read texts yet.", null) } }
+            } catch (e: Exception) {
+                Log.w(Sender.TAG, "chat list failed: " + e.javaClass.simpleName)
+                main.post { waiting.forEach { it.error("failed", e.javaClass.simpleName, null) } }
+            }
+        }
+    }
+
+    private fun background(
+        result: MethodChannel.Result,
+        on: java.util.concurrent.ExecutorService = Work.thread,
+        job: () -> Any?,
+    ) {
+        on.execute {
+            try {
+                val value = job()
+                main.post { result.success(value) }
+            } catch (e: SecurityException) {
+                main.post { result.error("no_permission", "The app may not read texts yet.", null) }
+            } catch (e: Exception) {
+                // Also a file that can't be read: that is not a RuntimeException,
+                // and an error that nobody catches here would stop the app.
+                Log.w(Sender.TAG, "text store job failed: " + e.javaClass.simpleName)
+                main.post { result.error("failed", e.javaClass.simpleName, null) }
+            }
+        }
+    }
+
+    private fun requestDefault(result: MethodChannel.Result) {
+        if (isDefault()) {
+            result.success(true)
+            return
+        }
+        if (roleAnswer != null) {
+            result.error("busy", "The question is already open.", null)
+            return
+        }
+        val intent = if (Build.VERSION.SDK_INT >= 29) {
+            val roles = activity.getSystemService(RoleManager::class.java)
+            if (roles == null || !roles.isRoleAvailable(RoleManager.ROLE_SMS)) {
+                result.success(false)
+                return
+            }
+            roles.createRequestRoleIntent(RoleManager.ROLE_SMS)
+        } else {
+            Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT)
+                .putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, activity.packageName)
+        }
+        roleAnswer = result
+        try {
+            activity.startActivityForResult(intent, ASK_ROLE)
+        } catch (e: RuntimeException) {
+            roleAnswer = null
+            result.success(false)
+        }
+    }
+
+    /**
+     * Open a link from a text, after the person said yes in the app. Only
+     * web links and map spots ("geo:"): never an app's own link kinds,
+     * which could do things in that app. False if nothing can open it.
+     */
+    private fun openLink(url: String): Boolean {
+        // The app never makes a link with a "\\": Android would read its host
+        // differently from the one the app showed.
+        if (url.contains('\\')) return false
+        val uri = Uri.parse(url.trim())
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https" && scheme != "geo") return false
+        val intent = Intent(Intent.ACTION_VIEW, uri)
+        if (scheme != "geo") intent.addCategory(Intent.CATEGORY_BROWSABLE)
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            false
+        }
+    }
+
+    /**
+     * Ask the person to prove it is them, before a private chat opens: a
+     * fingerprint (or the face, on a phone where that is as strong), or the
+     * phone's own PIN, pattern or password. The phone asks; this app never
+     * sees a fingerprint or a PIN. Answers "ok", "no", or "noLock" (the
+     * phone has no screen lock, so there is nothing to ask for).
+     */
+    private fun unlock(result: MethodChannel.Result) {
+        if (unlockAnswer != null) {
+            result.error("busy", "The question is already open.", null)
+            return
+        }
+        val guard = activity.getSystemService(KeyguardManager::class.java)
+        if (guard == null || !guard.isDeviceSecure) {
+            result.success("noLock")
+            return
+        }
+        unlockAnswer = result
+        try {
+            // From Android 10. Android 9 has the fingerprint question but
+            // not its "or the PIN" part, so 8 and 9 use the PIN screen.
+            if (Build.VERSION.SDK_INT >= 29) {
+                val prompt = BiometricPrompt.Builder(activity)
+                    .setTitle("Open private chat")
+                    .setSubtitle("Use your fingerprint or the phone's PIN")
+                if (Build.VERSION.SDK_INT >= 30) {
+                    prompt.setAllowedAuthenticators(
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                            BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                } else {
+                    @Suppress("DEPRECATION")
+                    prompt.setDeviceCredentialAllowed(true)
+                }
+                prompt.build().authenticate(CancellationSignal(), activity.mainExecutor,
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) =
+                            unlocked("ok")
+                        // The person closed the question, or tried too many
+                        // times. (One wrong finger does not come here: the
+                        // phone lets them try again.)
+                        override fun onAuthenticationError(code: Int, words: CharSequence?) =
+                            unlocked("no")
+                    })
+            } else {
+                @Suppress("DEPRECATION")
+                val intent = guard.createConfirmDeviceCredentialIntent("Open private chat", null)
+                if (intent == null) unlocked("noLock")
+                else activity.startActivityForResult(intent, ASK_UNLOCK)
+            }
+        } catch (e: Throwable) {
+            // Also a part of the phone that is not there (an Error, not an
+            // Exception). The chat stays locked; the app does not stop.
+            Log.w(Sender.TAG, "the unlock question did not open: " + e.javaClass.simpleName)
+            unlocked("no")
+        }
+    }
+
+    private fun unlocked(answer: String) {
+        unlockAnswer?.success(answer)
+        unlockAnswer = null
+    }
+
+    /** Let the person choose one picture or video. It is made small, kept in
+     *  memory under a number, and a little copy goes back for the screen. */
+    private fun pickPicture(result: MethodChannel.Result) {
+        if (pictureAnswer != null) {
+            result.error("busy", "The question is already open.", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_GET_CONTENT)
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+            .addCategory(Intent.CATEGORY_OPENABLE)
+        pictureAnswer = result
+        try {
+            activity.startActivityForResult(intent, ASK_PICTURE)
+        } catch (e: RuntimeException) {
+            pictureAnswer = null
+            result.success(null)
+        }
+    }
+
+    private fun onPicture(uri: Uri?) {
+        val answer = pictureAnswer ?: return
+        pictureAnswer = null
+        if (uri == null) {
+            answer.success(null)
+            return
+        }
+        // The picker app could hand back any link, also one to this app's own files.
+        if (!OtherAppsLink(activity).mayRead(uri)) {
+            answer.error("failed", "link", null)
+            return
+        }
+        // Media, not the text store's thread: a video takes many seconds.
+        background(answer, Work.media) {
+            val limit = Sender(activity.applicationContext).maxTextBytes()
+            val budget = Logic.bytesPerPicture(limit, 1)
+            val type = try {
+                activity.contentResolver.getType(uri)
+            } catch (e: RuntimeException) {
+                null
+            }
+            if (Logic.sharedKind(type) == SharedKind.VIDEO) {
+                ready(Videos(activity).prepare(uri, budget, ::keepPicture))
+            } else {
+                val pictures = Pictures(activity)
+                val bytes = pictures.forSending(uri, budget)
+                    ?: throw IllegalStateException("picture")
+                val token = keepPicture(Attachment(bytes, isVideo = false))
+                mapOf("token" to token, "small" to pictures.small(uri, 320, 80), "bytes" to bytes.size)
+            }
+        }
+    }
+
+    /** A video for Flutter: its token and little picture, or why it can't go. */
+    private fun ready(video: PreparedVideo): Map<String, Any?> {
+        if (video.tooLong) return mapOf("tooLong" to true, "seconds" to video.longestSeconds)
+        val token = video.token ?: throw IllegalStateException("video")
+        return mapOf("token" to token, "small" to video.small, "video" to true)
+    }
+
+    private fun requestPermissions(result: MethodChannel.Result) {
+        if (permissionAnswer != null) {
+            result.error("busy", "The question is already open.", null)
+            return
+        }
+        val want = ArrayList<String>()
+        for (p in listOf(
+            Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS,
+            Manifest.permission.RECEIVE_SMS, Manifest.permission.RECEIVE_MMS,
+            Manifest.permission.READ_CONTACTS, Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.READ_PHONE_NUMBERS,
+        )) if (!granted(p)) want.add(p)
+        if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+            want.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (want.isEmpty()) {
+            result.success(true)
+            return
+        }
+        permissionAnswer = result
+        activity.requestPermissions(want.toTypedArray(), ASK_PERMISSIONS)
+    }
+
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == ASK_PICTURE) {
+            onPicture(if (resultCode == Activity.RESULT_OK) data?.data else null)
+            return
+        }
+        if (requestCode == ASK_UNLOCK) {
+            unlocked(if (resultCode == Activity.RESULT_OK) "ok" else "no")
+            return
+        }
+        if (requestCode != ASK_ROLE) return
+        // The phone says yes with RESULT_OK. Right after that, a question to
+        // the phone can still give the old answer, so trust the yes.
+        roleAnswer?.success(resultCode == Activity.RESULT_OK || isDefault())
+        roleAnswer = null
+    }
+
+    fun onPermissionsResult(requestCode: Int) {
+        if (requestCode != ASK_PERMISSIONS) return
+        Contacts.forget()
+        permissionAnswer?.success(granted(Manifest.permission.READ_SMS))
+        permissionAnswer = null
+    }
+
+    /** Why the app was opened: a notification, a "send a text" link, or a share. */
+    fun onIntent(intent: Intent?) {
+        if (intent != null && isShare(intent)) {
+            share(intent)
+            return
+        }
+        val found: Map<String, Any?>? = when (intent?.action) {
+            Notifier.OPEN_THREAD -> {
+                val thread = intent.getLongExtra(Notifier.THREAD, -1)
+                val numbers = intent.getStringArrayExtra(Notifier.NUMBERS)?.toList() ?: emptyList()
+                if (thread >= 0) mapOf("thread" to thread, "to" to numbers) else null
+            }
+            ChatShortcuts.NEW_CHAT -> mapOf("new" to true)
+            Intent.ACTION_SENDTO, Intent.ACTION_SEND, Intent.ACTION_VIEW -> {
+                val scheme = intent.data?.scheme?.lowercase()
+                if (scheme != null && LINKS.contains(scheme)) {
+                    val rest = intent.data?.encodedSchemeSpecificPart
+                    mapOf(
+                        "to" to Logic.addressesFromLink(rest),
+                        "body" to (intent.getStringExtra("sms_body")
+                            ?: intent.getStringExtra(Intent.EXTRA_TEXT)
+                            ?: Logic.bodyFromLink(rest)),
+                    )
+                } else null
+            }
+            else -> null
+        }
+        if (found != null) {
+            launch = found
+            methods.invokeMethod("launch", null)
+        }
+    }
+
+    /**
+     * A chat the person texts shows as a face in the phone's share menu
+     * (Android 10 and newer). Not an archived or spam chat.
+     */
+    private fun offerInShareMenu(thread: Long) {
+        if (Build.VERSION.SDK_INT < 29) return
+        if (Archive(activity).all().containsKey("t:$thread")) return
+        try {
+            val who = TextStore(activity).who(thread)
+            if (who.numbers.isNotEmpty()) ChatShortcuts(activity.applicationContext).offerToShare(who)
+        } catch (e: RuntimeException) {
+            Log.w(Sender.TAG, "no share face for a chat: " + e.javaClass.simpleName)
+        }
+    }
+
+    /** "Send" with an sms: link is a text to a number. Any other "send" is a share. */
+    private fun isShare(intent: Intent): Boolean {
+        val scheme = intent.data?.scheme?.lowercase()
+        if (scheme != null && LINKS.contains(scheme)) return false
+        return ShareIn(activity).isShare(intent)
+    }
+
+    /** Read the share in the background, then tell Flutter, as for a link. */
+    private fun share(intent: Intent) {
+        // Media, not the text store's thread: a video takes many seconds.
+        Work.media.execute {
+            val found = try {
+                ShareIn(activity).read(intent, ::keepPicture)
+            } catch (e: Exception) {
+                Log.w(Sender.TAG, "a share failed: " + e.javaClass.simpleName)
+                mapOf("share" to true, "failed" to 1)
+            }
+            main.post {
+                launch = found
+                methods.invokeMethod("launch", null)
+            }
+        }
+    }
+
+    /** Keep a picture that is ready to send, under a new token. The oldest go first when there are too many. */
+    private fun keepPicture(attachment: Attachment): Int {
+        synchronized(picked) {
+            while (picked.size >= MAX_PICKED) {
+                val oldest = picked.keys.minOrNull() ?: break
+                picked.remove(oldest)
+            }
+            val token = nextToken++
+            picked[token] = attachment
+            return token
+        }
+    }
+
+    companion object {
+        private const val ASK_ROLE = 4101
+        private const val ASK_PERMISSIONS = 4102
+        private const val ASK_PICTURE = 4103
+        private const val ASK_UNLOCK = 4104
+        // A share holds up to 5, and a chat can pick 5 more.
+        private const val MAX_PICKED = 10
+        private val LINKS = setOf("sms", "smsto", "mms", "mmsto")
+    }
+}

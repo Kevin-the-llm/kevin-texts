@@ -1,0 +1,553 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:kevintexts/kevin.dart' show Kevin;
+import 'package:kevintexts/spam.dart'
+    show RescanResult, SpamScan, rescanWords, spamTries;
+import 'package:kevintexts/texts.dart';
+
+/// A phone with texts in memory, for the screen tests.
+class FakeTexts implements TextsApi {
+  FakeTexts({this.ready = true});
+
+  bool ready;
+  bool allowDefault = true, sendWorks = true;
+  List<ChatThread> threadList = [];
+  Map<int, List<TextMessage>> texts = {};
+  List<Contact> contactList = [];
+  Launch? launch;
+  int? openThread;
+
+  /// (to, words) for each send. [sentPictures] has the tokens, in step.
+  final sent = <(String, String)>[];
+  final sentPictures = <List<int>>[];
+  final threadsAsked = <List<String>>[];
+  final dropped = <int>[];
+  Picked? nextPick;
+  final partsAsked = <int>[];
+  final read = <int>[];
+  final deleted = <int>[];
+  final asked = <String>[];
+  final _changes = StreamController<void>.broadcast();
+  final _launches = StreamController<void>.broadcast();
+
+  void change() => _changes.add(null);
+  void launchNow() => _launches.add(null);
+
+  @override
+  Stream<void> get changes => _changes.stream;
+  @override
+  Stream<void> get launches => _launches.stream;
+
+  @override
+  Future<TextsStatus> status() async => TextsStatus(
+    isDefault: ready,
+    canRead: ready,
+    canSend: ready,
+    canContacts: ready,
+    canNotify: ready,
+    knowsOwnNumber: knowsOwnNumber,
+  );
+
+  @override
+  Future<bool> requestDefault() async {
+    asked.add('default');
+    return allowDefault;
+  }
+
+  @override
+  Future<bool> requestPermissions() async {
+    asked.add('permissions');
+    ready = true;
+    return true;
+  }
+
+  @override
+  Future<Launch?> takeLaunch() async {
+    final l = launch;
+    launch = null;
+    return l;
+  }
+
+  /// Each limit the screens asked the chat list with (null: all).
+  final listAsked = <int?>[];
+
+  /// Set: the full list waits until the test ends it.
+  Completer<void>? fullListWaits;
+
+  @override
+  Future<List<ChatThread>> threads({int? limit}) async {
+    listAsked.add(limit);
+    if (limit == null) {
+      await fullListWaits?.future;
+      return threadList;
+    }
+    final sorted = List.of(threadList)
+      ..sort((a, b) => b.date.compareTo(a.date));
+    return [
+      for (var i = 0; i < sorted.length; i++)
+        if (i < limit || sorted[i].pinned) sorted[i],
+    ];
+  }
+
+  @override
+  Future<List<TextMessage>> messages(int threadId, {int limit = 200}) async =>
+      List.of(texts[threadId] ?? const []);
+
+  @override
+  Future<bool> send(
+    List<String> addresses,
+    String body, {
+    List<int> pictures = const [],
+    int? thread,
+  }) async {
+    sent.add((addresses.join(','), body));
+    sentPictures.add(pictures);
+    return sendWorks;
+  }
+
+  @override
+  Future<void> markRead(int threadId) async => read.add(threadId);
+  final threadsDeleted = <int>[];
+  @override
+  Future<void> deleteThread(int threadId) async {
+    threadsDeleted.add(threadId);
+    threadList = [
+      for (final t in threadList)
+        if (t.id != threadId) t,
+    ];
+  }
+
+  /// Saved reaction links, by chat.
+  final links = <int, Map<String, String>>{};
+  @override
+  Future<Map<String, String>> reactionLinks(int threadId) async =>
+      Map.of(links[threadId] ?? const {});
+  @override
+  Future<void> setReactionLink(int threadId, String link, String? value) async {
+    final m = links.putIfAbsent(threadId, () => {});
+    if (value == null) {
+      m.remove(link);
+    } else {
+      m[link] = value;
+    }
+  }
+
+  /// Numbers that are NOT in the contacts.
+  final strangers = <String>{'+15550199'};
+  @override
+  Future<bool> isStranger(String number) async => strangers.contains(number);
+  @override
+  Future<List<TextMessage>> firstIncoming(int threadId, int limit) async => [
+    for (final t in texts[threadId] ?? const <TextMessage>[])
+      if (!t.mine) t,
+  ].take(limit).toList();
+
+  /// The phone's block list, and the app's settings.
+  final blockList = <String>[];
+
+  /// The phone says no to [block].
+  bool blockRefused = false;
+  final settings = <String, String>{};
+
+  /// True: reading the block list fails, as on a phone that says no.
+  bool failBlocked = false;
+
+  @override
+  Future<List<String>> blocked() async {
+    if (failBlocked) throw Exception('no block list');
+    return List.of(blockList);
+  }
+
+  @override
+  Future<bool> block(String number) async {
+    if (blockRefused) return false;
+    blockList.add(number);
+    return true;
+  }
+
+  @override
+  Future<void> unblock(String number) async => blockList.remove(number);
+
+  /// How many reads of a setting fail first (the phone gave an error).
+  final failReadsOf = <String, int>{};
+  @override
+  Future<String?> setting(String key) async {
+    final fails = failReadsOf[key] ?? 0;
+    if (fails > 0) {
+      failReadsOf[key] = fails - 1;
+      throw StateError('no read');
+    }
+    return settings[key];
+  }
+
+  /// A setting save fails (the phone gave an error).
+  bool settingsFail = false;
+  @override
+  Future<void> setSetting(String key, String? value) async {
+    if (settingsFail) throw StateError('no save');
+    if (value == null) {
+      settings.remove(key);
+    } else {
+      settings[key] = value;
+    }
+  }
+
+  @override
+  Future<int?> claimSpam(int threadId) async {
+    if (!await spamOpen(threadId)) return null;
+    final at = clock();
+    settings['spam.$threadId'] = 'asked';
+    spamTriesOf[threadId] = (spamTriesOf[threadId] ?? 0) + 1;
+    spamClaimedAt[threadId] = at;
+    return at.millisecondsSinceEpoch;
+  }
+
+  /// The same rule as Logic.spamOpen on the phone.
+  @override
+  Future<bool> spamOpen(int threadId) async {
+    if ((spamTriesOf[threadId] ?? 0) >= spamTries) return false;
+    final mark = settings['spam.$threadId'];
+    if (mark == null) return true;
+    final at = spamClaimedAt[threadId];
+    if (mark != 'asked' || at == null) return false;
+    return clock().difference(at) > const Duration(minutes: 5);
+  }
+
+  /// Tries and the start of the last try, by chat; [clock] is "now".
+  final spamTriesOf = <int, int>{};
+  final spamClaimedAt = <int, DateTime>{};
+  DateTime Function() clock = DateTime.now;
+
+  /// Runs just before [releaseSpam] or [answerSpam] looks (a test's tap).
+  void Function()? beforeRelease;
+
+  bool _owns(int threadId, int ticket) =>
+      settings['spam.$threadId'] == 'asked' &&
+      spamClaimedAt[threadId]?.millisecondsSinceEpoch == ticket;
+
+  @override
+  Future<String?> answerSpam(int threadId, int ticket, String mark) async {
+    beforeRelease?.call();
+    if (!_owns(threadId, ticket)) return settings['spam.$threadId'];
+    settings['spam.$threadId'] = mark;
+    spamClaimedAt.remove(threadId);
+    return mark;
+  }
+
+  @override
+  Future<bool> releaseSpam(int threadId, int ticket) async {
+    beforeRelease?.call();
+    if (!_owns(threadId, ticket)) return false;
+    spamClaimedAt.remove(threadId);
+    if ((spamTriesOf[threadId] ?? 0) < spamTries) {
+      settings.remove('spam.$threadId');
+    }
+    return true;
+  }
+
+  /// The spam history lines, as "chat event".
+  final spamLog = <String>[];
+
+  @override
+  Future<void> logSpam(int threadId, String event) async =>
+      spamLog.add('$threadId $event');
+
+  /// The Kevin the background rescan uses (Android's engine with no screen
+  /// has its own; a test gives one here). Null: startRescan says no.
+  Kevin? rescanKevin;
+  RescanStatus rescanNow = const RescanStatus();
+  bool _rescanStop = false;
+
+  /// The background rescan that runs, for a test to wait for.
+  Future<void>? rescanJob;
+
+  /// The phone refuses the background job, with its own end words.
+  bool rescanRefused = false;
+
+  @override
+  Future<bool> startRescan(List<RescanChat> chats) async {
+    if (rescanRefused) {
+      rescanNow = RescanStatus(
+        words: 'The check could not start. Try again.',
+        finished: DateTime.now().millisecondsSinceEpoch,
+      );
+      return false;
+    }
+    final kevin = rescanKevin;
+    if (kevin == null || rescanNow.running) return false;
+    _rescanStop = false;
+    rescanNow = RescanStatus(running: true, all: chats.length);
+    rescanJob = () async {
+      RescanResult? result;
+      try {
+        result = await SpamScan.rescan(
+          api: this,
+          kevin: kevin,
+          chats: chats,
+          onProgress: (done) => rescanNow = RescanStatus(
+            running: true,
+            stopping: _rescanStop,
+            done: done,
+            all: chats.length,
+          ),
+          stop: () => _rescanStop,
+        );
+      } catch (_) {}
+      rescanNow = RescanStatus(
+        done: rescanNow.done,
+        all: chats.length,
+        words: rescanWords(result, stopped: _rescanStop),
+        finished: DateTime.now().millisecondsSinceEpoch,
+      );
+    }();
+    return true;
+  }
+
+  @override
+  Future<RescanStatus> rescanStatus() async => rescanNow;
+
+  @override
+  Future<void> stopRescan() async {
+    _rescanStop = true;
+    if (rescanNow.running) {
+      rescanNow = RescanStatus(
+        running: true,
+        stopping: true,
+        done: rescanNow.done,
+        all: rescanNow.all,
+      );
+    }
+  }
+
+  /// The same rule as AppSettings.resetSpam on the phone.
+  @override
+  Future<bool> resetSpam(int threadId) async {
+    final at = spamClaimedAt[threadId];
+    final running =
+        settings['spam.$threadId'] == 'asked' &&
+        at != null &&
+        clock().difference(at) <= const Duration(minutes: 5);
+    if (running) return false;
+    settings.remove('spam.$threadId');
+    spamTriesOf.remove(threadId);
+    spamClaimedAt.remove(threadId);
+    return true;
+  }
+
+  @override
+  Future<Map<int, String>> spamMarks() async => {
+    for (final e in settings.entries)
+      if (e.key.startsWith('spam.') && int.tryParse(e.key.substring(5)) != null)
+        int.parse(e.key.substring(5)): e.value,
+  };
+
+  /// The archive, as the phone keeps it.
+  final archive = <String, int>{};
+
+  /// [setArchived] throws.
+  bool archiveFails = false;
+
+  @override
+  Future<Map<String, int>> archived() async => Map.of(archive);
+
+  @override
+  Future<void> setArchived(String key, int? unread) async {
+    if (archiveFails) throw Exception('archive failed');
+    if (unread == null) {
+      archive.remove(key);
+    } else {
+      archive[key] = unread;
+    }
+  }
+
+  /// Group names, by chat. [nameFails]: saving one throws.
+  final groupNames = <int, String>{};
+  bool nameFails = false;
+
+  @override
+  Future<String?> groupName(int threadId) async => groupNames[threadId];
+
+  @override
+  Future<String?> setGroupName(int threadId, String? name) async {
+    if (nameFails) throw Exception('name not saved');
+    if (name == null) {
+      groupNames.remove(threadId);
+    } else {
+      groupNames[threadId] = name;
+    }
+    return name;
+  }
+
+  @override
+  Future<void> setPinned(int threadId, bool on) async {
+    final bottom = threadList
+        .where((t) => t.pinned)
+        .fold(-1, (m, t) => t.pinRank > m ? t.pinRank : m);
+    threadList = [
+      for (final t in threadList)
+        t.id != threadId ? t : t.copyWith(pinned: on, pinRank: bottom + 1),
+    ];
+  }
+
+  /// The last order [setPinOrder] was given.
+  List<int>? pinOrder;
+
+  @override
+  Future<void> setPinOrder(List<int> threadIds) async {
+    pinOrder = threadIds;
+    threadList = [
+      for (final t in threadList)
+        threadIds.contains(t.id)
+            ? t.copyWith(pinRank: threadIds.indexOf(t.id))
+            : t,
+    ];
+  }
+
+  @override
+  Future<void> deleteMessage(int id, {bool mms = false}) async =>
+      deleted.add(id);
+  @override
+  Future<int> threadFor(List<String> addresses) async {
+    threadsAsked.add(addresses);
+    return 99;
+  }
+
+  @override
+  Future<Picked?> pickPicture() async {
+    final problem = pickError;
+    if (problem != null) throw problem;
+    return pickWaits?.future ?? nextPick;
+  }
+
+  /// Set: the pick (and a video's encode after it) stays open until the
+  /// test ends it.
+  Completer<Picked?>? pickWaits;
+
+  Object? pickError;
+  @override
+  Future<void> dropPicture(int token) async => dropped.add(token);
+
+  final videosOpened = <int>[];
+  var videoCopiesForgotten = 0;
+  @override
+  Future<void> forgetVideoCopies() async => videoCopiesForgotten++;
+  @override
+  Future<Uint8List?> videoThumb(int id) async => thumb;
+  Uint8List? thumb;
+  @override
+  Future<bool> openVideo(int id) async {
+    videosOpened.add(id);
+    return openWorks;
+  }
+
+  bool openWorks = true;
+
+  @override
+  Future<Uint8List?> part(int id, {int side = 600}) async {
+    partsAsked.add(id);
+    return onePixel;
+  }
+
+  /// Each call to hide or show the app for screen recorders.
+  final secure = <bool>[];
+  @override
+  Future<void> setSecure(bool on) async => secure.add(on);
+
+  /// What the phone answers to "prove it is you", and how often it was asked.
+  Unlock unlockGives = Unlock.ok;
+  int unlockAsked = 0;
+  @override
+  Future<Unlock> unlock() async {
+    unlockAsked++;
+    return unlockWaits?.future ?? unlockGives;
+  }
+
+  /// Set: the question stays open until the test ends it.
+  Completer<Unlock>? unlockWaits;
+
+  /// Each link the app asked the phone to open, and what the phone says.
+  final opened = <String>[];
+  bool openGives = true;
+  @override
+  Future<bool> openLink(String url) async {
+    opened.add(url);
+    return openGives;
+  }
+
+  int waiting = 0;
+  int fetches = 0;
+  bool knowsOwnNumber = true;
+  String? ownNumber;
+
+  @override
+  Future<void> setOwnNumber(String? number) async {
+    ownNumber = number;
+    knowsOwnNumber = number != null;
+  }
+
+  @override
+  Future<int> waitingPictureTexts() async => waiting;
+  @override
+  Future<void> fetchWaiting() async {
+    fetches++;
+    waiting = 0;
+  }
+
+
+  @override
+  Future<void> setOpenThread(int? threadId) async => openThread = threadId;
+  @override
+  Future<List<Contact>> contacts() async => contactList;
+}
+
+ChatThread thread(
+  int id,
+  String name,
+  String snippet, {
+  int unread = 0,
+  DateTime? date,
+  List<String>? addresses,
+  bool pinned = false,
+  int pinRank = 0,
+}) => ChatThread(
+  pinned: pinned,
+  pinRank: pinRank,
+  id: id,
+  date: date ?? DateTime(2026, 11, 21, 16, 12),
+  addresses: addresses ?? ['+1555010$id'],
+  names: [name],
+  snippet: snippet,
+  unread: unread,
+);
+
+TextMessage text(
+  int id,
+  String body, {
+  bool mine = false,
+  TextState state = TextState.done,
+  DateTime? date,
+  bool mms = false,
+  bool waiting = false,
+  int error = 0,
+  List<TextPart> parts = const [],
+  String address = '+15550107',
+}) => TextMessage(
+  mms: mms,
+  waiting: waiting,
+  error: error,
+  parts: parts,
+  id: id,
+  threadId: 7,
+  address: address,
+  body: body,
+  date: date ?? DateTime(2026, 11, 21, 9, id),
+  mine: mine,
+  state: state,
+);
+
+/// A real picture file with one pixel in it, for the screens to show.
+final Uint8List onePixel = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+);

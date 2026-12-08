@@ -1,0 +1,723 @@
+// One place for the app's settings.
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+
+import 'kevin.dart';
+import 'kevin_screens.dart';
+import 'look.dart';
+import 'secure.dart';
+import 'secure_screens.dart';
+import 'spam.dart';
+import 'texts.dart';
+
+/// Setting keys that the phone side (Kotlin, AppSettings) reads.
+const lockWordsSetting = 'lock_words'; // "hide"
+const deliverySetting = 'delivery'; // "on"
+const secureReceiptsSetting = 'secure_receipts'; // "off"
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({
+    super.key,
+    required this.api,
+    this.kevin,
+    this.secure,
+    required this.onOwnNumber,
+    required this.onArchived,
+  });
+  final TextsApi api;
+  final Kevin? kevin;
+  final SecureApi? secure;
+
+  /// Ask for this phone's own number (the chat list has the question).
+  final Future<void> Function() onOwnNumber;
+
+  /// Show the archived chats.
+  final VoidCallback onArchived;
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  KevinState? _kevin;
+  String? _kevinServer;
+  SecureState? _secure;
+  String? _secureServer;
+  TextsStatus? _status;
+  List<String>? _blocked;
+  bool _looked = false;
+
+  /// The app's own settings, as read. A key that could not be read is
+  /// missing from [_read], and its switch can't be used (no wrong state).
+  final Map<String, String?> _set = {};
+  final Set<String> _read = {};
+
+  static const _keys = [
+    kevinOffSetting,
+    kevinButtonsSetting,
+    spamSetting,
+    spamAutoSetting,
+    lockWordsSetting,
+    deliverySetting,
+    secureReceiptsSetting,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _look();
+    _readRescan(first: true);
+  }
+
+  @override
+  void dispose() {
+    _rescanWatch?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _look() async {
+    KevinState? kevin;
+    String? kevinServer;
+    SecureState? secure;
+    String? secureServer;
+    TextsStatus? status;
+    List<String>? blocked;
+    final got = <String, String?>{};
+    try {
+      kevin = await widget.kevin?.state();
+      kevinServer = await widget.kevin?.server();
+    } catch (_) {
+      kevin ??= KevinState.away;
+    }
+    try {
+      secure = await widget.secure?.state();
+      secureServer = await widget.secure?.server();
+    } catch (_) {}
+    for (final k in _keys) {
+      try {
+        got[k] = await widget.api.setting(k);
+      } catch (_) {}
+    }
+    try {
+      status = await widget.api.status();
+    } catch (_) {}
+    try {
+      blocked = await widget.api.blocked();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _kevin = kevin;
+      _kevinServer = kevinServer;
+      _secure = secure;
+      _secureServer = secureServer;
+      _status = status;
+      _blocked = blocked;
+      _looked = true;
+      _set
+        ..clear()
+        ..addAll(got);
+      _read
+        ..clear()
+        ..addAll(got.keys);
+    });
+  }
+
+  /// The background rescan as last read. Null: not read yet.
+  RescanStatus? _rescan;
+
+  /// The chats are being read, before the background rescan starts.
+  bool _preparing = false;
+
+  /// The end of the last rescan this screen already said (its time).
+  int _saidFinish = 0;
+  Timer? _rescanWatch;
+
+  /// Read where the background rescan stands; while it runs, again each
+  /// second. When one ends while this screen is open, say its end words.
+  Future<void> _readRescan({bool first = false}) async {
+    RescanStatus status;
+    try {
+      status = await widget.api.rescanStatus();
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    if (first) _saidFinish = status.finished;
+    final words = status.words;
+    if (!status.running && status.finished > _saidFinish && words != null) {
+      _saidFinish = status.finished;
+      _say(words);
+    }
+    setState(() => _rescan = status);
+    _rescanWatch?.cancel();
+    if (status.running) {
+      _rescanWatch = Timer(const Duration(seconds: 1), _readRescan);
+    }
+  }
+
+  /// "Check all chats again": Kevin checks every chat from an unknown
+  /// number again, also ones he or the person judged. Spam in the archive
+  /// stays there. It runs in the background (RescanService.kt).
+  Future<void> _rescanAll() async {
+    final kevin = widget.kevin;
+    if (kevin == null || _preparing || _rescan?.running == true) return;
+    // Say it before the question: nothing can run without Kevin. The
+    // check can take a while (Kevin away): a second tap does nothing then.
+    setState(() => _preparing = true);
+    final bool ready;
+    try {
+      ready = await _kevinReady(kevin);
+    } finally {
+      if (mounted) setState(() => _preparing = false);
+    }
+    if (!ready || !mounted) return;
+    if (!await _sure(
+      'Check all chats again?',
+      'Kevin reads the first texts of each chat from a number that is NOT '
+          'in your contacts again, a few chats at a time and each on its own, '
+          'and forgets his old '
+          'answers and yours. Chats in the archive as spam stay there. '
+          'Chats you started or replied in never go to Kevin. It runs in '
+          'the background: a notification shows how far it is.',
+      'Check again',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _preparing = true);
+    try {
+      await _startRescan(kevin);
+    } finally {
+      if (mounted) setState(() => _preparing = false);
+    }
+    _readRescan();
+  }
+
+  /// Kevin is signed in and at home; else it says why not.
+  Future<bool> _kevinReady(Kevin kevin) async {
+    final state = await kevin.state();
+    if (state == KevinState.signedOut) {
+      _say('Sign in to Kevin first.');
+      return false;
+    }
+    if (state != KevinState.home) {
+      _say('Kevin is out of reach. Try again at home.');
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _startRescan(Kevin kevin) async {
+    if (!await _kevinReady(kevin)) return;
+    final List<RescanChat> chats;
+    try {
+      chats = SpamScan.rescanChats(
+        await widget.api.threads(),
+        await widget.api.archived(),
+        await widget.api.spamMarks(),
+      );
+    } catch (_) {
+      return _say('The app could not read the chats. Try again.');
+    }
+    if (await widget.api.startRescan(chats)) return;
+    // A start that failed on the phone has its own end words: _readRescan
+    // says them. Say something only if there are none.
+    final status = await widget.api.rescanStatus();
+    if (status.finished <= _saidFinish) {
+      _say('The check did not start. Try again.');
+    }
+  }
+
+  /// The words under "Check all chats again".
+  String _rescanLine() {
+    final status = _rescan;
+    if (_preparing) return 'Getting your chats ready…';
+    if (status != null && status.running) {
+      if (status.stopping) return 'Stopping after the chats Kevin checks now…';
+      if (status.all == 0) return 'Getting your chats ready…';
+      return 'Looked at ${status.done} of ${status.all} chats. You can '
+          'leave this screen.';
+    }
+    return 'Kevin checks every chat from an unknown number again. Spam in '
+        'the archive stays there.';
+  }
+
+  void _say(String words) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(words)));
+  }
+
+  Future<bool> _sure(String title, String words, String yes) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(title),
+          content: Text(words),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(yes),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+
+  /// Save one setting, and show it at once. On an error it goes back.
+  Future<void> _put(String key, String? value) async {
+    final before = _set[key];
+    setState(() => _set[key] = value);
+    try {
+      await widget.api.setSetting(key, value);
+    } catch (_) {
+      if (mounted) setState(() => _set[key] = before);
+      _say('That did not work. Try again.');
+    }
+  }
+
+  /// A switch for a setting. [onValue]: the stored value that means "on"
+  /// for this switch; off stores [offValue].
+  Widget _switch(
+    String key,
+    String title,
+    String words, {
+    required bool Function(String? v) isOn,
+    required String? Function(bool on) store,
+    Future<bool> Function(bool on)? ask,
+  }) {
+    final known = _read.contains(key);
+    return SwitchListTile(
+      title: Text(title),
+      subtitle: Text(known ? words : '$words (could not be read)'),
+      value: known && isOn(_set[key]),
+      onChanged: !known
+          ? null
+          : (on) async {
+              if (ask != null && !await ask(on)) return;
+              _put(key, store(on));
+            },
+    );
+  }
+
+  Future<void> _kevinSignIn({String? server}) async {
+    if (await signInToKevin(context, widget.kevin!, server: server)) _look();
+  }
+
+  Future<void> _kevinSignOut() async {
+    if (!await _sure(
+      'Sign out of Kevin?',
+      'The Kevin buttons and spam protection stop until you sign in again.',
+      'Sign out',
+    )) {
+      return;
+    }
+    try {
+      await widget.kevin!.signOut();
+    } catch (_) {
+      _say('That did not work. Try again.');
+    }
+    _look();
+  }
+
+  Future<void> _secureOn() async {
+    final ok = await Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        builder: (_) => SecureSignIn(api: widget.secure!, kevin: widget.kevin),
+      ),
+    );
+    if (ok == true) _look();
+  }
+
+  Future<void> _secureOff() async {
+    if (!await _sure(
+      'Turn off secure chat?',
+      'Your secure chats leave this phone. If you turn it on again, this '
+          'phone can\'t read the old messages.',
+      'Turn off',
+    )) {
+      return;
+    }
+    try {
+      await widget.secure!.signOut();
+    } catch (_) {
+      _say('That did not work. Try again.');
+    }
+    _look();
+  }
+
+  Future<void> _makeDefault() async {
+    try {
+      await widget.api.requestDefault();
+    } catch (_) {}
+    _look();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = KevinColors.of(context);
+    Widget head(String words) => Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 4),
+      child: Text(
+        words,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
+          color: k.coralDeep,
+        ),
+      ),
+    );
+    final kevinIn = _kevin != null && _kevin != KevinState.signedOut;
+    final secureIn = _secure != null && _secure != SecureState.signedOut;
+    final kevinOn = _set[kevinOffSetting] != 'on';
+    final buttons = parseKevinButtons(_set[kevinButtonsSetting]);
+    final status = _status;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 32),
+        children: [
+          if (widget.kevin != null) ...[
+            head('Kevin'),
+            _switch(
+              kevinOffSetting,
+              'Kevin',
+              'Turn off to hide every Kevin button. Your login stays.',
+              isOn: (v) => v != 'on',
+              store: (on) => on ? null : 'on',
+            ),
+            ListTile(
+              title: const Text('Kevin\'s login'),
+              subtitle: Text(switch (_kevin) {
+                null => 'Looking for Kevin',
+                KevinState.home => 'Signed in. Kevin is at home.',
+                KevinState.away => 'Signed in. Kevin can\'t be reached now.',
+                KevinState.signedOut => 'Not signed in.',
+              }),
+              trailing: _kevin == null
+                  ? null
+                  : TextButton(
+                      onPressed: kevinIn ? _kevinSignOut : _kevinSignIn,
+                      child: Text(kevinIn ? 'Sign out' : 'Sign in'),
+                    ),
+            ),
+            ListTile(
+              title: const Text('Kevin\'s address'),
+              subtitle: Text(_kevinServer ?? 'Not set'),
+              trailing: TextButton(
+                onPressed: () => _kevinSignIn(server: _kevinServer),
+                child: const Text('Change'),
+              ),
+            ),
+            if (kevinOn && _read.contains(kevinButtonsSetting))
+              for (final b in kevinButtonNames.entries)
+                CheckboxListTile(
+                  title: Text('Show "${b.value}"'),
+                  value: buttons.contains(b.key),
+                  onChanged: (on) {
+                    final next = {...buttons};
+                    on == true ? next.add(b.key) : next.remove(b.key);
+                    _put(
+                      kevinButtonsSetting,
+                      [
+                        for (final key in kevinButtonNames.keys)
+                          if (next.contains(key)) key,
+                      ].join(','),
+                    );
+                  },
+                ),
+            if (kevinOn)
+              _switch(
+                spamSetting,
+                'Spam protection',
+                _set[spamSetting] == spamOnOpen
+                    ? 'Kevin makes a best guess about texts from numbers that '
+                          'are not in your contacts, when you open the chat. '
+                          'Turn this off and on again to let him check new '
+                          'texts before you open the chat.'
+                    : 'Kevin checks texts from numbers that are not in your '
+                          'contacts as they come, and asks you when he thinks '
+                          'a chat is spam.',
+                isOn: spamOn,
+                store: (on) => on ? spamAhead : null,
+                ask: (on) async =>
+                    !on ||
+                    await _sure(
+                      'Turn on spam protection?',
+                      'Kevin checks your chats from numbers that are NOT in '
+                          'your contacts now, old ones too. After that he '
+                          'checks each new one when its first text comes, '
+                          'also when the app is closed. The first texts of '
+                          'each chat go to Kevin one time. Texts from your '
+                          'contacts, group texts, and secure and private chats '
+                          'never go to Kevin.',
+                      'Turn on',
+                    ),
+              ),
+            if (kevinOn && spamOn(_set[spamSetting]))
+              _switch(
+                spamAutoSetting,
+                'Archive spam by itself',
+                'When Kevin thinks a chat is spam, it goes to the archive '
+                    'with a spam badge, and he does not ask you first. The '
+                    'number is not blocked.',
+                isOn: (v) => v == 'on',
+                store: (on) => on ? 'on' : null,
+              ),
+            // Only with the newer yes: the older one lets Kevin read only
+            // the chats the person opens.
+            if (kevinOn && _set[spamSetting] == spamAhead)
+              ListTile(
+                key: const Key('spam-rescan'),
+                leading: const Icon(Icons.refresh),
+                title: const Text('Check all chats again'),
+                subtitle: Text(_rescanLine()),
+                trailing: _rescan?.running == true && _rescan?.stopping != true
+                    ? TextButton(
+                        onPressed: () => widget.api.stopRescan(),
+                        child: const Text('Stop'),
+                      )
+                    : null,
+                onTap: _preparing || _rescan?.running == true
+                    ? null
+                    : _rescanAll,
+              ),
+          ],
+          head('Texts'),
+          ListTile(
+            title: const Text('Default texting app'),
+            subtitle: Text(
+              status == null
+                  ? 'Looking'
+                  : status.isDefault
+                  ? 'Kevin Texts is the phone\'s texting app.'
+                  : 'Another app gets your texts now.',
+            ),
+            trailing: status == null || status.isDefault
+                ? null
+                : TextButton(
+                    onPressed: _makeDefault,
+                    child: const Text('Make it this app'),
+                  ),
+          ),
+          _switch(
+            lockWordsSetting,
+            'Hide words in notifications',
+            'A text notification says who wrote, not the words.',
+            isOn: (v) => v == 'hide',
+            store: (on) => on ? 'hide' : null,
+          ),
+          _switch(
+            deliverySetting,
+            'Delivery reports',
+            'Ask the phone company to say when a plain text arrived. '
+                'Shows "Delivered" under it. Not for group or picture texts.',
+            isOn: (v) => v == 'on',
+            store: (on) => on ? 'on' : null,
+          ),
+          ListTile(
+            leading: const Icon(Icons.phone_outlined),
+            title: const Text('My phone number'),
+            subtitle: Text(
+              status == null || status.knowsOwnNumber
+                  ? 'The app knows it. Group texts work.'
+                  : 'Not known. Group texts need it.',
+            ),
+            onTap: () async {
+              await widget.onOwnNumber();
+              _look();
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.archive_outlined),
+            title: const Text('Archived chats'),
+            onTap: () {
+              Navigator.of(context).pop();
+              widget.onArchived();
+            },
+          ),
+          ListTile(
+            key: const Key('blocked-numbers'),
+            leading: const Icon(Icons.block),
+            title: const Text('Blocked numbers'),
+            subtitle: Text(switch (_blocked?.length) {
+              null when !_looked => 'Looking',
+              null => 'The block list could not be read.',
+              0 => 'None',
+              1 => '1 number',
+              final n => '$n numbers',
+            }),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => BlockedScreen(api: widget.api),
+                ),
+              );
+              _look();
+            },
+          ),
+          if (widget.secure != null) ...[
+            head('Secure chat'),
+            ListTile(
+              title: const Text('Secure chat'),
+              subtitle: Text(
+                _secure == null
+                    ? 'Looking'
+                    : secureIn
+                    ? 'On. Secure chats go through your home server.'
+                    : 'Off.',
+              ),
+              trailing: _secure == null
+                  ? null
+                  : TextButton(
+                      onPressed: secureIn ? _secureOff : _secureOn,
+                      child: Text(secureIn ? 'Turn off' : 'Turn on'),
+                    ),
+            ),
+            ListTile(
+              title: const Text('Secure chat address'),
+              subtitle: Text(
+                secureIn
+                    ? '${_secureServer ?? 'Not known'}\nTo use another '
+                          'address, turn secure chat off and on again.'
+                    : 'You type it when you turn secure chat on.',
+              ),
+            ),
+            _switch(
+              secureReceiptsSetting,
+              'Read marks and typing dots',
+              'Turn off so others in a secure chat do not see when you '
+                  'read their message or type.',
+              isOn: (v) => v != 'off',
+              store: (on) => on ? null : 'off',
+            ),
+          ],
+          head('Look'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: ValueListenableBuilder<ThemeMode>(
+              valueListenable: appTheme,
+              builder: (_, mode, _) => SegmentedButton<ThemeMode>(
+                segments: const [
+                  ButtonSegment(value: ThemeMode.light, label: Text('Light')),
+                  ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
+                  ButtonSegment(value: ThemeMode.system, label: Text('Phone')),
+                ],
+                selected: {mode},
+                onSelectionChanged: (pick) {
+                  appTheme.value = pick.first;
+                  widget.api
+                      .setSetting(themeSetting, themeValue(pick.first))
+                      .catchError((_) {});
+                },
+              ),
+            ),
+          ),
+          head('About'),
+          ListTile(
+            title: const Text('Kevin Texts'),
+            subtitle: Text(
+              'Version ${status?.version ?? '(not known)'}.',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The phone's block list, on its own page (it can be long).
+class BlockedScreen extends StatefulWidget {
+  const BlockedScreen({super.key, required this.api});
+  final TextsApi api;
+
+  @override
+  State<BlockedScreen> createState() => _BlockedScreenState();
+}
+
+class _BlockedScreenState extends State<BlockedScreen> {
+  List<String>? _blocked;
+  bool _looked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _look();
+  }
+
+  Future<void> _look() async {
+    List<String>? blocked;
+    try {
+      blocked = await widget.api.blocked();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _blocked = blocked;
+      _looked = true;
+    });
+  }
+
+  void _say(String words) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(words)));
+  }
+
+  Future<void> _unblock(String number) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Unblock $number?'),
+        content: const Text('This number can text and call you again.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Unblock'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    try {
+      await widget.api.unblock(number);
+    } catch (_) {
+      _say('That did not work. Try again.');
+    }
+    _look();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final blocked = _blocked;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Blocked numbers')),
+      body: !_looked
+          ? const Center(child: CircularProgressIndicator())
+          : blocked == null
+          ? const Center(child: Text('The block list could not be read.'))
+          : blocked.isEmpty
+          ? const Center(child: Text('No blocked numbers.'))
+          : ListView.builder(
+              padding: const EdgeInsets.only(bottom: 32),
+              itemCount: blocked.length,
+              itemBuilder: (_, i) => ListTile(
+                leading: const Icon(Icons.block),
+                title: Text(blocked[i]),
+                trailing: TextButton(
+                  onPressed: () => _unblock(blocked[i]),
+                  child: const Text('Unblock'),
+                ),
+              ),
+            ),
+    );
+  }
+}

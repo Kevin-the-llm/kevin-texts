@@ -1,0 +1,173 @@
+# kevin-texts
+
+Kevin Texts is an Android texting app with Kevin, your own self-hosted AI
+assistant, built in. It is the phone's main SMS and MMS app, adds
+end-to-end encrypted secure chat between people who have it, and asks Kevin
+for help only when you tap a Kevin button.
+
+To run the server side, turn on Kevin Texts in the Helm chart in
+[kevin-deploy](https://github.com/kevin-the-llm/kevin-deploy). This repo is
+for reading, changing and building the app and its servers.
+
+| Folder | What |
+| --- | --- |
+| `lib/`, `android/`, `packages/`, `native/` | The Flutter app, its Android side, its encrypted storage plugin and the Rust MLS engine for secure chat |
+| `secure-relay/` | The secure chat relay: passes sealed messages between phones and can't read them |
+| `link-peek/` | Finds the place behind a short Google Maps link, so a text can show a place card. The phone never asks Google |
+| `group-text-mcp/` | Optional: lets the chat search one SMS group text, from a phone's "SMS Backup & Restore" files |
+
+## What it does
+
+- **Plain texts.** SMS and MMS. It is the phone's main texting app.
+- **Kevin.** Kevin has his own chat. In other chats he can suggest replies,
+  help you write, and sum up a long chat. A text goes to Kevin only when you
+  tap a Kevin button.
+- **Secure chat.** When both people have this app, the chat goes through your
+  server's relay and only the phones can read it. One person can have many
+  secure chats.
+- **Private chat.** A secure chat where Kevin is off, for good. While it is
+  open, screenshots and screen recordings of the app show black.
+- **Pins and a widget.** Press and hold a chat to pin it to the top. A 1×1
+  home screen widget opens one chat.
+- **Group names.** In a group text, tap the three dots, then Group details,
+  to give the group a name. It stays on this phone and only you see it. A
+  group's notification has the group as its title and says who wrote.
+- **Archive.** Swipe a chat, or press and hold it and tap Archive. A new
+  message that comes in brings it back for good (the app compares unread
+  counts, not times: the phone moves a chat's time without a new message).
+  Archived chats are at the end of the list.
+- **Spam protection** (off until you turn it on in Settings). See below.
+- **Reactions.** Press and hold a text and pick an emoji. It goes out as
+  a short text in the iPhone pattern (`Liked “…”`), which Google Messages
+  and iPhones show as a reaction. The phone remembers which text each of
+  your reactions is for, so it always shows as a round badge on that
+  text's bottom-right corner. Reaction texts that come in (iPhone or
+  Google pattern, "Liked an image") show the same way. One the app can't
+  read: press and hold it, tap "This is a reaction", and pick its text.
+  "Copy the shape" there copies its pattern with every letter as x and
+  every digit as 0, so it can be shared with no words in it.
+- **Settings.** The gear at the top: Kevin on or off, Kevin's login and
+  address, which Kevin buttons show, spam protection, default texting app,
+  words in notifications, delivery reports (plain texts), your
+  phone number, archived chats, secure chat on or off and its address, read
+  marks and typing dots, blocked numbers, light or dark, and the version.
+
+Picture and group texts use the `org.fossify:mmslib` library (Apache-2.0),
+the same one Fossify Messages uses.
+
+## Secure chat
+
+- Messages are end-to-end encrypted on the phones with MLS (RFC 9420) and a
+  post-quantum ciphersuite (X-Wing), in the app's own Rust engine
+  (`native/secure_mls`, on OpenMLS).
+- `secure-relay` is the MLS delivery service and nothing more. A phone signs
+  in with its Kevin login and gets a relay token of its own. The relay can't
+  read messages and never holds a key that could.
+- **What the relay can still see:** which accounts are in a chat and when a
+  message was sent. It can't see the words or the chat's name.
+- **Private chat:** a secure chat where Kevin is off for good. It opens only
+  after your fingerprint or the phone's PIN, and the screen is black in
+  screenshots and recordings.
+- **Notifications:** a small service keeps one connection to your server
+  open. There is no Google push, and a notification never has the words of a
+  secure message in it.
+
+## Your server's certificate
+
+The app trusts the usual public certificate authorities. If your server
+uses its own CA, put its certificate in `assets/server_ca.crt`, list it
+under `assets:` in `pubspec.yaml`, and build the app yourself. Kevin's
+connection and the relay's then trust your CA and nothing else.
+
+The app finds link-peek from Kevin's address by swapping the first part of
+the host name: `kevin.example.com` gives `links.example.com`.
+
+## Kevin and your texts
+
+- Kevin runs on your own server. The app reaches him at home or over your VPN.
+- **Spam protection is the one exception** to "only when you tap", and
+  only after you turn it on in Settings. When a chat with ONE number that
+  is not in your contacts has new texts and the chat list shows (or you
+  open the chat), its first 5 texts from that number go to Kevin, one
+  time, and he answers SPAM or OK. This can occur before you open the
+  chat, so the answer is ready when you do. In the open chat, Kevin's mark
+  at the top right shows the result: a turning ring while he thinks, a
+  green check for OK, an orange "!" for spam, no badge when he did not
+  check (yet).
+  If he says spam, a popup offers to put the number on the phone's own
+  block list. Texts from contacts, group texts, and secure and private
+  chats never go to him. Kevin away: no check, nothing is said.
+  If you turned spam protection on in an older version, Kevin checks only
+  when you open the chat, until you turn it off and on again in Settings.
+- A text goes to Kevin only when you tap a Kevin button (Replies, Help me
+  write, Sum up). Then he gets the last texts of that one chat: 10, or 40 for
+  Sum up, with the day and time of each. Each time, and for Ask Kevin, he
+  also gets the day and time it is now. Pictures never go to him.
+- **Ask Kevin:** Kevin's mark at the top right of an open chat opens a sheet
+  over the chat. There you ask Kevin questions about that one chat. Nothing
+  goes to him when the sheet opens. When you send a question, he gets the
+  last 40 texts of the chat with the day and time of each, your question,
+  and the last questions and answers of the sheet. The talk is not kept: it goes away when you close
+  the sheet. A text he writes for you goes in the text box, never out by
+  itself. The mark shows in plain chats, group texts and secure chats,
+  never in a private chat.
+- Other people wrote those texts, so a text could try to give Kevin an order.
+  The app marks the texts as data and tells Kevin not to act on them. And the
+  question goes only to the server's entry named `texts-helper`, which has no
+  tools (the kevin-deploy chart makes it). The server
+  decides which tools an entry has, so the app can't just ask for "no tools".
+  If the server has no such entry, the question is not sent at all.
+- Kevin's answer is not trusted either: a reply idea with a web link is left
+  out, and "Help me write" shows no link that you did not write.
+- Kevin never sends a text. His words go in the box, and you tap Send.
+- Your own talk with Kevin (the octopus button at the top right of the
+  chat list) is a normal Kevin chat.
+
+## Server settings
+
+Every setting is an environment variable.
+
+| Service | Variable | Meaning |
+| --- | --- | --- |
+| secure-relay | `CHAT_URL` | LibreChat, to check Kevin logins |
+| secure-relay | `RELAY_HOST`, `RELAY_PORT` | Listen address and port (`0.0.0.0`, `9800` in the image) |
+| secure-relay | `RELAY_DB` | The relay's SQLite file, default `/data/relay.db` |
+| link-peek | `CHAT_URL` | LibreChat, to check Kevin logins |
+| link-peek | `PORT` | Default `9910` |
+| group-text-mcp | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
+| group-text-mcp | `READERS_FILE` | Person keys who may read the group text, one per line. No file means nobody |
+| group-text-mcp | `SMS_DIR` | The folder of `sms-*.xml` backups, mounted read-only |
+| group-text-mcp | `GROUP_ADDRESS` | Optional: which conversation to keep. Default: the biggest group |
+| group-text-mcp | `NAMES_FILE` | Optional `number=Name` lines |
+| group-text-mcp | `KEEP_DAYS`, `TZ` | How long messages are kept (365) and your time zone |
+| group-text-mcp | `TRUSTED_SERVICES` | Optional: your own services that may read with the shared secret |
+
+## Work on it
+
+You need Flutter 3.50 (`tool/install_flutter.sh` prints its folder), Java
+21, and the Android SDK. Building the APK also needs Rust and cargo-ndk
+(`tool/install_rust.sh`).
+
+    scripts/validate.sh                       # analyzer, Dart tests, Android lock check
+    flutter build apk --debug && (cd android && ./gradlew :app:testDebugUnitTest)
+    scripts/test-servers.sh                   # the three servers (needs Docker)
+
+After changing what the Rust exports, run
+`scripts/make-secure-mls-bindings.sh` and commit the new Kotlin bindings.
+
+## Images and releases
+
+`scripts/build-images.sh VERSION` builds `secure-relay`, `link-peek` and
+`group-text-mcp`. To release, change `VERSION` on main. The release workflow
+then tests, publishes `ghcr.io/kevin-the-llm/<service>:<version>`, and
+creates the GitHub release `v<version>` with a signed APK on it.
+
+The APK is signed with the release key in four repository secrets:
+`ANDROID_SIGNING_KEYSTORE_BASE64` (the keystore file, base64),
+`ANDROID_SIGNING_STORE_PASSWORD`, `ANDROID_SIGNING_KEY_ALIAS` and
+`ANDROID_SIGNING_KEY_PASSWORD`. Without them the release has the images
+only.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

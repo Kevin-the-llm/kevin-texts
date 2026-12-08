@@ -1,0 +1,302 @@
+"""mailbox.py -- what the secure chat relay keeps, in one SQLite file.
+
+The relay only ever holds sealed MLS messages. It cannot read them: the keys
+live on the phones. What it keeps:
+
+  people        who has used secure chat, and the name Kevin's login gives
+  devices       each person's phone: a relay token, kept only as its SHA-256
+  key_packages  one-time MLS key packages, so others can add a person to a chat
+  groups        each chat's current MLS epoch, so two changes cannot race
+  inbox         sealed messages waiting for one person's phone
+"""
+import contextlib
+import hashlib
+import os
+import secrets
+import sqlite3
+import threading
+import time
+
+DB_PATH = os.environ.get("RELAY_DB", "/data/relay.db")
+
+# A phone that was away for a month starts over; nothing waits forever.
+KEEP_SECONDS = 30 * 24 * 3600
+# "Someone is typing" is useless a minute later, so it is not delivered then.
+EPHEMERAL_SECONDS = 60
+MAX_KEY_PACKAGES = 100
+# A relay token works for 30 days from sign-in, however often it is used. The
+# phone renews it with a fresh Kevin login, so an account removed from Kevin
+# loses secure chat within 30 days at most.
+DEVICE_LIFETIME_SECONDS = 30 * 24 * 3600
+DEVICE_TOKEN_PREFIX = "srd_"
+
+_lock = threading.Lock()
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS people (
+    account TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    seen_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS devices (
+    token_hash TEXT PRIMARY KEY,
+    account TEXT NOT NULL,
+    added_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS key_packages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account TEXT NOT NULL,
+    package BLOB NOT NULL,
+    added_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS groups (
+    group_id TEXT PRIMARY KEY,
+    epoch INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS inbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    body BLOB NOT NULL,
+    ephemeral INTEGER NOT NULL,
+    added_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS inbox_by_account ON inbox (account, id);
+CREATE INDEX IF NOT EXISTS key_packages_by_account ON key_packages (account, id);
+"""
+
+
+@contextlib.contextmanager
+def connect():
+    """A fresh connection, committed and closed at the end. Threads never share one."""
+    connection = sqlite3.connect(DB_PATH, timeout=10)
+    connection.row_factory = sqlite3.Row
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
+def init():
+    """Make the tables if this is a new file."""
+    with _lock, connect() as connection:
+        connection.executescript(SCHEMA)
+
+
+def remember_person(account, name):
+    """Note that this account uses secure chat, with its current name."""
+    with _lock, connect() as connection:
+        connection.execute(
+            "INSERT INTO people (account, name, seen_at) VALUES (?, ?, ?) "
+            "ON CONFLICT (account) DO UPDATE SET name = excluded.name, seen_at = excluded.seen_at",
+            (account, name, time.time()),
+        )
+
+
+def is_person(account):
+    """True when this account has used secure chat."""
+    with _lock, connect() as connection:
+        row = connection.execute("SELECT 1 FROM people WHERE account = ?", (account,)).fetchone()
+    return row is not None
+
+
+def _hash_token(token):
+    """The token as stored: a leaked database gives no usable token."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def add_device(account):
+    """A new relay token for this person's phone. One phone per person, so
+    their older phone's token and its unused key packages go."""
+    token = DEVICE_TOKEN_PREFIX + secrets.token_urlsafe(32)
+    with _lock, connect() as connection:
+        connection.execute("DELETE FROM devices WHERE account = ?", (account,))
+        connection.execute("DELETE FROM key_packages WHERE account = ?", (account,))
+        connection.execute(
+            "INSERT INTO devices (token_hash, account, added_at) VALUES (?, ?, ?)",
+            (_hash_token(token), account, time.time()),
+        )
+    return token
+
+
+def device_owner(token):
+    """(account, name, added_at) behind a relay token, or None if it is unknown or too old."""
+    oldest_allowed = time.time() - DEVICE_LIFETIME_SECONDS
+    with _lock, connect() as connection:
+        row = connection.execute(
+            "SELECT devices.account, people.name, devices.added_at FROM devices "
+            "JOIN people ON people.account = devices.account "
+            "WHERE devices.token_hash = ? AND devices.added_at >= ?",
+            (_hash_token(token), oldest_allowed),
+        ).fetchone()
+    if row is None:
+        return None
+    return row["account"], row["name"], row["added_at"]
+
+
+def drop_device(token):
+    """The phone signed out: its token stops working."""
+    with _lock, connect() as connection:
+        connection.execute("DELETE FROM devices WHERE token_hash = ?", (_hash_token(token),))
+
+
+def drop_account_devices(account):
+    """Cut a person off now, for a parent at the server. Returns how many tokens went."""
+    with _lock, connect() as connection:
+        cursor = connection.execute("DELETE FROM devices WHERE account = ?", (account,))
+        connection.execute("DELETE FROM key_packages WHERE account = ?", (account,))
+    return cursor.rowcount
+
+
+def find_people(term, asking_account):
+    """People whose account or name holds `term`, leaving out the one asking."""
+    pattern = "%" + term.strip().lower() + "%"
+    with _lock, connect() as connection:
+        rows = connection.execute(
+            "SELECT account, name FROM people "
+            "WHERE account != ? AND (lower(account) LIKE ? OR lower(name) LIKE ?) "
+            "ORDER BY name LIMIT 20",
+            (asking_account, pattern, pattern),
+        ).fetchall()
+    people = []
+    for row in rows:
+        people.append({"account": row["account"], "name": row["name"]})
+    return people
+
+
+def add_key_packages(account, packages):
+    """Store new key packages for this account. Gives how many it has now."""
+    with _lock, connect() as connection:
+        now = time.time()
+        for package in packages:
+            connection.execute(
+                "INSERT INTO key_packages (account, package, added_at) VALUES (?, ?, ?)",
+                (account, package, now),
+            )
+        _drop_extra_key_packages(connection, account)
+        return _count_key_packages(connection, account)
+
+
+def _drop_extra_key_packages(connection, account):
+    """Keep only the newest MAX_KEY_PACKAGES, so one phone cannot fill the disk."""
+    connection.execute(
+        "DELETE FROM key_packages WHERE account = ? AND id NOT IN "
+        "(SELECT id FROM key_packages WHERE account = ? ORDER BY id DESC LIMIT ?)",
+        (account, account, MAX_KEY_PACKAGES),
+    )
+
+
+def _count_key_packages(connection, account):
+    """How many unused key packages this account has."""
+    row = connection.execute(
+        "SELECT count(*) AS waiting FROM key_packages WHERE account = ?", (account,)
+    ).fetchone()
+    return row["waiting"]
+
+
+def count_key_packages(account):
+    """How many unused key packages this account has."""
+    with _lock, connect() as connection:
+        return _count_key_packages(connection, account)
+
+
+def take_key_package(account):
+    """Hand out the oldest key package of this account, once. None if it has none."""
+    with _lock, connect() as connection:
+        row = connection.execute(
+            "SELECT id, package FROM key_packages WHERE account = ? ORDER BY id LIMIT 1",
+            (account,),
+        ).fetchone()
+        if row is None:
+            return None
+        connection.execute("DELETE FROM key_packages WHERE id = ?", (row["id"],))
+        return bytes(row["package"])
+
+
+def post_message(sender, group_id, body, recipients, ephemeral):
+    """Queue one sealed chat message for each recipient. Gives the newest inbox id."""
+    with _lock, connect() as connection:
+        return _queue(connection, sender, group_id, "message", body, recipients, ephemeral)
+
+
+def post_commit(sender, group_id, epoch, commit, recipients, welcome, welcome_recipients):
+    """Queue a change to a chat (people added or removed), if it is not stale.
+
+    Gives the newest inbox id, or None when someone else changed the chat
+    first: the sender must read its inbox and try again."""
+    with _lock, connect() as connection:
+        if not _move_epoch(connection, group_id, epoch):
+            return None
+        newest = _queue(connection, sender, group_id, "commit", commit, recipients, False)
+        if welcome is not None:
+            newest = _queue(connection, sender, group_id, "welcome", welcome, welcome_recipients, False)
+        return newest
+
+
+def _move_epoch(connection, group_id, epoch):
+    """Accept a commit made at `epoch` only if the chat is at that epoch now."""
+    row = connection.execute("SELECT epoch FROM groups WHERE group_id = ?", (group_id,)).fetchone()
+    if row is None:
+        connection.execute("INSERT INTO groups (group_id, epoch) VALUES (?, ?)", (group_id, epoch + 1))
+        return True
+    if row["epoch"] != epoch:
+        return False
+    connection.execute("UPDATE groups SET epoch = ? WHERE group_id = ?", (epoch + 1, group_id))
+    return True
+
+
+def _queue(connection, sender, group_id, kind, body, recipients, ephemeral):
+    """Put one copy of `body` in each recipient's inbox. Gives the last id."""
+    now = time.time()
+    newest = 0
+    for account in recipients:
+        cursor = connection.execute(
+            "INSERT INTO inbox (account, sender, group_id, kind, body, ephemeral, added_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (account, sender, group_id, kind, body, int(ephemeral), now),
+        )
+        newest = cursor.lastrowid
+    return newest
+
+
+def waiting_for(account, after_id):
+    """Messages for this account newer than `after_id`, oldest first."""
+    too_old_to_show = time.time() - EPHEMERAL_SECONDS
+    # Stale typing notes are left out in SQL, so they never use up the LIMIT.
+    with _lock, connect() as connection:
+        rows = connection.execute(
+            "SELECT id, sender, group_id, kind, body FROM inbox "
+            "WHERE account = ? AND id > ? AND (ephemeral = 0 OR added_at >= ?) "
+            "ORDER BY id LIMIT 200",
+            (account, after_id, too_old_to_show),
+        ).fetchall()
+    messages = []
+    for row in rows:
+        messages.append({
+            "id": row["id"],
+            "sender": row["sender"],
+            "group": row["group_id"],
+            "kind": row["kind"],
+            "body": bytes(row["body"]),
+        })
+    return messages
+
+
+def drop_delivered(account, up_to_id):
+    """The phone has these: forget them."""
+    with _lock, connect() as connection:
+        connection.execute("DELETE FROM inbox WHERE account = ? AND id <= ?", (account, up_to_id))
+
+
+def drop_old():
+    """Forget messages no phone came for, stale typing notes, and unused key packages."""
+    cutoff = time.time() - KEEP_SECONDS
+    typing_cutoff = time.time() - EPHEMERAL_SECONDS
+    with _lock, connect() as connection:
+        connection.execute("DELETE FROM inbox WHERE added_at < ?", (cutoff,))
+        connection.execute("DELETE FROM inbox WHERE ephemeral = 1 AND added_at < ?", (typing_cutoff,))
+        connection.execute("DELETE FROM key_packages WHERE added_at < ?", (cutoff,))
+        connection.execute("DELETE FROM devices WHERE added_at < ?", (time.time() - DEVICE_LIFETIME_SECONDS,))
