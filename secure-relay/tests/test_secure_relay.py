@@ -286,6 +286,20 @@ class Messages(RelayTest):
         self.assertEqual(len(answer["messages"]), 1)
 
 
+class WaitingLimit(RelayTest):
+    def test_an_account_with_too_much_waiting_must_wait(self):
+        real_limit = relay.MAX_WAITING_BYTES
+        self.addCleanup(setattr, relay, "MAX_WAITING_BYTES", real_limit)
+        relay.MAX_WAITING_BYTES = 10
+        status, _ = self.send_text("token-alex", "g1", ["sam"], "more than ten bytes")
+        self.assertEqual(status, 200)
+        status, _ = self.send_text("token-alex", "g1", ["sam"], "one more")
+        self.assertEqual(status, 429)
+        # Sam's own sends are not held back by what Alex left waiting.
+        status, _ = self.send_text("token-sam", "g1", ["alex"], "hi")
+        self.assertEqual(status, 200)
+
+
 class Commits(RelayTest):
     def commit(self, token, epoch, recipients, welcome_to=None):
         """Send a stand-in chat change at `epoch`."""

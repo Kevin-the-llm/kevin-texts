@@ -747,6 +747,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_secure_mls_checksum_method_securemls_chat_ids(
     ): Int
+    external fun uniffi_secure_mls_checksum_method_securemls_forget_chat(
+    ): Int
+    external fun uniffi_secure_mls_checksum_method_securemls_key_package_account(
+    ): Int
     external fun uniffi_secure_mls_checksum_method_securemls_new_key_packages(
     ): Int
     external fun uniffi_secure_mls_checksum_method_securemls_open_message(
@@ -801,6 +805,10 @@ internal object UniffiLib {
     external fun uniffi_secure_mls_fn_method_securemls_chat(`ptr`: Long,`chatId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_secure_mls_fn_method_securemls_chat_ids(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_secure_mls_fn_method_securemls_forget_chat(`ptr`: Long,`chatId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_secure_mls_fn_method_securemls_key_package_account(`ptr`: Long,`keyPackage`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_secure_mls_fn_method_securemls_new_key_packages(`ptr`: Long,`count`: Int,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -952,6 +960,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_secure_mls_checksum_method_securemls_chat_ids() and 0xFFFF) != 45813) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_secure_mls_checksum_method_securemls_forget_chat() and 0xFFFF) != 43240) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_secure_mls_checksum_method_securemls_key_package_account() and 0xFFFF) != 11295) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_secure_mls_checksum_method_securemls_new_key_packages() and 0xFFFF) != 16913) {
@@ -1414,6 +1428,19 @@ public interface SecureMlsInterface {
     fun `chatIds`(): List<kotlin.String>
     
     /**
+     * Drop a chat this phone joined, such as one whose welcome did not
+     * come from one of its members.
+     */
+    fun `forgetChat`(`chatId`: kotlin.String)
+    
+    /**
+     * The account a key package from the relay is for. The caller compares
+     * it with the person it asked for, so the relay cannot hand over
+     * someone else's key package.
+     */
+    fun `keyPackageAccount`(`keyPackage`: kotlin.ByteArray): kotlin.String
+    
+    /**
      * Fresh one-time key packages to upload, so others can add this phone to chats.
      */
     fun `newKeyPackages`(`count`: kotlin.UInt): List<kotlin.ByteArray>
@@ -1671,6 +1698,44 @@ open class SecureMls: Disposable, AutoCloseable, SecureMlsInterface
     UniffiLib.uniffi_secure_mls_fn_method_securemls_chat_ids(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Drop a chat this phone joined, such as one whose welcome did not
+     * come from one of its members.
+     */
+    @Throws(MlsProblem::class)override fun `forgetChat`(`chatId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MlsProblem) { _status ->
+    UniffiLib.uniffi_secure_mls_fn_method_securemls_forget_chat(
+        it,
+        
+        FfiConverterString.lower(`chatId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The account a key package from the relay is for. The caller compares
+     * it with the person it asked for, so the relay cannot hand over
+     * someone else's key package.
+     */
+    @Throws(MlsProblem::class)override fun `keyPackageAccount`(`keyPackage`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MlsProblem) { _status ->
+    UniffiLib.uniffi_secure_mls_fn_method_securemls_key_package_account(
+        it,
+        
+        FfiConverterByteArray.lower(`keyPackage`),_status)
 }
     }
     )

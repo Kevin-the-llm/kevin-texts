@@ -246,6 +246,8 @@ def answer_for(url, step=None, now=None):
 
 class Api(http.server.BaseHTTPRequestHandler):
     server_version = "link-peek"
+    # Seconds a connection may sit silent, so idle ones cannot use up threads.
+    timeout = 60
 
     def log_message(self, *a):
         pass

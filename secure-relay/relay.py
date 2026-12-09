@@ -42,6 +42,9 @@ MAX_SEALED_BYTES = 256 * 1024
 MAX_RECIPIENTS = 50
 MAX_GROUP_ID_LENGTH = 128
 MAX_WAIT_SECONDS = 50
+# One account's messages still waiting in inboxes. Texts are about 1 KB each,
+# so only a phone that tries to fill the disk gets here.
+MAX_WAITING_BYTES = 64 * 1024 * 1024
 
 # Wakes every waiting phone when anything new lands; each one re-checks its own inbox.
 # The count goes up with each send, so a send between a check and a wait is not missed.
@@ -125,6 +128,8 @@ def send_commit(sender, body):
 def send(sender, body):
     """Route a send by its kind."""
     kind = body.get("kind")
+    if mailbox.waiting_bytes_from(sender) > MAX_WAITING_BYTES:
+        return 429, {"error": "too much is waiting to be read: try again later"}
     if kind == "message":
         status, answer = send_message(sender, body)
     elif kind == "commit":
@@ -227,6 +232,8 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
     """The relay's HTTP doors."""
 
     server_version = "secure-relay"
+    # Seconds a connection may sit silent, so idle ones cannot use up threads.
+    timeout = 120
 
     def log_message(self, *args):
         """No access log: who talks to whom, and when, is private too."""

@@ -300,7 +300,7 @@ object Secure {
         }
         return when (opened) {
             is Opened.Text -> keepText(opened, message.sender)
-            is Opened.Joined -> opened.chatId
+            is Opened.Joined -> keepJoin(currentEngine, opened.chatId, message.sender)
             is Opened.Changed -> opened.chatId
             is Opened.Removed -> {
                 store?.forget(opened.chatId)
@@ -308,6 +308,26 @@ object Secure {
             }
             is Opened.Ignored -> null
         }
+    }
+
+    /**
+     * Keep a chat this phone was added to, if the one who sent the welcome is
+     * in it. Otherwise anyone could make a chat that lists people who are not there.
+     */
+    private fun keepJoin(currentEngine: SecureMls, chatId: String, relaySender: String): String? {
+        val members = try {
+            currentEngine.chat(chatId).members
+        } catch (e: MlsProblem) {
+            return null
+        }
+        if (relaySender in members) return chatId
+        Log.w(TAG, "a welcome did not come from a member of its chat")
+        try {
+            currentEngine.forgetChat(chatId)
+        } catch (e: MlsProblem) {
+            Log.w(TAG, "a forged chat could not be dropped: " + e.javaClass.simpleName)
+        }
+        return null
     }
 
     /** Keep a chat message, or show typing. The MLS sender must be who the relay says sent it. */
@@ -588,6 +608,10 @@ object Secure {
                 for (account in accounts) {
                     val keyPackage = currentRelay.claimKeyPackage(account)
                         ?: throw SecureError(nameOf(account) + " has not turned on secure chat yet.")
+                    // The relay must not hand over another person's key package.
+                    if (currentEngine.keyPackageAccount(keyPackage) != account) {
+                        throw SecureError("That did not work. Try again.")
+                    }
                     keyPackages.add(keyPackage)
                 }
                 val cleanName = name?.let { Logic.cleanChatName(it) }?.ifEmpty { null }
