@@ -66,12 +66,26 @@ the same one Fossify Messages uses.
 - **What the relay can still see:** which accounts are in a chat and when a
   message was sent. It can't see the words or the chat's name.
 - **What the relay is trusted for:** it hands each phone the other phones'
-  first keys, and the phones do not yet pin them or show a fingerprint to
-  compare. A relay that someone has taken over could hand out its own key
-  for a new chat and read that chat. Run the relay on a server you trust.
-- **Who is who:** an account is the part of the Kevin login's email before
-  the `@`, so `jane@example.com` and `jane@other.example` are one person
-  here. Keep sign-up closed on the chat server and make each account yourself.
+  first keys. A relay that someone has taken over could hand out its own key
+  for a new chat and read that chat, so the app lets people check:
+  - **Safety number.** The chat menu shows 60 digits and a QR code for each
+    person in the chat. Compare the digits in person or on a call, or scan
+    the other phone's code. The same number on both phones means nobody is
+    in the middle. The camera is used only for this, on the phone.
+  - **Key change warning.** A phone remembers the first key it saw for each
+    person. If a chat has another key for them (a new phone, a new install,
+    or a swapped key), the chat says so until the person has compared the
+    safety number.
+- **Who is who:** an account is the Kevin login's whole email address, so
+  `jane@example.com` and `jane@other.example` are two people. The relay
+  trusts the chat server for that address, so keep sign-up closed there or
+  make sure it checks email addresses.
+- **Moving from 0.1.x:** accounts used to be the part before the `@`. People
+  who already use secure chat keep that short account, because their chats
+  are sealed to it. The first sign-in after the update ties it to their
+  email for good, so have everyone open the app once after you update. The
+  group text `READERS_FILE` now lists whole emails; a short name matches
+  nobody.
 - **Private chat:** a secure chat where Kevin is off for good. It opens only
   after your fingerprint or the phone's PIN, and the screen is black in
   screenshots and recordings.
@@ -86,8 +100,11 @@ uses its own CA, put its certificate in `assets/server_ca.crt`, list it
 under `assets:` in `pubspec.yaml`, and build the app yourself. Kevin's
 connection and the relay's then trust your CA and nothing else.
 
-The app finds link-peek from Kevin's address by swapping the first part of
-the host name: `kevin.example.com` gives `links.example.com`.
+The app asks Kevin's server where link-peek is: it reads
+`https://<your Kevin address>/.well-known/kevin` and uses the `links`
+address in it (kevin-server 0.3.0 and the kevin-deploy chart publish that
+file). It never guesses a host name. With no `links` entry, short map links
+simply get no place card.
 
 ## Kevin and your texts
 
@@ -142,7 +159,7 @@ Every setting is an environment variable.
 | link-peek | `CHAT_URL` | LibreChat, to check Kevin logins |
 | link-peek | `PORT` | Default `9910` |
 | group-text-mcp | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
-| group-text-mcp | `READERS_FILE` | Person keys who may read the group text, one per line. No file means nobody |
+| group-text-mcp | `READERS_FILE` | Emails of the people who may read the group text, one per line. No file means nobody |
 | group-text-mcp | `SMS_DIR` | The folder of `sms-*.xml` backups, mounted read-only |
 | group-text-mcp | `GROUP_ADDRESS` | Optional: which conversation to keep. Default: the biggest group |
 | group-text-mcp | `NAMES_FILE` | Optional `number=Name` lines |

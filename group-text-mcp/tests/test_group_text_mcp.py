@@ -217,7 +217,7 @@ class Names(unittest.TestCase):
 
 class WhoMayRead(unittest.TestCase):
     SECRET = "shared-test-value"
-    READERS = frozenset({"alex", "sam-lee"})
+    READERS = frozenset({"alex@home.example", "sam.lee@home.example"})
 
     def may(self, **headers):
         return S.may_read(headers, self.SECRET, self.READERS)
@@ -230,7 +230,7 @@ class WhoMayRead(unittest.TestCase):
 
     def test_an_account_that_is_not_on_the_list_may_not(self):
         for email in ("kids@home.example", "family@home.example", "", "@",
-                      "alexa@home.example"):
+                      "alexa@home.example", "alex@elsewhere.example", "alex"):
             self.assertFalse(self.may(**{"X-MCP-Secret": self.SECRET,
                                          "X-User-Email": email}), email)
 
@@ -261,8 +261,9 @@ class WhoMayRead(unittest.TestCase):
         path = os.path.join(d, "readers")
         self.assertEqual(S.load_readers(path), frozenset())
         with open(path, "w") as f:
-            f.write("Alex, sam-lee\n\npat\n")
-        self.assertEqual(S.load_readers(path), {"alex", "sam-lee", "pat"})
+            f.write("Alex@home.example, sam.lee@home.example\n\npat@home.example\n")
+        self.assertEqual(S.load_readers(path), {"alex@home.example", "sam.lee@home.example",
+                                                "pat@home.example"})
 
     def test_a_tool_call_from_nobody_gets_no_text(self):
         class Ctx:

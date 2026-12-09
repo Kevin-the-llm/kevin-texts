@@ -130,6 +130,9 @@ dependencies {
     // media3 pulls in guava 33.3.1, which has a known hole
     // (GHSA-xxph-c9ww-hj94). 33.7.2 is the fixed one, same calls.
     implementation("com.google.guava:guava:33.7.2-android")
+    // Safety numbers as a QR code: drawing one and reading one from the
+    // camera, all on the phone. Plain Java with no libraries of its own. Apache-2.0.
+    implementation("com.google.zxing:core:3.5.4")
     // Plain unit tests for Logic.kt.
     testImplementation("junit:junit:4.13.2")
 }

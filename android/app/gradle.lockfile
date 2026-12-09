@@ -53,6 +53,7 @@ com.google.guava:failureaccess:1.0.3=releaseRuntimeClasspath
 com.google.guava:guava:33.7.2-android=releaseRuntimeClasspath
 com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava=releaseRuntimeClasspath
 com.google.j2objc:j2objc-annotations:3.1=releaseRuntimeClasspath
+com.google.zxing:core:3.5.4=releaseRuntimeClasspath
 com.klinkerapps:logger:1.0.3=releaseRuntimeClasspath
 com.squareup.okhttp:okhttp-urlconnection:2.5.0=releaseRuntimeClasspath
 com.squareup.okhttp:okhttp:2.5.0=releaseRuntimeClasspath

@@ -10,6 +10,7 @@
 //! written into their MLS credential. One phone per person.
 
 mod provider;
+mod safety;
 mod settings;
 
 use std::collections::HashSet;
@@ -20,6 +21,7 @@ use openmls::prelude::*;
 use openmls_basic_credential::SignatureKeyPair;
 
 use crate::provider::{PhoneProvider, SAVED_STATE_VERSION, SavedState};
+use crate::safety::TrustedKey;
 pub use crate::settings::ChatSettings;
 
 uniffi::setup_scaffolding!();
@@ -93,6 +95,10 @@ pub struct ChatInfo {
     pub epoch: u64,
     /// Everyone in the chat, this phone's account included.
     pub members: Vec<String>,
+    /// Members whose key here is not one this phone trusts for them: a new
+    /// phone, or a relay that swapped the key. The person should compare
+    /// safety numbers before trusting it.
+    pub changed_keys: Vec<String>,
     pub settings: ChatSettings,
 }
 
@@ -103,6 +109,9 @@ struct Engine {
     signer: SignatureKeyPair,
     credential: CredentialWithKey,
     chats: Vec<GroupId>,
+    /// The keys this phone accepts for each account: the first one it saw,
+    /// and any the person trusted after comparing safety numbers.
+    trusted_keys: Vec<TrustedKey>,
 }
 
 /// This phone's secure chat: its identity and every chat it is in.
@@ -225,6 +234,18 @@ impl SecureMls {
         Ok(account_of(package.leaf_node().credential()))
     }
 
+    /// The 60 digits this phone and `account`'s phone both show for this
+    /// chat when each has the other's real key.
+    pub fn safety_number(&self, chat_id: String, account: String) -> Result<String, MlsProblem> {
+        self.engine().safety_number(&chat_id, &account)
+    }
+
+    /// Accept the key `account` has in this chat, after the person compared
+    /// safety numbers. Save afterwards.
+    pub fn trust_key(&self, chat_id: String, account: String) -> Result<(), MlsProblem> {
+        self.engine().trust_key(&chat_id, &account)
+    }
+
     /// Drop a chat this phone joined, such as one whose welcome did not
     /// come from one of its members.
     pub fn forget_chat(&self, chat_id: String) -> Result<(), MlsProblem> {
@@ -262,6 +283,7 @@ impl Engine {
             signer,
             credential,
             chats: Vec::new(),
+            trusted_keys: Vec::new(),
         })
     }
 
@@ -285,13 +307,16 @@ impl Engine {
         for group_id_bytes in saved.chats {
             chats.push(GroupId::from_slice(&group_id_bytes));
         }
-        Ok(Self {
+        let mut engine = Self {
             account: account.to_owned(),
             provider,
             signer,
             credential,
             chats,
-        })
+            trusted_keys: saved.trusted_keys,
+        };
+        engine.learn_keys_of_every_chat();
+        Ok(engine)
     }
 
     /// The blob [`Engine::restore`] reads.
@@ -306,6 +331,7 @@ impl Engine {
             signature_public_key: self.signer.to_public_vec(),
             chats,
             storage: self.provider.stored_values(),
+            trusted_keys: self.trusted_keys.clone(),
         };
         serde_json::to_vec(&saved).map_err(MlsProblem::from_debug)
     }
@@ -417,7 +443,9 @@ impl Engine {
             .map_err(MlsProblem::from_debug)?;
         if !group.is_active() {
             self.forget_chat(group.group_id());
+            return Ok(());
         }
+        self.learn_keys(&group);
         Ok(())
     }
 
@@ -473,6 +501,7 @@ impl Engine {
         if !self.chats.contains(&group_id) {
             self.chats.push(group_id.clone());
         }
+        self.learn_keys(&group);
         Ok(Opened::Joined {
             chat_id: chat_id_text(&group_id),
         })
@@ -514,6 +543,7 @@ impl Engine {
                     .merge_staged_commit(&self.provider, *staged_commit)
                     .map_err(MlsProblem::from_debug)?;
                 if group.is_active() {
+                    self.learn_keys(&group);
                     return Ok(Opened::Changed { chat_id });
                 }
                 self.forget_chat(&group_id);
@@ -526,15 +556,99 @@ impl Engine {
     fn chat(&self, chat_id: &str) -> Result<ChatInfo, MlsProblem> {
         let group = self.load_chat(chat_id)?;
         let mut members = Vec::new();
+        let mut changed_keys = Vec::new();
         for member in group.members() {
-            members.push(account_of(&member.credential));
+            let account = account_of(&member.credential);
+            let is_me = member.signature_key == self.signer.public();
+            if !is_me && !self.trusts(&account, &member.signature_key) {
+                changed_keys.push(account.clone());
+            }
+            members.push(account);
         }
         Ok(ChatInfo {
             chat_id: chat_id.to_owned(),
             epoch: group.epoch().as_u64(),
             members,
+            changed_keys,
             settings: settings::read(group.extensions()),
         })
+    }
+
+    /// True when this phone accepts `signature_key` for `account`.
+    fn trusts(&self, account: &str, signature_key: &[u8]) -> bool {
+        for trusted in &self.trusted_keys {
+            if trusted.account == account && trusted.key == signature_key {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// True when this phone has seen any key for `account`.
+    fn knows(&self, account: &str) -> bool {
+        for trusted in &self.trusted_keys {
+            if trusted.account == account {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Trust the key of each member this phone meets for the first time.
+    /// A different key for someone it already knows is left for the person.
+    fn learn_keys(&mut self, group: &MlsGroup) {
+        for member in group.members() {
+            let account = account_of(&member.credential);
+            if account.is_empty() || self.knows(&account) {
+                continue;
+            }
+            self.trusted_keys.push(TrustedKey {
+                account,
+                key: member.signature_key,
+            });
+        }
+    }
+
+    /// For a phone saved before safety numbers: the people already in its
+    /// chats are the ones it has trusted so far.
+    fn learn_keys_of_every_chat(&mut self) {
+        for group_id in self.chats.clone() {
+            if let Ok(group) = self.load_chat(&chat_id_text(&group_id)) {
+                self.learn_keys(&group);
+            }
+        }
+    }
+
+    /// The signing key `account` has in this chat.
+    fn key_in_chat(&self, chat_id: &str, account: &str) -> Result<Vec<u8>, MlsProblem> {
+        let group = self.load_chat(chat_id)?;
+        for member in group.members() {
+            if account_of(&member.credential) == account {
+                return Ok(member.signature_key);
+            }
+        }
+        Err(MlsProblem::Failed {
+            detail: "that person is not in this chat".to_owned(),
+        })
+    }
+
+    fn safety_number(&self, chat_id: &str, account: &str) -> Result<String, MlsProblem> {
+        let their_key = self.key_in_chat(chat_id, account)?;
+        let crypto = self.provider.crypto();
+        let my_digits = safety::person_digits(crypto, &self.account, self.signer.public())?;
+        let their_digits = safety::person_digits(crypto, account, &their_key)?;
+        Ok(safety::safety_number(&my_digits, &their_digits))
+    }
+
+    fn trust_key(&mut self, chat_id: &str, account: &str) -> Result<(), MlsProblem> {
+        let key = self.key_in_chat(chat_id, account)?;
+        if !self.trusts(account, &key) {
+            self.trusted_keys.push(TrustedKey {
+                account: account.to_owned(),
+                key,
+            });
+        }
+        Ok(())
     }
 
     /// A chat this phone is in, from storage.

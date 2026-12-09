@@ -227,13 +227,17 @@ bool goodServerAddress(String address) {
   return named && plain && !u.path.startsWith('//');
 }
 
-/// The link-peek service's address: the chat address with the first label
-/// of the host name swapped ("librechat.x" -> "links.x"). Same login.
-String linksAddress(String chatBase) {
-  final u = Uri.parse(chatBase);
-  final labels = u.host.split('.');
-  labels[0] = 'links';
-  return u.replace(host: labels.join('.'), path: '').toString();
+/// Where the chat server lists its sibling servers. No login is needed.
+const discoveryPath = '/.well-known/kevin';
+
+/// The link-peek service's address from the chat server's own list, or null
+/// if the list names none. The app never guesses a host name: a guess could
+/// send the login to a server that is someone else's.
+String? linksAddress(dynamic discovery) {
+  if (discovery is! Map) return null;
+  final address = discovery['links'];
+  if (address is! String || !goodServerAddress(address)) return null;
+  return address.trim().replaceAll(RegExp(r'/+$'), '');
 }
 
 class KevinApi {
@@ -254,6 +258,7 @@ class KevinApi {
   final HttpClient _http;
   String? _token;
   List<Map<String, dynamic>>? _list;
+  String? _links;
 
   bool get hasLogin => refreshCookie != null;
 
@@ -430,17 +435,28 @@ class KevinApi {
   /// It runs with no tap, so a "no login" from it never ends the person's
   /// Kevin login: only Kevin's own server can say that.
   Future<MapPlace?> peekLink(String url) async {
+    final links = await _linksBase();
+    if (links == null) throw KevinError(404, 'The place was not found.');
     try {
       final json = await _call(
         'POST',
         '/api/link/peek',
         body: {'url': url},
-        at: linksAddress(base),
+        at: links,
       );
       return MapPlace.fromJson(json);
     } on SignedOut {
       throw KevinError(401, 'The place was not found.');
     }
+  }
+
+  /// The link-peek address the chat server lists, asked once. Null if this
+  /// server lists none, and then it is asked again next time.
+  Future<String?> _linksBase() async {
+    if (_links != null) return _links;
+    final (status, json, _) = await _raw('GET', discoveryPath, auth: false);
+    if (status != 200) return null;
+    return _links = linksAddress(json);
   }
 
   /// The model entries the server offers.

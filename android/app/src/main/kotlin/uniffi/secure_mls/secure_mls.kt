@@ -757,11 +757,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_secure_mls_checksum_method_securemls_remove_people(
     ): Int
+    external fun uniffi_secure_mls_checksum_method_securemls_safety_number(
+    ): Int
     external fun uniffi_secure_mls_checksum_method_securemls_save(
     ): Int
     external fun uniffi_secure_mls_checksum_method_securemls_seal(
     ): Int
     external fun uniffi_secure_mls_checksum_method_securemls_start_chat(
+    ): Int
+    external fun uniffi_secure_mls_checksum_method_securemls_trust_key(
     ): Int
     external fun uniffi_secure_mls_checksum_constructor_securemls_open(
     ): Int
@@ -816,12 +820,16 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_secure_mls_fn_method_securemls_remove_people(`ptr`: Long,`chatId`: RustBuffer.ByValue,`accounts`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_secure_mls_fn_method_securemls_safety_number(`ptr`: Long,`chatId`: RustBuffer.ByValue,`account`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_secure_mls_fn_method_securemls_save(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_secure_mls_fn_method_securemls_seal(`ptr`: Long,`chatId`: RustBuffer.ByValue,`body`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_secure_mls_fn_method_securemls_start_chat(`ptr`: Long,`keyPackages`: RustBuffer.ByValue,`settings`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_secure_mls_fn_method_securemls_trust_key(`ptr`: Long,`chatId`: RustBuffer.ByValue,`account`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Unit
     external fun ffi_secure_mls_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun ffi_secure_mls_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: Pointer, 
@@ -977,6 +985,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_secure_mls_checksum_method_securemls_remove_people() and 0xFFFF) != 20402) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_secure_mls_checksum_method_securemls_safety_number() and 0xFFFF) != 25556) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_secure_mls_checksum_method_securemls_save() and 0xFFFF) != 48145) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -984,6 +995,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_secure_mls_checksum_method_securemls_start_chat() and 0xFFFF) != 9632) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_secure_mls_checksum_method_securemls_trust_key() and 0xFFFF) != 44544) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_secure_mls_checksum_constructor_securemls_open() and 0xFFFF) != 1190) {
@@ -1456,6 +1470,12 @@ public interface SecureMlsInterface {
     fun `removePeople`(`chatId`: kotlin.String, `accounts`: List<kotlin.String>): ChatChange
     
     /**
+     * The 60 digits this phone and `account`'s phone both show for this
+     * chat when each has the other's real key.
+     */
+    fun `safetyNumber`(`chatId`: kotlin.String, `account`: kotlin.String): kotlin.String
+    
+    /**
      * Everything needed to open this engine again. Seal it before writing it anywhere.
      */
     fun `save`(): kotlin.ByteArray
@@ -1469,6 +1489,12 @@ public interface SecureMlsInterface {
      * Start a chat with the people whose key packages these are.
      */
     fun `startChat`(`keyPackages`: List<kotlin.ByteArray>, `settings`: ChatSettings): ChatChange
+    
+    /**
+     * Accept the key `account` has in this chat, after the person compared
+     * safety numbers. Save afterwards.
+     */
+    fun `trustKey`(`chatId`: kotlin.String, `account`: kotlin.String)
     
     companion object
 }
@@ -1799,6 +1825,26 @@ open class SecureMls: Disposable, AutoCloseable, SecureMlsInterface
 
     
     /**
+     * The 60 digits this phone and `account`'s phone both show for this
+     * chat when each has the other's real key.
+     */
+    @Throws(MlsProblem::class)override fun `safetyNumber`(`chatId`: kotlin.String, `account`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MlsProblem) { _status ->
+    UniffiLib.uniffi_secure_mls_fn_method_securemls_safety_number(
+        it,
+        
+        FfiConverterString.lower(`chatId`),
+        FfiConverterString.lower(`account`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Everything needed to open this engine again. Seal it before writing it anywhere.
      */
     @Throws(MlsProblem::class)override fun `save`(): kotlin.ByteArray {
@@ -1850,6 +1896,25 @@ open class SecureMls: Disposable, AutoCloseable, SecureMlsInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Accept the key `account` has in this chat, after the person compared
+     * safety numbers. Save afterwards.
+     */
+    @Throws(MlsProblem::class)override fun `trustKey`(`chatId`: kotlin.String, `account`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MlsProblem) { _status ->
+    UniffiLib.uniffi_secure_mls_fn_method_securemls_trust_key(
+        it,
+        
+        FfiConverterString.lower(`chatId`),
+        FfiConverterString.lower(`account`),_status)
+}
+    }
+    
     
 
     
@@ -1981,6 +2046,13 @@ data class ChatInfo (
      */
     var `members`: List<kotlin.String>
     , 
+    /**
+     * Members whose key here is not one this phone trusts for them: a new
+     * phone, or a relay that swapped the key. The person should compare
+     * safety numbers before trusting it.
+     */
+    var `changedKeys`: List<kotlin.String>
+    , 
     var `settings`: ChatSettings
     
 ){
@@ -2001,6 +2073,7 @@ public object FfiConverterTypeChatInfo: FfiConverterRustBuffer<ChatInfo> {
             FfiConverterString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterSequenceString.read(buf),
+            FfiConverterSequenceString.read(buf),
             FfiConverterTypeChatSettings.read(buf),
         )
     }
@@ -2009,6 +2082,7 @@ public object FfiConverterTypeChatInfo: FfiConverterRustBuffer<ChatInfo> {
             FfiConverterString.allocationSize(value.`chatId`) +
             FfiConverterULong.allocationSize(value.`epoch`) +
             FfiConverterSequenceString.allocationSize(value.`members`) +
+            FfiConverterSequenceString.allocationSize(value.`changedKeys`) +
             FfiConverterTypeChatSettings.allocationSize(value.`settings`)
     )
 
@@ -2016,6 +2090,7 @@ public object FfiConverterTypeChatInfo: FfiConverterRustBuffer<ChatInfo> {
             FfiConverterString.write(value.`chatId`, buf)
             FfiConverterULong.write(value.`epoch`, buf)
             FfiConverterSequenceString.write(value.`members`, buf)
+            FfiConverterSequenceString.write(value.`changedKeys`, buf)
             FfiConverterTypeChatSettings.write(value.`settings`, buf)
     }
 }

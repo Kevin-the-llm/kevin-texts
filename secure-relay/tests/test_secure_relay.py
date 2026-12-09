@@ -23,10 +23,14 @@ import login  # noqa: E402
 import mailbox  # noqa: E402
 import relay  # noqa: E402
 
+ALEX = "alex@home.example"
+SAM = "sam@home.example"
+ROBIN = "robin@home.example"
+
 FAKE_LOGINS = {
-    "token-alex": ("alex", "Alex"),
-    "token-sam": ("sam", "Sam"),
-    "token-robin": ("robin", "Robin"),
+    "token-alex": (ALEX, "Alex"),
+    "token-sam": (SAM, "Sam"),
+    "token-robin": (ROBIN, "Robin"),
 }
 
 
@@ -161,7 +165,7 @@ class Doors(RelayTest):
         self.assertEqual(left, 0)
 
     def test_a_parent_can_cut_an_account_off(self):
-        dropped = mailbox.drop_account_devices("alex")
+        dropped = mailbox.drop_account_devices(ALEX)
         self.assertEqual(dropped, 1)
         status, _ = self.call("GET", "/api/me", "token-alex")
         self.assertEqual(status, 401)
@@ -177,27 +181,27 @@ class Doors(RelayTest):
     def test_me_names_the_caller(self):
         status, answer = self.call("GET", "/api/me", "token-alex")
         self.assertEqual(status, 200)
-        self.assertEqual(answer["account"], "alex")
+        self.assertEqual(answer["account"], ALEX)
         self.assertEqual(answer["name"], "Alex")
 
     def test_people_leaves_out_the_one_asking(self):
         _, answer = self.call("GET", "/api/people?term=", "token-alex")
         accounts = [person["account"] for person in answer["people"]]
-        self.assertNotIn("alex", accounts)
-        self.assertIn("sam", accounts)
+        self.assertNotIn(ALEX, accounts)
+        self.assertIn(SAM, accounts)
 
     def test_people_matches_names(self):
         _, answer = self.call("GET", "/api/people?term=SA", "token-alex")
-        self.assertEqual(answer["people"], [{"account": "sam", "name": "Sam"}])
+        self.assertEqual(answer["people"], [{"account": SAM, "name": "Sam"}])
 
 
 class KeyPackages(RelayTest):
     def test_a_key_package_is_given_out_once(self):
         self.call("POST", "/api/key-packages", "token-sam", {"packages": [sealed("kp1")]})
-        status, answer = self.call("POST", "/api/key-packages/claim", "token-alex", {"account": "sam"})
+        status, answer = self.call("POST", "/api/key-packages/claim", "token-alex", {"account": SAM})
         self.assertEqual(status, 200)
         self.assertEqual(base64.b64decode(answer["package"]), b"kp1")
-        status, _ = self.call("POST", "/api/key-packages/claim", "token-alex", {"account": "sam"})
+        status, _ = self.call("POST", "/api/key-packages/claim", "token-alex", {"account": SAM})
         self.assertEqual(status, 404)
 
     def test_me_counts_what_is_left(self):
@@ -212,7 +216,7 @@ class KeyPackages(RelayTest):
 
 class Messages(RelayTest):
     def test_a_message_reaches_only_its_recipients(self):
-        status, _ = self.send_text("token-alex", "g1", ["sam"], "hi sam")
+        status, _ = self.send_text("token-alex", "g1", [SAM], "hi sam")
         self.assertEqual(status, 200)
         self.assertEqual(self.inbox("token-sam")[0], ["hi sam"])
         self.assertEqual(self.inbox("token-robin")[0], [])
@@ -223,21 +227,21 @@ class Messages(RelayTest):
         self.assertEqual(status, 400)
 
     def test_done_forgets_delivered_messages(self):
-        self.send_text("token-alex", "g1", ["sam"], "one")
-        self.send_text("token-alex", "g1", ["sam"], "two")
+        self.send_text("token-alex", "g1", [SAM], "one")
+        self.send_text("token-alex", "g1", [SAM], "two")
         _, messages = self.inbox("token-sam")
         status, _ = self.call("POST", "/api/messages/done", "token-sam", {"up_to": messages[0]["id"]})
         self.assertEqual(status, 200)
         self.assertEqual(self.inbox("token-sam")[0], ["two"])
 
     def test_after_skips_what_the_phone_has(self):
-        self.send_text("token-alex", "g1", ["sam"], "one")
-        self.send_text("token-alex", "g1", ["sam"], "two")
+        self.send_text("token-alex", "g1", [SAM], "one")
+        self.send_text("token-alex", "g1", [SAM], "two")
         _, messages = self.inbox("token-sam")
         self.assertEqual(self.inbox("token-sam", after=messages[0]["id"])[0], ["two"])
 
     def test_an_old_typing_note_is_not_delivered(self):
-        self.send_text("token-alex", "g1", ["sam"], "typing", ephemeral=True)
+        self.send_text("token-alex", "g1", [SAM], "typing", ephemeral=True)
         real_time = time.time
         try:
             time.time = lambda: real_time() + mailbox.EPHEMERAL_SECONDS + 1
@@ -250,17 +254,17 @@ class Messages(RelayTest):
         try:
             time.time = lambda: real_time() - mailbox.EPHEMERAL_SECONDS - 1
             for _ in range(250):
-                self.send_text("token-alex", "g1", ["sam"], "typing", ephemeral=True)
+                self.send_text("token-alex", "g1", [SAM], "typing", ephemeral=True)
         finally:
             time.time = real_time
-        self.send_text("token-alex", "g1", ["sam"], "real message")
+        self.send_text("token-alex", "g1", [SAM], "real message")
         self.assertEqual(self.inbox("token-sam")[0], ["real message"])
 
     def test_clean_up_deletes_old_typing_notes(self):
         real_time = time.time
         try:
             time.time = lambda: real_time() - mailbox.EPHEMERAL_SECONDS - 1
-            self.send_text("token-alex", "g1", ["sam"], "typing", ephemeral=True)
+            self.send_text("token-alex", "g1", [SAM], "typing", ephemeral=True)
         finally:
             time.time = real_time
         mailbox.drop_old()
@@ -278,7 +282,7 @@ class Messages(RelayTest):
         started = time.monotonic()
         waiter.start()
         time.sleep(0.3)
-        self.send_text("token-alex", "g1", ["sam"], "wake up")
+        self.send_text("token-alex", "g1", [SAM], "wake up")
         waiter.join(timeout=10)
         self.assertLess(time.monotonic() - started, 5)
         status, answer = results["answer"]
@@ -291,12 +295,12 @@ class WaitingLimit(RelayTest):
         real_limit = relay.MAX_WAITING_BYTES
         self.addCleanup(setattr, relay, "MAX_WAITING_BYTES", real_limit)
         relay.MAX_WAITING_BYTES = 10
-        status, _ = self.send_text("token-alex", "g1", ["sam"], "more than ten bytes")
+        status, _ = self.send_text("token-alex", "g1", [SAM], "more than ten bytes")
         self.assertEqual(status, 200)
-        status, _ = self.send_text("token-alex", "g1", ["sam"], "one more")
+        status, _ = self.send_text("token-alex", "g1", [SAM], "one more")
         self.assertEqual(status, 429)
         # Sam's own sends are not held back by what Alex left waiting.
-        status, _ = self.send_text("token-sam", "g1", ["alex"], "hi")
+        status, _ = self.send_text("token-sam", "g1", [ALEX], "hi")
         self.assertEqual(status, 200)
 
 
@@ -311,27 +315,81 @@ class Commits(RelayTest):
         return self.call("POST", "/api/messages", token, body)
 
     def test_a_new_chat_welcomes_its_members(self):
-        status, answer = self.commit("token-alex", 0, [], welcome_to=["sam", "robin"])
+        status, answer = self.commit("token-alex", 0, [], welcome_to=[SAM, ROBIN])
         self.assertEqual(status, 200)
         self.assertEqual(answer["epoch"], 1)
         self.assertEqual(self.inbox("token-sam")[1][0]["kind"], "welcome")
         self.assertEqual(self.inbox("token-robin")[1][0]["kind"], "welcome")
 
     def test_two_changes_at_the_same_epoch_cannot_both_land(self):
-        self.commit("token-alex", 0, [], welcome_to=["sam"])
-        status, _ = self.commit("token-alex", 1, ["sam"])
+        self.commit("token-alex", 0, [], welcome_to=[SAM])
+        status, _ = self.commit("token-alex", 1, [SAM])
         self.assertEqual(status, 200)
-        status, _ = self.commit("token-sam", 1, ["alex"])
+        status, _ = self.commit("token-sam", 1, [ALEX])
         self.assertEqual(status, 409)
-        status, _ = self.commit("token-sam", 2, ["alex"])
+        status, _ = self.commit("token-sam", 2, [ALEX])
         self.assertEqual(status, 200)
 
     def test_a_refused_change_queues_nothing(self):
-        self.commit("token-alex", 0, [], welcome_to=["sam"])
-        self.commit("token-alex", 1, ["sam"])
+        self.commit("token-alex", 0, [], welcome_to=[SAM])
+        self.commit("token-alex", 1, [SAM])
         before = len(self.inbox("token-alex")[0])
-        self.commit("token-sam", 1, ["alex"])
+        self.commit("token-sam", 1, [ALEX])
         self.assertEqual(len(self.inbox("token-alex")[0]), before)
+
+
+
+class AccountsAreWholeEmails(RelayTest):
+    def sign_in(self, kevin_token, email, name):
+        """Sign one more fake person in. Gives the account the relay answers with."""
+        FAKE_LOGINS[kevin_token] = (email, name)
+        self.addCleanup(FAKE_LOGINS.pop, kevin_token, None)
+        status, answer = self.call("POST", "/api/devices", kevin_token, {})
+        self.assertEqual(status, 200)
+        return answer["account"]
+
+    def add_person_from_before(self, account, name):
+        """A person row as a relay before 0.2.0 wrote it: no email."""
+        with mailbox.connect() as connection:
+            connection.execute(
+                "INSERT INTO people (account, name, seen_at) VALUES (?, ?, 0)", (account, name)
+            )
+
+    def test_the_same_name_at_two_domains_is_two_accounts(self):
+        other = self.sign_in("token-other-alex", "alex@elsewhere.example", "Other Alex")
+        self.assertEqual(other, "alex@elsewhere.example")
+        status, answer = self.call("GET", "/api/me", "token-alex")
+        self.assertEqual(answer["account"], ALEX)
+
+    def test_someone_from_before_keeps_their_short_account(self):
+        self.add_person_from_before("pat", "Pat")
+        self.assertEqual(self.sign_in("token-pat", "pat@home.example", "Pat"), "pat")
+        self.assertEqual(self.sign_in("token-pat", "pat@home.example", "Pat"), "pat")
+
+    def test_a_short_account_goes_to_one_email_only(self):
+        self.add_person_from_before("pat", "Pat")
+        self.sign_in("token-pat", "pat@home.example", "Pat")
+        other = self.sign_in("token-other-pat", "pat@elsewhere.example", "Other Pat")
+        self.assertEqual(other, "pat@elsewhere.example")
+
+    def test_an_old_database_gets_the_email_column(self):
+        with mailbox.connect() as connection:
+            connection.execute("DROP INDEX people_by_email")
+            connection.execute("ALTER TABLE people DROP COLUMN email")
+        mailbox.init()
+        self.assertEqual(self.sign_in("token-pat", "pat@home.example", "Pat"), "pat@home.example")
+
+
+class EmailKeys(unittest.TestCase):
+    def test_the_whole_address_is_the_key(self):
+        self.assertEqual(login.email_key(" Alex@Home.Example "), "alex@home.example")
+
+    def test_what_is_not_an_address_is_no_key(self):
+        for text in ("", "alex", "@", "alex@", "a b@home.example", "a@b@c"):
+            self.assertEqual(login.email_key(text), "", text)
+
+    def test_the_old_key_was_the_local_part(self):
+        self.assertEqual(login.old_account_key("Sam.Lee@home.example"), "sam-lee")
 
 
 if __name__ == "__main__":

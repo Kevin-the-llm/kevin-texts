@@ -97,6 +97,13 @@ class SecureBridge(private val context: Context, messenger: BinaryMessenger) :
             }
             "setKevin" -> run(result) { Secure.setKevin(room, call.argument<Boolean>("on") ?: false); null }
             "people" -> run(result) { Secure.people(call.argument<String>("term") ?: "") }
+            "safetyNumber" -> run(result) {
+                Secure.safetyNumber(room, call.argument<String>("account") ?: "")
+            }
+            "trustKey" -> run(result) {
+                Secure.trustKey(room, call.argument<String>("account") ?: "")
+                null
+            }
             else -> result.notImplemented()
         }
     }

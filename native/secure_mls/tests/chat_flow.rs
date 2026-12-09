@@ -317,3 +317,99 @@ fn a_forgotten_chat_is_gone() {
     assert!(sam.chat_ids().is_empty());
     assert!(sam.chat(chat_id).is_err());
 }
+
+/// Alex starts one more chat, with a phone that says it is Sam.
+fn new_chat_with(alex: &SecureMls, sam_packages: &[Vec<u8>]) -> String {
+    let change = alex
+        .start_chat(vec![sam_packages[0].clone()], ChatSettings::default())
+        .expect("start chat");
+    alex.change_accepted(change.chat_id.clone()).expect("merge");
+    change.chat_id
+}
+
+#[test]
+fn both_phones_show_the_same_safety_number() {
+    let (alex, sam, chat_id) = chat_of_alex_and_sam();
+    let alex_sees = alex
+        .safety_number(chat_id.clone(), "sam".to_owned())
+        .unwrap();
+    let sam_sees = sam.safety_number(chat_id, "alex".to_owned()).unwrap();
+    assert_eq!(alex_sees, sam_sees);
+    assert_eq!(alex_sees.len(), 60);
+    assert!(alex_sees.chars().all(|digit| digit.is_ascii_digit()));
+}
+
+#[test]
+fn a_first_key_is_trusted_without_a_warning() {
+    let (alex, sam, chat_id) = chat_of_alex_and_sam();
+    assert!(alex.chat(chat_id.clone()).unwrap().changed_keys.is_empty());
+    assert!(sam.chat(chat_id).unwrap().changed_keys.is_empty());
+}
+
+#[test]
+fn another_key_for_a_known_person_is_flagged_until_trusted() {
+    let (alex, _sam, first_chat) = chat_of_alex_and_sam();
+    let (_other_sam, other_packages) = phone("sam");
+    let second_chat = new_chat_with(&alex, &other_packages);
+
+    let info = alex.chat(second_chat.clone()).unwrap();
+    assert_eq!(info.changed_keys, vec!["sam".to_owned()]);
+    assert!(
+        alex.chat(first_chat.clone())
+            .unwrap()
+            .changed_keys
+            .is_empty()
+    );
+    let first_number = alex.safety_number(first_chat, "sam".to_owned()).unwrap();
+    let second_number = alex
+        .safety_number(second_chat.clone(), "sam".to_owned())
+        .unwrap();
+    assert_ne!(first_number, second_number);
+
+    alex.trust_key(second_chat.clone(), "sam".to_owned())
+        .unwrap();
+    assert!(
+        alex.chat(second_chat.clone())
+            .unwrap()
+            .changed_keys
+            .is_empty()
+    );
+    let alex_again = SecureMls::open("alex".to_owned(), Some(alex.save().unwrap())).unwrap();
+    assert!(
+        alex_again
+            .chat(second_chat)
+            .unwrap()
+            .changed_keys
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_flag_survives_a_restart() {
+    let (alex, _sam, _first_chat) = chat_of_alex_and_sam();
+    let (_other_sam, other_packages) = phone("sam");
+    let second_chat = new_chat_with(&alex, &other_packages);
+    let alex_again = SecureMls::open("alex".to_owned(), Some(alex.save().unwrap())).unwrap();
+    let info = alex_again.chat(second_chat).unwrap();
+    assert_eq!(info.changed_keys, vec!["sam".to_owned()]);
+}
+
+#[test]
+fn a_phone_saved_before_safety_numbers_trusts_who_it_already_had() {
+    let (alex, _sam, chat_id) = chat_of_alex_and_sam();
+    let mut saved: serde_json::Value = serde_json::from_slice(&alex.save().unwrap()).unwrap();
+    saved
+        .as_object_mut()
+        .unwrap()
+        .remove("trusted_keys")
+        .expect("the field is saved");
+    let old_blob = serde_json::to_vec(&saved).unwrap();
+    let alex_again = SecureMls::open("alex".to_owned(), Some(old_blob)).unwrap();
+    assert!(alex_again.chat(chat_id).unwrap().changed_keys.is_empty());
+}
+
+#[test]
+fn there_is_no_safety_number_with_someone_outside_the_chat() {
+    let (alex, _sam, chat_id) = chat_of_alex_and_sam();
+    assert!(alex.safety_number(chat_id, "robin".to_owned()).is_err());
+}

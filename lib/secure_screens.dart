@@ -11,6 +11,7 @@ import 'kevin_bar.dart';
 import 'link_views.dart';
 import 'look.dart';
 import 'parts.dart';
+import 'safety_screen.dart';
 import 'secure.dart';
 import 'texts.dart';
 import 'when.dart';
@@ -269,6 +270,9 @@ class _SecureChatScreenState extends State<SecureChatScreen>
   /// chat turns it on; the setting is shared with everyone in it.
   late bool _kevinOn = widget.chat.kevinOn;
 
+  /// People here whose security key changed and was not checked yet.
+  late List<String> _changedKeys = widget.chat.changedKeys;
+
   /// Kevin may read this chat: set up on this phone, never in a private
   /// chat, and only after someone turned it on.
   bool get _kevinMayHelp =>
@@ -418,14 +422,61 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     } catch (_) {}
   }
 
-  /// Read the chat's Kevin setting again: someone else may have changed it.
+  /// Read the chat's Kevin setting and changed keys again: someone else
+  /// may have changed the chat.
   Future<void> _lookKevin() async {
     try {
       final chats = await widget.api.chats();
       for (final c in chats) {
-        if (c.id == chat.id && mounted) setState(() => _kevinOn = c.kevinOn);
+        if (c.id != chat.id || !mounted) continue;
+        setState(() {
+          _kevinOn = c.kevinOn;
+          _changedKeys = c.changedKeys;
+        });
       }
     } catch (_) {}
+  }
+
+  /// Show the safety number with one person of this chat. In a group the
+  /// person picks who first.
+  Future<void> _openSafetyNumber([String? account]) async {
+    final who = account ?? await _pickPerson();
+    if (who == null || !mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SafetyNumberScreen(
+          api: widget.api,
+          chat: chat,
+          account: who,
+          changed: _changedKeys.contains(who),
+        ),
+      ),
+    );
+    await _lookKevin();
+  }
+
+  /// The one other person here, or the one the person picks from the group.
+  Future<String?> _pickPerson() async {
+    if (chat.members.isEmpty) return null;
+    if (chat.members.length == 1) return chat.members.first;
+    return showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Safety number with'),
+        children: [
+          for (final account in chat.members)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(account),
+              child: Text(chat.nameOf(account)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _onMenu(String choice) {
+    if (choice == 'kevin') _setKevin(!_kevinOn);
+    if (choice == 'safety') _openSafetyNumber();
   }
 
   /// Turn "Kevin can help" on or off for everyone in this chat.
@@ -613,18 +664,22 @@ class _SecureChatScreenState extends State<SecureChatScreen>
               ),
               icon: const KevinMark(size: 32),
             ),
-          if (!_private)
-            PopupMenuButton<bool>(
-              tooltip: 'Chat settings',
-              onSelected: _setKevin,
-              itemBuilder: (_) => [
+          PopupMenuButton<String>(
+            tooltip: 'Chat settings',
+            onSelected: _onMenu,
+            itemBuilder: (_) => [
+              if (!_private)
                 CheckedPopupMenuItem(
-                  value: !_kevinOn,
+                  value: 'kevin',
                   checked: _kevinOn,
                   child: const Text('Kevin can help'),
                 ),
-              ],
-            ),
+              const PopupMenuItem(
+                value: 'safety',
+                child: Text('Safety number'),
+              ),
+            ],
+          ),
         ],
         title: Row(
           children: [
@@ -680,6 +735,11 @@ class _SecureChatScreenState extends State<SecureChatScreen>
       body: SafeArea(
         child: Column(
           children: [
+            for (final account in _changedKeys)
+              _KeyChangedNote(
+                name: chat.nameOf(account),
+                onTap: () => _openSafetyNumber(account),
+              ),
             if (away)
               Container(
                 width: double.infinity,
@@ -879,6 +939,41 @@ class _SecureChatScreenState extends State<SecureChatScreen>
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Says that someone's security key changed. A tap opens the safety number.
+class _KeyChangedNote extends StatelessWidget {
+  const _KeyChangedNote({required this.name, required this.onTap});
+  final String name;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+      child: Material(
+        color: const Color(0xFFFFE7A8),
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Text(
+              '$name has a new security key. Tap to check the safety number '
+              'before you trust this chat.',
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                height: 1.35,
+                color: Color(0xFF4A3300),
+              ),
+            ),
+          ),
         ),
       ),
     );
