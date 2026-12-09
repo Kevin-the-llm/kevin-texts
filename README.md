@@ -65,6 +65,10 @@ the same one Fossify Messages uses.
   read messages and never holds a key that could.
 - **What the relay can still see:** which accounts are in a chat and when a
   message was sent. It can't see the words or the chat's name.
+- **What the relay refuses:** a change to a chat from an account that was
+  never welcomed to it, and more than 120 key package claims in an hour from
+  one account (5 of any one person's). A chat made before 0.2.1 has no member
+  list yet: the relay learns it from that chat's next change.
 - **What the relay is trusted for:** it hands each phone the other phones'
   first keys. A relay that someone has taken over could hand out its own key
   for a new chat and read that chat, so the app lets people check:
