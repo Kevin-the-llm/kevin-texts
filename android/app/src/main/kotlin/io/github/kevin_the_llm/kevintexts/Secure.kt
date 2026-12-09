@@ -498,6 +498,8 @@ object Secure {
                     "private" to private,
                     // "Ask Kevin" works here: someone turned it on, and the chat is not private.
                     "kevin" to (info.settings.kevinCanHelp && !private),
+                    // People whose key is not the one this phone knows them by.
+                    "changedKeys" to info.changedKeys,
                 ))
             } catch (e: Exception) {
                 Log.w(TAG, "a secure chat was not listed: " + e.javaClass.simpleName)
@@ -689,6 +691,34 @@ object Secure {
             fetchAndOpen()
         }
         throw SecureError("Someone else changed this chat. Try again.")
+    }
+
+    /** The safety number with [account] in a chat: its digits, and the same as a QR code. */
+    suspend fun safetyNumber(chatId: String, account: String): Map<String, Any?> {
+        val digits = gate.withLock {
+            val currentEngine = engine ?: throw SecureError("Sign in to secure chat first.")
+            try {
+                currentEngine.safetyNumber(chatId, account)
+            } catch (e: Exception) {
+                throw plain(e)
+            }
+        }
+        return mapOf("digits" to digits, "code" to SafetyCode.rows(digits))
+    }
+
+    /** The person compared safety numbers with [account]: accept the key they have in this chat. */
+    suspend fun trustKey(chatId: String, account: String) {
+        gate.withLock {
+            val currentEngine = engine ?: throw SecureError("Sign in to secure chat first.")
+            try {
+                currentEngine.trustKey(chatId, account)
+                saveEngine()
+            } catch (e: Exception) {
+                throw plain(e)
+            }
+        }
+        watch.changed(chatId)
+        watch.changed("rooms")
     }
 
     /** The server's accounts with secure chat on, whose name has [term] in it. */

@@ -95,6 +95,19 @@ class FakeSecure implements SecureApi {
     return '!new';
   }
 
+  String digits = '11111222223333344444555556666677777888889999900000aaaaabbbbb'
+      .replaceAll(RegExp('[a-z]'), '0');
+  String? scanned;
+  final trusted = <(String, String)>[];
+  @override
+  Future<SafetyNumber> safetyNumber(String chatId, String account) async =>
+      SafetyNumber(digits, const ['010', '101', '010']);
+  @override
+  Future<void> trustKey(String chatId, String account) async =>
+      trusted.add((chatId, account));
+  @override
+  Future<String?> scanCode() async => scanned;
+
   @override
   Future<List<Person>> people(String term) async => term.isEmpty
       ? const []
@@ -109,6 +122,7 @@ SecureChat chatOf({
   bool kevinOn = false,
   String? name,
   String snippet = '',
+  List<String> changedKeys = const [],
 }) => SecureChat(
   id: private ? '!private' : '!secure',
   members: const ['@robin:example.com'],
@@ -119,6 +133,7 @@ SecureChat chatOf({
   unread: 0,
   private: private,
   kevinOn: kevinOn,
+  changedKeys: changedKeys,
 );
 
 SecureMessage message(
@@ -205,6 +220,82 @@ void main() {
     expect(find.text('Replies'), findsOneWidget);
   });
 
+  /// A secure chat with Robin on the screen. Robin's key changed if [changed].
+  Future<void> pumpChatWithRobin(
+    WidgetTester tester,
+    FakeSecure api, {
+    bool changed = false,
+  }) async {
+    final chat = chatOf(
+      changedKeys: changed ? const ['@robin:example.com'] : const [],
+    );
+    api.list = [chat];
+    await tester.pumpWidget(
+      app(SecureChatScreen(api: api, texts: FakeTexts(), chat: chat, now: now)),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the chat menu shows the safety number, in groups of five', (
+    tester,
+  ) async {
+    final api = FakeSecure();
+    await pumpChatWithRobin(tester, api);
+    expect(find.textContaining('new security key'), findsNothing);
+    await tester.tap(findTooltip('Chat settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Safety number'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('11111  22222  33333'), findsOneWidget);
+    expect(find.bySemanticsLabel('Safety number code'), findsOneWidget);
+    expect(find.text('The numbers are the same'), findsNothing);
+  });
+
+  testWidgets('a changed key warns in the chat until the person says the '
+      'numbers are the same', (tester) async {
+    final api = FakeSecure();
+    await pumpChatWithRobin(tester, api, changed: true);
+    await tester.tap(find.textContaining('Robin has a new security key'));
+    await tester.pumpAndSettle();
+    expect(api.trusted, isEmpty);
+    api.list = [chatOf()];
+    await tester.ensureVisible(find.text('The numbers are the same'));
+    await tester.tap(find.text('The numbers are the same'));
+    await tester.pumpAndSettle();
+    expect(api.trusted, [('!secure', '@robin:example.com')]);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('new security key'), findsNothing);
+  });
+
+  testWidgets('a scanned code that matches trusts the new key', (tester) async {
+    final api = FakeSecure();
+    api.scanned = api.digits;
+    await pumpChatWithRobin(tester, api, changed: true);
+    await tester.tap(find.textContaining('Robin has a new security key'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Scan their code'));
+    await tester.tap(find.text('Scan their code'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('The codes match'), findsOneWidget);
+    expect(api.trusted, [('!secure', '@robin:example.com')]);
+  });
+
+  testWidgets('a scanned code that differs warns and trusts nothing', (
+    tester,
+  ) async {
+    final api = FakeSecure();
+    api.scanned = '0' * 60;
+    await pumpChatWithRobin(tester, api, changed: true);
+    await tester.tap(find.textContaining('Robin has a new security key'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Scan their code'));
+    await tester.tap(find.text('Scan their code'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('The codes do not match'), findsOneWidget);
+    expect(api.trusted, isEmpty);
+  });
+
   testWidgets('a private chat has no Kevin switch', (tester) async {
     await tester.pumpWidget(
       app(
@@ -218,7 +309,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(findTooltip('Chat settings'), findsNothing);
+    await tester.tap(findTooltip('Chat settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kevin can help'), findsNothing);
+    expect(find.text('Safety number'), findsOneWidget);
   });
 
   testWidgets('a secure chat has the Kevin buttons, and they send nothing '

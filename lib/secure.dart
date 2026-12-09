@@ -36,6 +36,7 @@ class SecureChat {
     required this.unread,
     required this.private,
     this.kevinOn = false,
+    this.changedKeys = const [],
   });
   final String id;
 
@@ -55,6 +56,16 @@ class SecureChat {
   /// private chat.
   final bool kevinOn;
 
+  /// Account ids of the people here whose security key is not the one this
+  /// phone knows them by: a new phone, or someone in the middle.
+  final List<String> changedKeys;
+
+  /// The name shown for an account id of this chat.
+  String nameOf(String account) {
+    final at = members.indexOf(account);
+    return at >= 0 && at < names.length ? names[at] : account;
+  }
+
   ChatKind get kind => private ? ChatKind.private : ChatKind.secure;
   String get people => names.isEmpty ? 'Only you' : names.join(', ');
   String get title => name == null ? people : '$people · $name';
@@ -72,7 +83,25 @@ class SecureChat {
     // Anything but a clear "false" is private: when in doubt, Kevin is off.
     private: m['private'] != false,
     kevinOn: m['kevin'] == true && m['private'] == false,
+    changedKeys: _strings(m['changedKeys']),
   );
+}
+
+/// The safety number this phone shares with one person in one chat.
+class SafetyNumber {
+  const SafetyNumber(this.digits, this.code);
+
+  /// 60 digits. Both phones show the same ones when nobody swapped a key.
+  final String digits;
+
+  /// The same digits as a QR code: one string per row, '1' is a dark square.
+  final List<String> code;
+
+  /// The digits in groups of five, easy to read out.
+  List<String> get groups => [
+    for (var start = 0; start + 5 <= digits.length; start += 5)
+      digits.substring(start, start + 5),
+  ];
 }
 
 enum SecureSend { done, sending, failed }
@@ -186,13 +215,26 @@ abstract interface class SecureApi {
   /// Turn "Ask Kevin" on or off in a chat, for everyone in it.
   Future<void> setKevin(String chatId, bool on);
   Future<List<Person>> people(String term);
+
+  /// The safety number with [account] in a chat.
+  Future<SafetyNumber> safetyNumber(String chatId, String account);
+
+  /// The person compared safety numbers with [account]: accept the key
+  /// they have in this chat.
+  Future<void> trustKey(String chatId, String account);
+
+  /// Open the camera and read one QR code. Null if the person went back.
+  Future<String?> scanCode();
 }
 
 class SecureChannel implements SecureApi {
-  static const _methods = MethodChannel('io.github.kevin_the_llm.kevintexts/secure');
+  static const _methods = MethodChannel(
+    'io.github.kevin_the_llm.kevintexts/secure',
+  );
   static const _events = EventChannel(
     'io.github.kevin_the_llm.kevintexts/secure_changes',
   );
+  static const _scan = MethodChannel('io.github.kevin_the_llm.kevintexts/scan');
 
   late final Stream<Map<Object?, Object?>> _all = _events
       .receiveBroadcastStream()
@@ -310,4 +352,30 @@ class SecureChannel implements SecureApi {
       if (m is Map && m['id'] is String)
         Person(m['id'] as String, '${m['name'] ?? m['id']}'),
   ];
+
+  @override
+  Future<SafetyNumber> safetyNumber(String chatId, String account) async {
+    final m = await _do<Map<Object?, Object?>>('safetyNumber', {
+      'room': chatId,
+      'account': account,
+    });
+    final digits = m?['digits'];
+    if (digits is! String || digits.isEmpty) {
+      throw SecureProblem('That did not work. Try again.');
+    }
+    return SafetyNumber(digits, _strings(m?['code']));
+  }
+
+  @override
+  Future<void> trustKey(String chatId, String account) =>
+      _do('trustKey', {'room': chatId, 'account': account});
+
+  @override
+  Future<String?> scanCode() async {
+    try {
+      return await _scan.invokeMethod<String>('scan');
+    } on PlatformException {
+      return null;
+    }
+  }
 }

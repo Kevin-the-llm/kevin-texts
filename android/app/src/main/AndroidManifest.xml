@@ -41,6 +41,10 @@
     <!-- A private chat opens only after a fingerprint or the phone's PIN.
          The phone does the check; the app gets only yes or no. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <!-- Read another phone's safety number code. Asked for only when the
+         person taps "Scan their code"; pictures never leave the phone. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <!-- Texts stay on this phone. allowBackup stops cloud backup on old
          phones; on Android 12 and newer, res/xml/data_extraction_rules.xml
          stops cloud backup and the copy to a new phone. -->
@@ -185,6 +189,13 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE"/>
             </intent-filter>
         </activity>
+        <!-- The camera, to read another phone's safety number code. For this app only. -->
+        <activity
+            android:name=".ScanActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"/>
         <!-- Secure chat while the app is closed. For this app only. -->
         <service
             android:name=".SecureService"

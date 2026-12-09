@@ -66,9 +66,16 @@ the same one Fossify Messages uses.
 - **What the relay can still see:** which accounts are in a chat and when a
   message was sent. It can't see the words or the chat's name.
 - **What the relay is trusted for:** it hands each phone the other phones'
-  first keys, and the phones do not yet pin them or show a fingerprint to
-  compare. A relay that someone has taken over could hand out its own key
-  for a new chat and read that chat. Run the relay on a server you trust.
+  first keys. A relay that someone has taken over could hand out its own key
+  for a new chat and read that chat, so the app lets people check:
+  - **Safety number.** The chat menu shows 60 digits and a QR code for each
+    person in the chat. Compare the digits in person or on a call, or scan
+    the other phone's code. The same number on both phones means nobody is
+    in the middle. The camera is used only for this, on the phone.
+  - **Key change warning.** A phone remembers the first key it saw for each
+    person. If a chat has another key for them (a new phone, a new install,
+    or a swapped key), the chat says so until the person has compared the
+    safety number.
 - **Who is who:** an account is the Kevin login's whole email address, so
   `jane@example.com` and `jane@other.example` are two people. The relay
   trusts the chat server for that address, so keep sign-up closed there or

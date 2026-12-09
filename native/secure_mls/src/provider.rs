@@ -12,6 +12,7 @@ use openmls_traits::OpenMlsProvider;
 use serde::{Deserialize, Serialize};
 
 use crate::MlsProblem;
+use crate::safety::TrustedKey;
 
 /// libcrux crypto (it has X-Wing) with in-memory storage we can save.
 pub struct PhoneProvider {
@@ -85,6 +86,9 @@ pub struct SavedState {
     pub signature_public_key: Vec<u8>,
     pub chats: Vec<Vec<u8>>,
     pub storage: Vec<StoredValue>,
+    /// Missing in blobs saved before safety numbers: read as none.
+    #[serde(default)]
+    pub trusted_keys: Vec<TrustedKey>,
 }
 
 pub const SAVED_STATE_VERSION: u32 = 1;

@@ -40,7 +40,8 @@ void main() {
     });
 
     test('keeps a ")" that belongs to the link', () {
-      final words = '(see https://en.wikipedia.org/wiki/Springfield_(Illinois))';
+      final words =
+          '(see https://en.wikipedia.org/wiki/Springfield_(Illinois))';
       expect(
         findLinks(words).single.url,
         'https://en.wikipedia.org/wiki/Springfield_(Illinois)',
@@ -233,7 +234,10 @@ void main() {
     expect(linksAddress({'version': 1}), isNull);
     expect(linksAddress('a web page'), isNull);
     expect(linksAddress({'links': 'http://links.example.com'}), isNull);
-    expect(linksAddress({'links': 'https://a.example.com@b.example.com'}), isNull);
+    expect(
+      linksAddress({'links': 'https://a.example.com@b.example.com'}),
+      isNull,
+    );
     expect(linksAddress({'links': 7}), isNull);
   });
 
