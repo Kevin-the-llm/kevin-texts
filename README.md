@@ -69,9 +69,16 @@ the same one Fossify Messages uses.
   first keys, and the phones do not yet pin them or show a fingerprint to
   compare. A relay that someone has taken over could hand out its own key
   for a new chat and read that chat. Run the relay on a server you trust.
-- **Who is who:** an account is the part of the Kevin login's email before
-  the `@`, so `jane@example.com` and `jane@other.example` are one person
-  here. Keep sign-up closed on the chat server and make each account yourself.
+- **Who is who:** an account is the Kevin login's whole email address, so
+  `jane@example.com` and `jane@other.example` are two people. The relay
+  trusts the chat server for that address, so keep sign-up closed there or
+  make sure it checks email addresses.
+- **Moving from 0.1.x:** accounts used to be the part before the `@`. People
+  who already use secure chat keep that short account, because their chats
+  are sealed to it. The first sign-in after the update ties it to their
+  email for good, so have everyone open the app once after you update. The
+  group text `READERS_FILE` now lists whole emails; a short name matches
+  nobody.
 - **Private chat:** a secure chat where Kevin is off for good. It opens only
   after your fingerprint or the phone's PIN, and the screen is black in
   screenshots and recordings.
@@ -142,7 +149,7 @@ Every setting is an environment variable.
 | link-peek | `CHAT_URL` | LibreChat, to check Kevin logins |
 | link-peek | `PORT` | Default `9910` |
 | group-text-mcp | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
-| group-text-mcp | `READERS_FILE` | Person keys who may read the group text, one per line. No file means nobody |
+| group-text-mcp | `READERS_FILE` | Emails of the people who may read the group text, one per line. No file means nobody |
 | group-text-mcp | `SMS_DIR` | The folder of `sms-*.xml` backups, mounted read-only |
 | group-text-mcp | `GROUP_ADDRESS` | Optional: which conversation to keep. Default: the biggest group |
 | group-text-mcp | `NAMES_FILE` | Optional `number=Name` lines |

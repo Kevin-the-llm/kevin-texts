@@ -331,13 +331,16 @@ def ingest_if_changed(db, sms_dir, now, group_address=GROUP_ADDRESS):
 # --- who may read --------------------------------------------------------------
 
 def owner_key(email):
-    """The same key the other servers use: the email's local part as a slug."""
-    local = (email or "").split("@")[0]
-    return re.sub(r"[^a-z0-9]+", "-", local.strip().lower()).strip("-")[:64]
+    """The same key the other servers use: the whole address, lowercased, or
+    "" if it is not one. A short name alone matches nobody."""
+    address = (email or "").strip().lower()
+    if len(address) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+", address):
+        return ""
+    return address
 
 
 def load_readers(path=None):
-    """Owner keys that may read, from a file (a Kubernetes Secret, never in git):
+    """Emails that may read, from a file (a Kubernetes Secret, never in git):
     one per line, or with commas. Read on every call, so a change needs no
     restart. No file = nobody."""
     try:

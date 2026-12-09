@@ -19,15 +19,24 @@ _cache = {}
 _cache_lock = threading.Lock()
 
 
-def account_key(email):
-    """The same key memory-mcp and the errand runner use: the email's local part as a slug."""
+def email_key(email):
+    """The whole address, lowercased, or "" if it is not one. The whole
+    address is the key, so alex@one.example and alex@two.example stay apart."""
+    address = (email or "").strip().lower()
+    if len(address) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+", address):
+        return ""
+    return address
+
+
+def old_account_key(email):
+    """The account name before 0.2.0: the email's local part as a slug."""
     local_part = (email or "").split("@")[0]
     slug = re.sub(r"[^a-z0-9]+", "-", local_part.strip().lower())
     return slug.strip("-")[:64]
 
 
 def who_is(token):
-    """(account, name) behind a Kevin login, or None if it is not a valid login."""
+    """(email, name) behind a Kevin login, or None if it is not a valid login."""
     if not token or not CHAT_URL:
         return None
     cached = _cached(token)
@@ -36,12 +45,12 @@ def who_is(token):
     user = _ask_chat_backend(token)
     if user is None:
         return None
-    account = account_key(user.get("email", ""))
-    if not account:
+    email = email_key(user.get("email", ""))
+    if not email:
         return None
-    name = user.get("name") or account
-    _remember(token, (account, name))
-    return account, name
+    name = user.get("name") or email
+    _remember(token, (email, name))
+    return email, name
 
 
 def _cached(token):

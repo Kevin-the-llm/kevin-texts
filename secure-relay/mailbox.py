@@ -3,7 +3,7 @@
 The relay only ever holds sealed MLS messages. It cannot read them: the keys
 live on the phones. What it keeps:
 
-  people        who has used secure chat, and the name Kevin's login gives
+  people        who has used secure chat, their email and the name Kevin's login gives
   devices       each person's phone: a relay token, kept only as its SHA-256
   key_packages  one-time MLS key packages, so others can add a person to a chat
   groups        each chat's current MLS epoch, so two changes cannot race
@@ -81,19 +81,50 @@ def connect():
 
 
 def init():
-    """Make the tables if this is a new file."""
+    """Make the tables if this is a new file, and add what older files lack."""
     with _lock, connect() as connection:
         connection.executescript(SCHEMA)
+        _add_email_column(connection)
 
 
-def remember_person(account, name):
-    """Note that this account uses secure chat, with its current name."""
+def _add_email_column(connection):
+    """Relays from before 0.2.0 kept no email with a person."""
+    columns = []
+    for row in connection.execute("PRAGMA table_info(people)"):
+        columns.append(row["name"])
+    if "email" not in columns:
+        connection.execute("ALTER TABLE people ADD COLUMN email TEXT")
+    connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS people_by_email ON people (email)")
+
+
+def sign_in_person(email, name, old_account):
+    """The account for this email, noting its current name.
+
+    A new person's account is their whole email. Someone who joined before
+    0.2.0 keeps their short account, because their chats are sealed to it;
+    the first sign-in ties that account to their email for good."""
     with _lock, connect() as connection:
+        account = _account_of(connection, email, old_account)
         connection.execute(
-            "INSERT INTO people (account, name, seen_at) VALUES (?, ?, ?) "
-            "ON CONFLICT (account) DO UPDATE SET name = excluded.name, seen_at = excluded.seen_at",
-            (account, name, time.time()),
+            "INSERT INTO people (account, name, seen_at, email) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT (account) DO UPDATE SET name = excluded.name, "
+            "seen_at = excluded.seen_at, email = excluded.email",
+            (account, name, time.time(), email),
         )
+    return account
+
+
+def _account_of(connection, email, old_account):
+    """The account this email already has, an unclaimed old one, or the email itself."""
+    row = connection.execute("SELECT account FROM people WHERE email = ?", (email,)).fetchone()
+    if row is not None:
+        return row["account"]
+    row = connection.execute(
+        "SELECT account FROM people WHERE account = ? AND email IS NULL", (old_account,)
+    ).fetchone()
+    if row is not None:
+        return row["account"]
+    return email
 
 
 def is_person(account):

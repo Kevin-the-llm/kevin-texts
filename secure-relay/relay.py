@@ -271,8 +271,8 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
         if who is None:
             self.send_json(401, {"error": "sign in to Kevin again"})
             return
-        account, name = who
-        mailbox.remember_person(account, name)
+        email, name = who
+        account = mailbox.sign_in_person(email, name, login.old_account_key(email))
         token = mailbox.add_device(account)
         self.send_json(200, {"token": token, "account": account, "name": name})
 
