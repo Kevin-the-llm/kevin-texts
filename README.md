@@ -65,6 +65,13 @@ the same one Fossify Messages uses.
   read messages and never holds a key that could.
 - **What the relay can still see:** which accounts are in a chat and when a
   message was sent. It can't see the words or the chat's name.
+- **What the relay is trusted for:** it hands each phone the other phones'
+  first keys, and the phones do not yet pin them or show a fingerprint to
+  compare. A relay that someone has taken over could hand out its own key
+  for a new chat and read that chat. Run the relay on a server you trust.
+- **Who is who:** an account is the part of the Kevin login's email before
+  the `@`, so `jane@example.com` and `jane@other.example` are one person
+  here. Keep sign-up closed on the chat server and make each account yourself.
 - **Private chat:** a secure chat where Kevin is off for good. It opens only
   after your fingerprint or the phone's PIN, and the screen is black in
   screenshots and recordings.

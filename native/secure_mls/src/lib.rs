@@ -210,6 +210,30 @@ impl SecureMls {
     pub fn chat(&self, chat_id: String) -> Result<ChatInfo, MlsProblem> {
         self.engine().chat(&chat_id)
     }
+
+    /// The account a key package from the relay is for. The caller compares
+    /// it with the person it asked for, so the relay cannot hand over
+    /// someone else's key package.
+    pub fn key_package_account(&self, key_package: Vec<u8>) -> Result<String, MlsProblem> {
+        let engine = self.engine();
+        let mut packages = read_key_packages(&engine.provider, vec![key_package])?;
+        let Some(package) = packages.pop() else {
+            return Err(MlsProblem::Failed {
+                detail: "no key package".to_owned(),
+            });
+        };
+        Ok(account_of(package.leaf_node().credential()))
+    }
+
+    /// Drop a chat this phone joined, such as one whose welcome did not
+    /// come from one of its members.
+    pub fn forget_chat(&self, chat_id: String) -> Result<(), MlsProblem> {
+        let mut engine = self.engine();
+        let group = engine.load_chat(&chat_id)?;
+        let group_id = group.group_id().clone();
+        engine.forget_chat(&group_id);
+        Ok(())
+    }
 }
 
 impl SecureMls {
@@ -476,6 +500,16 @@ impl Engine {
                 })
             }
             ProcessedMessageContent::StagedCommitMessage(staged_commit) => {
+                // "Private" is for good. The app never turns it off, so a
+                // change that does comes from a changed app: not applied.
+                let was_private = settings::read(group.extensions()).private;
+                let stays_private =
+                    settings::read(staged_commit.group_context().extensions()).private;
+                if was_private && !stays_private {
+                    return Err(MlsProblem::Failed {
+                        detail: "a private chat cannot be made open".to_owned(),
+                    });
+                }
                 group
                     .merge_staged_commit(&self.provider, *staged_commit)
                     .map_err(MlsProblem::from_debug)?;

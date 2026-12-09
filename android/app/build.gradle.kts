@@ -31,8 +31,8 @@ android {
 
     buildTypes {
         release {
-            // No signing here, on purpose. CI builds an UNSIGNED APK; the home
-            // server signs it with a key that never leaves the server.
+            // No signing here, on purpose. Gradle builds an UNSIGNED APK;
+            // scripts/build-apk.sh signs it with a key from the CI secrets.
             signingConfig = null
             // Keep what the secure chat library needs (see the file).
             proguardFiles(

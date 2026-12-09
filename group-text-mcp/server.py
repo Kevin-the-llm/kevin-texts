@@ -131,10 +131,9 @@ def without_attachment_data(f, chunk=CHUNK):
 
     An attachment is one XML attribute holding the whole photo or video as
     base64. An XML parser must build that attribute as ONE string before the
-    code can throw it away -- a 200 MB video became several hundred MB of
-    memory, and the pod (limit 384 Mi) was killed again and again on a
-    large backup. So the data is cut out here, at the byte level, before the
-    parser ever sees it. Memory use is one chunk, whatever the attachment size.
+    code can throw it away -- a 200 MB video becomes several hundred MB of
+    memory, more than a small pod has. So the data is cut out here, at the
+    byte level, before the parser ever sees it. Memory use is one chunk, whatever the attachment size.
     """
     skipping, tail = False, b""
     while True:

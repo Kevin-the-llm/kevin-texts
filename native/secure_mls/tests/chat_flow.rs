@@ -267,3 +267,53 @@ fn a_new_chat_whose_send_failed_is_forgotten() {
     alex.change_refused(change.chat_id.clone()).expect("drop");
     assert!(alex.chat_ids().is_empty());
 }
+
+#[test]
+fn a_private_chat_cannot_be_made_open_by_another_phone() {
+    let (alex, _) = phone("alex");
+    let (sam, sam_packages) = phone("sam");
+    let private_settings = ChatSettings {
+        name: None,
+        kevin_can_help: false,
+        private: true,
+    };
+    let change = alex
+        .start_chat(vec![sam_packages[0].clone()], private_settings)
+        .unwrap();
+    alex.change_accepted(change.chat_id.clone()).unwrap();
+    sam.open_message(change.welcome.unwrap()).unwrap();
+
+    // A changed app on Alex's phone tries to open the chat up.
+    let open_settings = ChatSettings {
+        name: None,
+        kevin_can_help: true,
+        private: false,
+    };
+    let opened_up = alex
+        .change_settings(change.chat_id.clone(), open_settings)
+        .unwrap();
+    assert!(sam.open_message(opened_up.commit).is_err());
+    let still = sam.chat(change.chat_id).unwrap().settings;
+    assert!(still.private);
+    assert!(!still.kevin_can_help);
+}
+
+#[test]
+fn a_key_package_names_its_account() {
+    let (alex, _) = phone("alex");
+    let (_sam, sam_packages) = phone("sam");
+    let account = alex.key_package_account(sam_packages[0].clone()).unwrap();
+    assert_eq!(account, "sam");
+    assert!(
+        alex.key_package_account(b"not a key package".to_vec())
+            .is_err()
+    );
+}
+
+#[test]
+fn a_forgotten_chat_is_gone() {
+    let (_alex, sam, chat_id) = chat_of_alex_and_sam();
+    sam.forget_chat(chat_id.clone()).unwrap();
+    assert!(sam.chat_ids().is_empty());
+    assert!(sam.chat(chat_id).is_err());
+}

@@ -216,6 +216,16 @@ def take_key_package(account):
         return bytes(row["package"])
 
 
+def waiting_bytes_from(sender):
+    """How many bytes this account has waiting in other people's inboxes."""
+    with _lock, connect() as connection:
+        row = connection.execute(
+            "SELECT COALESCE(SUM(LENGTH(body)), 0) AS waiting FROM inbox WHERE sender = ?",
+            (sender,),
+        ).fetchone()
+        return row["waiting"]
+
+
 def post_message(sender, group_id, body, recipients, ephemeral):
     """Queue one sealed chat message for each recipient. Gives the newest inbox id."""
     with _lock, connect() as connection:
