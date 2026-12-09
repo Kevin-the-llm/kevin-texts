@@ -93,8 +93,11 @@ uses its own CA, put its certificate in `assets/server_ca.crt`, list it
 under `assets:` in `pubspec.yaml`, and build the app yourself. Kevin's
 connection and the relay's then trust your CA and nothing else.
 
-The app finds link-peek from Kevin's address by swapping the first part of
-the host name: `kevin.example.com` gives `links.example.com`.
+The app asks Kevin's server where link-peek is: it reads
+`https://<your Kevin address>/.well-known/kevin` and uses the `links`
+address in it (kevin-server 0.3.0 and the kevin-deploy chart publish that
+file). It never guesses a host name. With no `links` entry, short map links
+simply get no place card.
 
 ## Kevin and your texts
 

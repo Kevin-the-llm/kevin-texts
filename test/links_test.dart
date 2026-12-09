@@ -222,11 +222,19 @@ void main() {
     });
   });
 
-  test('the link-peek address comes from the chat address', () {
+  test('the link-peek address comes from the chat server\'s list', () {
     expect(
-      linksAddress('https://librechat.192.0.2.10.sslip.io'),
-      'https://links.192.0.2.10.sslip.io',
+      linksAddress({'version': 1, 'links': 'https://links.example.com/'}),
+      'https://links.example.com',
     );
+  });
+
+  test('no listed address means no link-peek, never a guess', () {
+    expect(linksAddress({'version': 1}), isNull);
+    expect(linksAddress('a web page'), isNull);
+    expect(linksAddress({'links': 'http://links.example.com'}), isNull);
+    expect(linksAddress({'links': 'https://a.example.com@b.example.com'}), isNull);
+    expect(linksAddress({'links': 7}), isNull);
   });
 
   testWidgets('a tap on a link asks first, then opens it', (tester) async {
