@@ -15,9 +15,11 @@ login before then. Every other door needs that relay token. The doors:
   POST /api/devices/sign-out       this phone's token stops working
   GET  /api/me                     who am I, key packages left, when my token ends
   POST /api/key-packages           {"packages": [b64, ...]} store mine
-  POST /api/key-packages/claim     {"account": "x"} take one of theirs, once
+  POST /api/key-packages/claim     {"account": "x"} take one of theirs, once;
+                                   429 after too many in an hour
   GET  /api/people?term=           people who use secure chat
-  POST /api/messages               send a sealed message or a chat change
+  POST /api/messages               send a sealed message or a chat change;
+                                   only a chat's members may change it (403)
   GET  /api/messages?after=&wait=  my waiting messages; waits up to `wait` s
   POST /api/messages/done          {"up_to": id} I have everything up to here
 """
@@ -119,7 +121,10 @@ def send_commit(sender, body):
     if body.get("welcome") is not None:
         welcome = decode_sealed(body.get("welcome"), "welcome")
         welcome_recipients = check_recipients(body.get("welcome_to"), "welcome_to")
-    newest = mailbox.post_commit(sender, group_id, epoch, commit, recipients, welcome, welcome_recipients)
+    try:
+        newest = mailbox.post_commit(sender, group_id, epoch, commit, recipients, welcome, welcome_recipients)
+    except mailbox.NotInChat:
+        return 403, {"error": "you are not in this chat"}
     if newest is None:
         return 409, {"error": "the chat changed first: read your messages and try again"}
     return 200, {"id": newest, "epoch": epoch + 1}
@@ -167,12 +172,15 @@ def store_key_packages(account, body):
     return 200, {"key_packages": waiting}
 
 
-def claim_key_package(body):
+def claim_key_package(claimer, body):
     """Give out one key package of another person, so they can be added to a chat."""
     account = body.get("account")
     if not isinstance(account, str) or not account:
         raise BadRequest("account is missing")
-    package = mailbox.take_key_package(account)
+    try:
+        package = mailbox.take_key_package(claimer, account)
+    except mailbox.TooManyClaims:
+        return 429, {"error": "too many new chats in an hour: try again later"}
     if package is None:
         return 404, {"error": "that person's phone has not set up secure chat yet"}
     return 200, {"package": base64.b64encode(package).decode()}
@@ -343,7 +351,7 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
             if path == "/api/key-packages":
                 status, answer = store_key_packages(account, body)
             elif path == "/api/key-packages/claim":
-                status, answer = claim_key_package(body)
+                status, answer = claim_key_package(account, body)
             elif path == "/api/messages":
                 status, answer = send(account, body)
             elif path == "/api/messages/done":

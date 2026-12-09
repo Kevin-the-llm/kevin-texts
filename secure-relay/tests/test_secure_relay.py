@@ -204,6 +204,46 @@ class KeyPackages(RelayTest):
         status, _ = self.call("POST", "/api/key-packages/claim", "token-alex", {"account": SAM})
         self.assertEqual(status, 404)
 
+    def claim_from_sam(self, token):
+        """One claim of Sam's key packages; gives the status."""
+        status, _ = self.call("POST", "/api/key-packages/claim", token, {"account": SAM})
+        return status
+
+    def test_one_person_cannot_use_up_anothers_key_packages(self):
+        packages = []
+        for number in range(mailbox.MAX_CLAIMS_OF_ONE_PERSON_IN_WINDOW + 2):
+            packages.append(sealed("kp%d" % number))
+        self.call("POST", "/api/key-packages", "token-sam", {"packages": packages})
+        for _ in range(mailbox.MAX_CLAIMS_OF_ONE_PERSON_IN_WINDOW):
+            self.assertEqual(self.claim_from_sam("token-alex"), 200)
+        self.assertEqual(self.claim_from_sam("token-alex"), 429)
+        self.assertEqual(self.claim_from_sam("token-robin"), 200)
+
+    def test_claims_are_allowed_again_after_an_hour(self):
+        self.call("POST", "/api/key-packages", "token-sam", {"packages": [sealed("kp")]})
+        long_ago = time.time() - mailbox.CLAIM_WINDOW_SECONDS - 1
+        with mailbox.connect() as connection:
+            for _ in range(mailbox.MAX_CLAIMS_OF_ONE_PERSON_IN_WINDOW):
+                connection.execute(
+                    "INSERT INTO claims (claimer, account, claimed_at) VALUES (?, ?, ?)",
+                    (ALEX, SAM, long_ago),
+                )
+        self.assertEqual(self.claim_from_sam("token-alex"), 200)
+        mailbox.drop_old()
+        with mailbox.connect() as connection:
+            kept = connection.execute("SELECT count(*) AS claims FROM claims").fetchone()["claims"]
+        self.assertEqual(kept, 1)
+
+    def test_all_claims_in_an_hour_are_capped_too(self):
+        self.call("POST", "/api/key-packages", "token-sam", {"packages": [sealed("kp")]})
+        with mailbox.connect() as connection:
+            for number in range(mailbox.MAX_CLAIMS_IN_WINDOW):
+                connection.execute(
+                    "INSERT INTO claims (claimer, account, claimed_at) VALUES (?, ?, ?)",
+                    (ALEX, "person%d@example.com" % number, time.time()),
+                )
+        self.assertEqual(self.claim_from_sam("token-alex"), 429)
+
     def test_me_counts_what_is_left(self):
         self.call("POST", "/api/key-packages", "token-sam", {"packages": [sealed("a"), sealed("b")]})
         _, answer = self.call("GET", "/api/me", "token-sam")
@@ -329,6 +369,28 @@ class Commits(RelayTest):
         self.assertEqual(status, 409)
         status, _ = self.commit("token-sam", 2, [ALEX])
         self.assertEqual(status, 200)
+
+    def test_someone_outside_the_chat_cannot_change_it(self):
+        self.commit("token-alex", 0, [], welcome_to=[SAM])
+        status, _ = self.commit("token-robin", 1, [ALEX, SAM])
+        self.assertEqual(status, 403)
+        self.assertEqual(self.inbox("token-alex")[0], [])
+        status, _ = self.commit("token-sam", 1, [ALEX])
+        self.assertEqual(status, 200)
+
+    def test_a_welcomed_person_may_change_the_chat(self):
+        self.commit("token-alex", 0, [], welcome_to=[SAM])
+        self.commit("token-sam", 1, [ALEX], welcome_to=[ROBIN])
+        status, _ = self.commit("token-robin", 2, [ALEX, SAM])
+        self.assertEqual(status, 200)
+
+    def test_a_chat_from_before_learns_its_members_at_the_next_change(self):
+        with mailbox.connect() as connection:
+            connection.execute("INSERT INTO groups (group_id, epoch) VALUES ('g1', 4)")
+        status, _ = self.commit("token-alex", 4, [SAM])
+        self.assertEqual(status, 200)
+        status, _ = self.commit("token-robin", 5, [ALEX, SAM])
+        self.assertEqual(status, 403)
 
     def test_a_refused_change_queues_nothing(self):
         self.commit("token-alex", 0, [], welcome_to=[SAM])

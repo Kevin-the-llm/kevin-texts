@@ -7,6 +7,8 @@ live on the phones. What it keeps:
   devices       each person's phone: a relay token, kept only as its SHA-256
   key_packages  one-time MLS key packages, so others can add a person to a chat
   groups        each chat's current MLS epoch, so two changes cannot race
+  chat_members  who may change each chat: its starter and everyone welcomed
+  claims        who took whose key package in the last hour, to cap it
   inbox         sealed messages waiting for one person's phone
 """
 import contextlib
@@ -29,8 +31,21 @@ MAX_KEY_PACKAGES = 100
 # loses secure chat within 30 days at most.
 DEVICE_LIFETIME_SECONDS = 30 * 24 * 3600
 DEVICE_TOKEN_PREFIX = "srd_"
+# Starting a chat takes one key package per person, so 50 people is one big
+# chat. Nobody needs the same person's key package more than a few times.
+CLAIM_WINDOW_SECONDS = 3600
+MAX_CLAIMS_IN_WINDOW = 120
+MAX_CLAIMS_OF_ONE_PERSON_IN_WINDOW = 5
 
 _lock = threading.Lock()
+
+
+class NotInChat(Exception):
+    """The sender tried to change a chat they were never welcomed to."""
+
+
+class TooManyClaims(Exception):
+    """The caller took too many key packages in the last hour."""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS people (
@@ -63,6 +78,18 @@ CREATE TABLE IF NOT EXISTS inbox (
     ephemeral INTEGER NOT NULL,
     added_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS chat_members (
+    group_id TEXT NOT NULL,
+    account TEXT NOT NULL,
+    PRIMARY KEY (group_id, account)
+);
+CREATE TABLE IF NOT EXISTS claims (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    claimer TEXT NOT NULL,
+    account TEXT NOT NULL,
+    claimed_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS claims_by_claimer ON claims (claimer, claimed_at);
 CREATE INDEX IF NOT EXISTS inbox_by_account ON inbox (account, id);
 CREATE INDEX IF NOT EXISTS key_packages_by_account ON key_packages (account, id);
 """
@@ -234,9 +261,14 @@ def count_key_packages(account):
         return _count_key_packages(connection, account)
 
 
-def take_key_package(account):
-    """Hand out the oldest key package of this account, once. None if it has none."""
+def take_key_package(claimer, account):
+    """Hand `claimer` the oldest key package of this account, once.
+
+    None if the account has none. Raises TooManyClaims when the claimer has
+    taken too many lately, so one account cannot use up everyone's."""
     with _lock, connect() as connection:
+        if not _may_claim(connection, claimer, account):
+            raise TooManyClaims()
         row = connection.execute(
             "SELECT id, package FROM key_packages WHERE account = ? ORDER BY id LIMIT 1",
             (account,),
@@ -244,7 +276,28 @@ def take_key_package(account):
         if row is None:
             return None
         connection.execute("DELETE FROM key_packages WHERE id = ?", (row["id"],))
+        connection.execute(
+            "INSERT INTO claims (claimer, account, claimed_at) VALUES (?, ?, ?)",
+            (claimer, account, time.time()),
+        )
         return bytes(row["package"])
+
+
+def _may_claim(connection, claimer, account):
+    """True while the claimer is under both hourly limits."""
+    window_start = time.time() - CLAIM_WINDOW_SECONDS
+    claims_of_anyone = connection.execute(
+        "SELECT count(*) AS claims FROM claims WHERE claimer = ? AND claimed_at >= ?",
+        (claimer, window_start),
+    ).fetchone()["claims"]
+    if claims_of_anyone >= MAX_CLAIMS_IN_WINDOW:
+        return False
+    claims_of_this_person = connection.execute(
+        "SELECT count(*) AS claims FROM claims "
+        "WHERE claimer = ? AND account = ? AND claimed_at >= ?",
+        (claimer, account, window_start),
+    ).fetchone()["claims"]
+    return claims_of_this_person < MAX_CLAIMS_OF_ONE_PERSON_IN_WINDOW
 
 
 def waiting_bytes_from(sender):
@@ -267,14 +320,42 @@ def post_commit(sender, group_id, epoch, commit, recipients, welcome, welcome_re
     """Queue a change to a chat (people added or removed), if it is not stale.
 
     Gives the newest inbox id, or None when someone else changed the chat
-    first: the sender must read its inbox and try again."""
+    first: the sender must read its inbox and try again. Raises NotInChat
+    when the sender is not one of the chat's members."""
     with _lock, connect() as connection:
+        known_members = _members_of(connection, group_id)
+        if known_members and sender not in known_members:
+            raise NotInChat()
         if not _move_epoch(connection, group_id, epoch):
             return None
+        if not known_members:
+            # A new chat, or one from before 0.2.1: its first change names its members.
+            _add_members(connection, group_id, [sender] + recipients)
+        _add_members(connection, group_id, welcome_recipients)
         newest = _queue(connection, sender, group_id, "commit", commit, recipients, False)
         if welcome is not None:
             newest = _queue(connection, sender, group_id, "welcome", welcome, welcome_recipients, False)
         return newest
+
+
+def _members_of(connection, group_id):
+    """The accounts that may change this chat. Empty if the relay knows none."""
+    rows = connection.execute(
+        "SELECT account FROM chat_members WHERE group_id = ?", (group_id,)
+    ).fetchall()
+    members = []
+    for row in rows:
+        members.append(row["account"])
+    return members
+
+
+def _add_members(connection, group_id, accounts):
+    """Note these accounts as members of the chat."""
+    for account in accounts:
+        connection.execute(
+            "INSERT OR IGNORE INTO chat_members (group_id, account) VALUES (?, ?)",
+            (group_id, account),
+        )
 
 
 def _move_epoch(connection, group_id, epoch):
@@ -340,4 +421,5 @@ def drop_old():
         connection.execute("DELETE FROM inbox WHERE added_at < ?", (cutoff,))
         connection.execute("DELETE FROM inbox WHERE ephemeral = 1 AND added_at < ?", (typing_cutoff,))
         connection.execute("DELETE FROM key_packages WHERE added_at < ?", (cutoff,))
+        connection.execute("DELETE FROM claims WHERE claimed_at < ?", (time.time() - CLAIM_WINDOW_SECONDS,))
         connection.execute("DELETE FROM devices WHERE added_at < ?", (time.time() - DEVICE_LIFETIME_SECONDS,))
