@@ -65,10 +65,13 @@ the same one Fossify Messages uses.
   read messages and never holds a key that could.
 - **What the relay can still see:** which accounts are in a chat and when a
   message was sent. It can't see the words or the chat's name.
-- **What the relay refuses:** a change to a chat from an account that was
-  never welcomed to it, and more than 120 key package claims in an hour from
-  one account (5 of any one person's). A chat made before 0.2.1 has no member
-  list yet: the relay learns it from that chat's next change.
+- **What the relay refuses:** a message or a change to a chat from an
+  account that is not in it, a message to someone who is not in it, a change
+  that does not go to every member, and more than 120 key package claims in
+  an hour from one account (5 of any one person's). A change can name the
+  people it removes (`removed`); they are out of the relay's member list from
+  then on. A chat made before 0.2.1 has no member list yet: the relay learns
+  it from that chat's next change.
 - **What the relay is trusted for:** it hands each phone the other phones'
   first keys. A relay that someone has taken over could hand out its own key
   for a new chat and read that chat, so the app lets people check:
@@ -86,8 +89,9 @@ the same one Fossify Messages uses.
   make sure it checks email addresses.
 - **Moving from 0.1.x:** accounts used to be the part before the `@`. People
   who already use secure chat keep that short account, because their chats
-  are sealed to it. The first sign-in after the update ties it to their
-  email for good, so have everyone open the app once after you update. The
+  are sealed to it. Set `RELAY_OLD_ACCOUNT_DOMAINS` to your mail domain:
+  the first sign-in from an address there ties the short account to that
+  email for good, and no address at another domain can take it. The
   group text `READERS_FILE` now lists whole emails; a short name matches
   nobody.
 - **Private chat:** a secure chat where Kevin is off for good. It opens only
@@ -160,6 +164,7 @@ Every setting is an environment variable.
 | secure-relay | `CHAT_URL` | LibreChat, to check Kevin logins |
 | secure-relay | `RELAY_HOST`, `RELAY_PORT` | Listen address and port (`0.0.0.0`, `9800` in the image) |
 | secure-relay | `RELAY_DB` | The relay's SQLite file, default `/data/relay.db` |
+| secure-relay | `RELAY_OLD_ACCOUNT_DOMAINS` | Only for a relay that had accounts before 0.2.0: the mail domains, comma-separated, whose people keep their short account. Empty: no short account is handed to anyone |
 | link-peek | `CHAT_URL` | LibreChat, to check Kevin logins |
 | link-peek | `PORT` | Default `9910` |
 | group-text-mcp | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |

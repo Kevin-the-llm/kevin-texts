@@ -104,7 +104,10 @@ def send_message(sender, body):
     recipients = check_recipients(body.get("to"), "to")
     sealed = decode_sealed(body.get("body"), "body")
     ephemeral = body.get("ephemeral") is True
-    newest = mailbox.post_message(sender, group_id, sealed, recipients, ephemeral)
+    try:
+        newest = mailbox.post_message(sender, group_id, sealed, recipients, ephemeral)
+    except mailbox.NotInChat:
+        return 403, {"error": "you or someone you sent to is not in this chat"}
     return 200, {"id": newest}
 
 
@@ -121,12 +124,20 @@ def send_commit(sender, body):
     if body.get("welcome") is not None:
         welcome = decode_sealed(body.get("welcome"), "welcome")
         welcome_recipients = check_recipients(body.get("welcome_to"), "welcome_to")
+    removed = []
+    if body.get("removed"):
+        removed = check_recipients(body.get("removed"), "removed")
     try:
-        newest = mailbox.post_commit(sender, group_id, epoch, commit, recipients, welcome, welcome_recipients)
+        newest = mailbox.post_commit(sender, group_id, epoch, commit, recipients,
+                                     welcome, welcome_recipients, removed)
     except mailbox.NotInChat:
         return 403, {"error": "you are not in this chat"}
+    except mailbox.MembersLeftOut:
+        return 400, {"error": "a change must go to every member of the chat"}
     if newest is None:
-        return 409, {"error": "the chat changed first: read your messages and try again"}
+        # The epoch tells a phone how far behind it is.
+        return 409, {"error": "the chat changed first: read your messages and try again",
+                     "epoch": mailbox.current_epoch(group_id)}
     return 200, {"id": newest, "epoch": epoch + 1}
 
 
