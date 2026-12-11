@@ -98,13 +98,13 @@ class FakeSecure implements SecureApi {
   String digits = '11111222223333344444555556666677777888889999900000aaaaabbbbb'
       .replaceAll(RegExp('[a-z]'), '0');
   String? scanned;
-  final trusted = <(String, String)>[];
+  final trusted = <(String, String, String)>[];
   @override
   Future<SafetyNumber> safetyNumber(String chatId, String account) async =>
       SafetyNumber(digits, const ['010', '101', '010']);
   @override
-  Future<void> trustKey(String chatId, String account) async =>
-      trusted.add((chatId, account));
+  Future<void> trustKey(String chatId, String account, String digits) async =>
+      trusted.add((chatId, account, digits));
   @override
   Future<String?> scanCode() async => scanned;
 
@@ -262,7 +262,7 @@ void main() {
     await tester.ensureVisible(find.text('The numbers are the same'));
     await tester.tap(find.text('The numbers are the same'));
     await tester.pumpAndSettle();
-    expect(api.trusted, [('!secure', '@robin:example.com')]);
+    expect(api.trusted, [('!secure', '@robin:example.com', api.digits)]);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.textContaining('new security key'), findsNothing);
@@ -278,7 +278,7 @@ void main() {
     await tester.tap(find.text('Scan their code'));
     await tester.pumpAndSettle();
     expect(find.textContaining('The codes match'), findsOneWidget);
-    expect(api.trusted, [('!secure', '@robin:example.com')]);
+    expect(api.trusted, [('!secure', '@robin:example.com', api.digits)]);
   });
 
   testWidgets('a scanned code that differs warns and trusts nothing', (

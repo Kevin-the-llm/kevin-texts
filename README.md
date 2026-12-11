@@ -82,7 +82,10 @@ the same one Fossify Messages uses.
   - **Key change warning.** A phone remembers the first key it saw for each
     person. If a chat has another key for them (a new phone, a new install,
     or a swapped key), the chat says so until the person has compared the
-    safety number.
+    safety number. Comparing accepts exactly the key that gave that number,
+    and it replaces the older key: a chat that still has the old one shows
+    the warning. A new person who is in one chat with two different keys
+    gets the warning from the start.
 - **Who is who:** an account is the Kevin login's whole email address, so
   `jane@example.com` and `jane@other.example` are two people. The relay
   trusts the chat server for that address, so keep sign-up closed there or

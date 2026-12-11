@@ -101,7 +101,11 @@ class SecureBridge(private val context: Context, messenger: BinaryMessenger) :
                 Secure.safetyNumber(room, call.argument<String>("account") ?: "")
             }
             "trustKey" -> run(result) {
-                Secure.trustKey(room, call.argument<String>("account") ?: "")
+                Secure.trustKey(
+                    room,
+                    call.argument<String>("account") ?: "",
+                    call.argument<String>("digits") ?: "",
+                )
                 null
             }
             else -> result.notImplemented()

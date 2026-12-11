@@ -73,8 +73,10 @@ class _SafetyNumberScreenState extends State<SafetyNumberScreen> {
 
   /// The person says the numbers are the same: accept the new key.
   Future<void> _trust() async {
+    final number = _number;
+    if (number == null) return;
     try {
-      await widget.api.trustKey(widget.chat.id, widget.account);
+      await widget.api.trustKey(widget.chat.id, widget.account, number.digits);
       if (mounted) setState(() => _changed = false);
     } on SecureProblem catch (e) {
       if (mounted) setState(() => _problem = e.words);
