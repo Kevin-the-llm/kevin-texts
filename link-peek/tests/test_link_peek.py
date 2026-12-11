@@ -41,6 +41,7 @@ class ShortLinkTest(unittest.TestCase):
                     "https://maps.app.goo.gl.evil.example/AbC",
                     "https://x@maps.app.goo.gl/AbC",
                     "https://maps.app.goo.gl:8443/AbC",
+                    "https://maps.app.goo.gl:x/AbC",
                     "https://10.0.0.1/maps"):
             self.assertFalse(server.is_short_link(url), url)
 

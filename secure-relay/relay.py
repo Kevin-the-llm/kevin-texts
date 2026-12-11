@@ -286,7 +286,10 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
 
     def read_json(self):
         """The request body as a JSON object."""
-        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise BadRequest("the request is empty or too big") from None
         if length <= 0 or length > MAX_REQUEST_BYTES:
             raise BadRequest("the request is empty or too big")
         try:

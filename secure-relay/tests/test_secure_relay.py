@@ -195,6 +195,13 @@ class Doors(RelayTest):
         self.assertEqual(answer["people"], [{"account": SAM, "name": "Sam"}])
 
 
+    def test_people_reads_a_percent_sign_as_itself(self):
+        _, answer = self.call("GET", "/api/people?term=%25", "token-alex")
+        self.assertEqual(answer["people"], [])
+        _, answer = self.call("GET", "/api/people?term=_", "token-alex")
+        self.assertEqual(answer["people"], [])
+
+
 class KeyPackages(RelayTest):
     def test_a_key_package_is_given_out_once(self):
         self.call("POST", "/api/key-packages", "token-sam", {"packages": [sealed("kp1")]})
@@ -342,6 +349,27 @@ class WaitingLimit(RelayTest):
         # Sam's own sends are not held back by what Alex left waiting.
         status, _ = self.send_text("token-sam", "g1", [ALEX], "hi")
         self.assertEqual(status, 200)
+
+
+class FetchLimit(RelayTest):
+    def test_a_full_inbox_comes_in_parts(self):
+        real_limit = mailbox.MAX_FETCH_BYTES
+        self.addCleanup(setattr, mailbox, "MAX_FETCH_BYTES", real_limit)
+        mailbox.MAX_FETCH_BYTES = 10
+        for text in ("six by", "six in", "six on"):
+            self.send_text("token-alex", "g1", [SAM], text)
+        first_part = self.inbox("token-sam")[1]
+        self.assertEqual(len(first_part), 1)
+        after_id = first_part[0]["id"]
+        _, answer = self.call("GET", "/api/messages?after=%d" % after_id, "token-sam")
+        self.assertEqual(len(answer["messages"]), 1)
+
+    def test_one_message_over_the_limit_still_comes(self):
+        real_limit = mailbox.MAX_FETCH_BYTES
+        self.addCleanup(setattr, mailbox, "MAX_FETCH_BYTES", real_limit)
+        mailbox.MAX_FETCH_BYTES = 3
+        self.send_text("token-alex", "g1", [SAM], "longer than three")
+        self.assertEqual(len(self.inbox("token-sam")[1]), 1)
 
 
 class Commits(RelayTest):

@@ -91,7 +91,12 @@ def is_short_link(url):
     # "https://x@maps.app.goo.gl" is refused: no user part in a link.
     if parts.scheme != "https" or "@" in parts.netloc:
         return False
-    if parts.port not in (None, 443):
+    # Reading the port raises for one that is not a number.
+    try:
+        port = parts.port
+    except ValueError:
+        return False
+    if port not in (None, 443):
         return False
     host = (parts.hostname or "").lower()
     if host == "maps.app.goo.gl":
