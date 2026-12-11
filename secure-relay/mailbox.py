@@ -36,6 +36,9 @@ DEVICE_TOKEN_PREFIX = "srd_"
 CLAIM_WINDOW_SECONDS = 3600
 MAX_CLAIMS_IN_WINDOW = 120
 MAX_CLAIMS_OF_ONE_PERSON_IN_WINDOW = 5
+# One answer to a phone stays small enough to hold in memory: a phone that
+# cannot read its inbox would ask for the same messages forever.
+MAX_FETCH_BYTES = 2 * 1024 * 1024
 
 _lock = threading.Lock()
 
@@ -209,13 +212,21 @@ def drop_account_devices(account):
     return cursor.rowcount
 
 
+def escape_like(term):
+    """`term` with the LIKE wildcards made plain, so "%" finds only a percent sign."""
+    escaped = term.replace("\\", "\\\\")
+    escaped = escaped.replace("%", "\\%")
+    return escaped.replace("_", "\\_")
+
+
 def find_people(term, asking_account):
     """People whose account or name holds `term`, leaving out the one asking."""
-    pattern = "%" + term.strip().lower() + "%"
+    pattern = "%" + escape_like(term.strip().lower()) + "%"
     with _lock, connect() as connection:
         rows = connection.execute(
             "SELECT account, name FROM people "
-            "WHERE account != ? AND (lower(account) LIKE ? OR lower(name) LIKE ?) "
+            "WHERE account != ? AND (lower(account) LIKE ? ESCAPE '\\' "
+            "OR lower(name) LIKE ? ESCAPE '\\') "
             "ORDER BY name LIMIT 20",
             (asking_account, pattern, pattern),
         ).fetchall()
@@ -384,16 +395,39 @@ def _queue(connection, sender, group_id, kind, body, recipients, ephemeral):
     return newest
 
 
+def last_id_that_fits(sizes):
+    """The id of the last message of `sizes` that one answer may hold."""
+    last_id = 0
+    total_bytes = 0
+    for row in sizes:
+        total_bytes += row["size"]
+        if last_id and total_bytes > MAX_FETCH_BYTES:
+            break
+        last_id = row["id"]
+    return last_id
+
+
 def waiting_for(account, after_id):
-    """Messages for this account newer than `after_id`, oldest first."""
+    """Messages for this account newer than `after_id`, oldest first.
+
+    At most 200, and at most MAX_FETCH_BYTES of them (but always one): the
+    phone asks again for the rest.
+    """
     too_old_to_show = time.time() - EPHEMERAL_SECONDS
     # Stale typing notes are left out in SQL, so they never use up the LIMIT.
     with _lock, connect() as connection:
-        rows = connection.execute(
-            "SELECT id, sender, group_id, kind, body FROM inbox "
+        sizes = connection.execute(
+            "SELECT id, length(body) AS size FROM inbox "
             "WHERE account = ? AND id > ? AND (ephemeral = 0 OR added_at >= ?) "
             "ORDER BY id LIMIT 200",
             (account, after_id, too_old_to_show),
+        ).fetchall()
+        last_id = last_id_that_fits(sizes)
+        rows = connection.execute(
+            "SELECT id, sender, group_id, kind, body FROM inbox "
+            "WHERE account = ? AND id > ? AND id <= ? "
+            "AND (ephemeral = 0 OR added_at >= ?) ORDER BY id",
+            (account, after_id, last_id, too_old_to_show),
         ).fetchall()
     messages = []
     for row in rows:
