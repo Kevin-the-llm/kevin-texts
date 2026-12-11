@@ -12,6 +12,21 @@ import time
 import urllib.request
 
 CHAT_URL = os.environ.get("CHAT_URL", "").rstrip("/")
+
+
+def domains_from(text):
+    """The mail domains in a comma-separated list, lowercased."""
+    domains = set()
+    for domain in (text or "").split(","):
+        domain = domain.strip().lower()
+        if domain:
+            domains.add(domain)
+    return frozenset(domains)
+
+
+# The mail domains whose people had short accounts before 0.2.0. Empty: no
+# old account is handed to anyone.
+OLD_ACCOUNT_DOMAINS = domains_from(os.environ.get("RELAY_OLD_ACCOUNT_DOMAINS", ""))
 CACHE_SECONDS = 60
 MAX_CACHED = 200
 
@@ -29,8 +44,13 @@ def email_key(email):
 
 
 def old_account_key(email):
-    """The account name before 0.2.0: the email's local part as a slug."""
-    local_part = (email or "").split("@")[0]
+    """The account name before 0.2.0: the email's local part as a slug.
+
+    Empty unless the address is at one of OLD_ACCOUNT_DOMAINS, so pat@other
+    cannot take the old account "pat" before pat@home signs in."""
+    local_part, _, domain = (email or "").strip().lower().partition("@")
+    if domain not in OLD_ACCOUNT_DOMAINS:
+        return ""
     slug = re.sub(r"[^a-z0-9]+", "-", local_part.strip().lower())
     return slug.strip("-")[:64]
 

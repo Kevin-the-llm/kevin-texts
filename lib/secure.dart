@@ -219,9 +219,9 @@ abstract interface class SecureApi {
   /// The safety number with [account] in a chat.
   Future<SafetyNumber> safetyNumber(String chatId, String account);
 
-  /// The person compared safety numbers with [account]: accept the key
-  /// they have in this chat.
-  Future<void> trustKey(String chatId, String account);
+  /// The person compared [digits] with [account]'s phone: accept the key
+  /// that gives that number. Refused if the key in the chat changed since.
+  Future<void> trustKey(String chatId, String account, String digits);
 
   /// Open the camera and read one QR code. Null if the person went back.
   Future<String?> scanCode();
@@ -367,8 +367,8 @@ class SecureChannel implements SecureApi {
   }
 
   @override
-  Future<void> trustKey(String chatId, String account) =>
-      _do('trustKey', {'room': chatId, 'account': account});
+  Future<void> trustKey(String chatId, String account, String digits) =>
+      _do('trustKey', {'room': chatId, 'account': account, 'digits': digits});
 
   @override
   Future<String?> scanCode() async {

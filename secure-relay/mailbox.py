@@ -44,7 +44,11 @@ _lock = threading.Lock()
 
 
 class NotInChat(Exception):
-    """The sender tried to change a chat they were never welcomed to."""
+    """The sender, or someone they send to, is not a member of the chat."""
+
+
+class MembersLeftOut(Exception):
+    """A chat change was not sent to every member of the chat."""
 
 
 class TooManyClaims(Exception):
@@ -324,24 +328,34 @@ def waiting_bytes_from(sender):
 def post_message(sender, group_id, body, recipients, ephemeral):
     """Queue one sealed chat message for each recipient. Gives the newest inbox id."""
     with _lock, connect() as connection:
+        known_members = _members_of(connection, group_id)
+        # A chat from before 0.2.1 has no member list until its next change.
+        if known_members and not _all_in(known_members, [sender] + recipients):
+            raise NotInChat()
         return _queue(connection, sender, group_id, "message", body, recipients, ephemeral)
 
 
-def post_commit(sender, group_id, epoch, commit, recipients, welcome, welcome_recipients):
+def post_commit(sender, group_id, epoch, commit, recipients, welcome, welcome_recipients,
+                removed=()):
     """Queue a change to a chat (people added or removed), if it is not stale.
 
     Gives the newest inbox id, or None when someone else changed the chat
     first: the sender must read its inbox and try again. Raises NotInChat
-    when the sender is not one of the chat's members."""
+    when the sender is not one of the chat's members, and MembersLeftOut
+    when the change does not go to every other member."""
     with _lock, connect() as connection:
         known_members = _members_of(connection, group_id)
-        if known_members and sender not in known_members:
-            raise NotInChat()
+        if known_members:
+            if not _all_in(known_members, [sender] + recipients + list(removed)):
+                raise NotInChat()
+            if not _all_in([sender] + recipients, known_members):
+                raise MembersLeftOut()
         if not _move_epoch(connection, group_id, epoch):
             return None
         if not known_members:
             # A new chat, or one from before 0.2.1: its first change names its members.
             _add_members(connection, group_id, [sender] + recipients)
+        _drop_members(connection, group_id, removed)
         _add_members(connection, group_id, welcome_recipients)
         newest = _queue(connection, sender, group_id, "commit", commit, recipients, False)
         if welcome is not None:
@@ -358,6 +372,34 @@ def _members_of(connection, group_id):
     for row in rows:
         members.append(row["account"])
     return members
+
+
+def _all_in(allowed_accounts, accounts):
+    """True when every one of `accounts` is among `allowed_accounts`."""
+    for account in accounts:
+        if account not in allowed_accounts:
+            return False
+    return True
+
+
+def _drop_members(connection, group_id, accounts):
+    """These accounts left the chat: they may no longer send to it or change it."""
+    for account in accounts:
+        connection.execute(
+            "DELETE FROM chat_members WHERE group_id = ? AND account = ?",
+            (group_id, account),
+        )
+
+
+def current_epoch(group_id):
+    """The epoch the relay has this chat at, or None for a chat it does not know."""
+    with _lock, connect() as connection:
+        row = connection.execute(
+            "SELECT epoch FROM groups WHERE group_id = ?", (group_id,)
+        ).fetchone()
+    if row is None:
+        return None
+    return row["epoch"]
 
 
 def _add_members(connection, group_id, accounts):

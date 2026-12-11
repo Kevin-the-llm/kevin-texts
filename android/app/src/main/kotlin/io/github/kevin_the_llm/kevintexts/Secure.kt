@@ -706,12 +706,15 @@ object Secure {
         return mapOf("digits" to digits, "code" to SafetyCode.rows(digits))
     }
 
-    /** The person compared safety numbers with [account]: accept the key they have in this chat. */
-    suspend fun trustKey(chatId: String, account: String) {
+    /**
+     * The person compared [comparedNumber] with [account]'s phone: accept the key that gives
+     * that number. Refused when the key in the chat has changed since.
+     */
+    suspend fun trustKey(chatId: String, account: String, comparedNumber: String) {
         gate.withLock {
             val currentEngine = engine ?: throw SecureError("Sign in to secure chat first.")
             try {
-                currentEngine.trustKey(chatId, account)
+                currentEngine.trustKey(chatId, account, comparedNumber)
                 saveEngine()
             } catch (e: Exception) {
                 throw plain(e)

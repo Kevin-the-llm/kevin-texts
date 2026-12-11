@@ -828,7 +828,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_secure_mls_fn_method_securemls_start_chat(`ptr`: Long,`keyPackages`: RustBuffer.ByValue,`settings`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
-    external fun uniffi_secure_mls_fn_method_securemls_trust_key(`ptr`: Long,`chatId`: RustBuffer.ByValue,`account`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_secure_mls_fn_method_securemls_trust_key(`ptr`: Long,`chatId`: RustBuffer.ByValue,`account`: RustBuffer.ByValue,`comparedNumber`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): Unit
     external fun ffi_secure_mls_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -997,7 +997,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_secure_mls_checksum_method_securemls_start_chat() and 0xFFFF) != 9632) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_secure_mls_checksum_method_securemls_trust_key() and 0xFFFF) != 44544) {
+    if ((lib.uniffi_secure_mls_checksum_method_securemls_trust_key() and 0xFFFF) != 40098) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_secure_mls_checksum_constructor_securemls_open() and 0xFFFF) != 1190) {
@@ -1492,9 +1492,10 @@ public interface SecureMlsInterface {
     
     /**
      * Accept the key `account` has in this chat, after the person compared
-     * safety numbers. Save afterwards.
+     * `compared_number` with the other phone. Refused when the key in the
+     * chat no longer gives that number. Save afterwards.
      */
-    fun `trustKey`(`chatId`: kotlin.String, `account`: kotlin.String)
+    fun `trustKey`(`chatId`: kotlin.String, `account`: kotlin.String, `comparedNumber`: kotlin.String)
     
     companion object
 }
@@ -1901,9 +1902,10 @@ open class SecureMls: Disposable, AutoCloseable, SecureMlsInterface
     
     /**
      * Accept the key `account` has in this chat, after the person compared
-     * safety numbers. Save afterwards.
+     * `compared_number` with the other phone. Refused when the key in the
+     * chat no longer gives that number. Save afterwards.
      */
-    @Throws(MlsProblem::class)override fun `trustKey`(`chatId`: kotlin.String, `account`: kotlin.String)
+    @Throws(MlsProblem::class)override fun `trustKey`(`chatId`: kotlin.String, `account`: kotlin.String, `comparedNumber`: kotlin.String)
         = 
     callWithHandle {
     uniffiRustCallWithError(MlsProblem) { _status ->
@@ -1911,7 +1913,8 @@ open class SecureMls: Disposable, AutoCloseable, SecureMlsInterface
         it,
         
         FfiConverterString.lower(`chatId`),
-        FfiConverterString.lower(`account`),_status)
+        FfiConverterString.lower(`account`),
+        FfiConverterString.lower(`comparedNumber`),_status)
 }
     }
     

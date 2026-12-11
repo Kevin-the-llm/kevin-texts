@@ -52,6 +52,7 @@ class RelayTest(unittest.TestCase):
             os.remove(mailbox.DB_PATH)
         mailbox.init()
         login.who_is = fake_who_is
+        login.OLD_ACCOUNT_DOMAINS = frozenset({"home.example"})
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), relay.RelayHandler)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -420,6 +421,45 @@ class Commits(RelayTest):
         status, _ = self.commit("token-robin", 5, [ALEX, SAM])
         self.assertEqual(status, 403)
 
+    def test_a_stale_change_is_told_the_chats_epoch(self):
+        self.commit("token-alex", 0, [], welcome_to=[SAM])
+        self.commit("token-alex", 1, [SAM])
+        status, answer = self.commit("token-sam", 1, [ALEX])
+        self.assertEqual((status, answer["epoch"]), (409, 2))
+
+    def test_a_change_must_go_to_every_member(self):
+        self.commit("token-alex", 0, [], welcome_to=[SAM, ROBIN])
+        status, _ = self.commit("token-sam", 1, [ALEX])
+        self.assertEqual(status, 400)
+        status, _ = self.commit("token-sam", 1, [])
+        self.assertEqual(status, 400)
+        # The refused changes did not move the chat on.
+        status, _ = self.commit("token-sam", 1, [ALEX, ROBIN])
+        self.assertEqual(status, 200)
+
+    def test_someone_removed_is_out_of_the_chat(self):
+        self.commit("token-alex", 0, [], welcome_to=[SAM, ROBIN])
+        body = {"kind": "commit", "group": "g1", "epoch": 1, "body": sealed("commit"),
+                "to": [SAM, ROBIN], "removed": [ROBIN]}
+        status, _ = self.call("POST", "/api/messages", "token-alex", body)
+        self.assertEqual(status, 200)
+        status, _ = self.commit("token-robin", 2, [ALEX, SAM])
+        self.assertEqual(status, 403)
+        status, _ = self.send_text("token-robin", "g1", [ALEX], "still here?")
+        self.assertEqual(status, 403)
+        status, _ = self.commit("token-sam", 2, [ALEX])
+        self.assertEqual(status, 200)
+
+    def test_only_members_send_into_a_chat_and_only_to_members(self):
+        self.commit("token-alex", 0, [], welcome_to=[SAM])
+        status, _ = self.send_text("token-robin", "g1", [SAM], "junk")
+        self.assertEqual(status, 403)
+        status, _ = self.send_text("token-alex", "g1", [SAM, ROBIN], "to an outsider")
+        self.assertEqual(status, 403)
+        status, _ = self.send_text("token-alex", "g1", [SAM], "hello")
+        self.assertEqual(status, 200)
+        self.assertEqual(self.inbox("token-robin")[0], [])
+
     def test_a_refused_change_queues_nothing(self):
         self.commit("token-alex", 0, [], welcome_to=[SAM])
         self.commit("token-alex", 1, [SAM])
@@ -455,6 +495,18 @@ class AccountsAreWholeEmails(RelayTest):
         self.add_person_from_before("pat", "Pat")
         self.assertEqual(self.sign_in("token-pat", "pat@home.example", "Pat"), "pat")
         self.assertEqual(self.sign_in("token-pat", "pat@home.example", "Pat"), "pat")
+
+    def test_a_short_account_never_goes_to_another_domain(self):
+        self.add_person_from_before("pat", "Pat")
+        other = self.sign_in("token-other-pat", "pat@elsewhere.example", "Other Pat")
+        self.assertEqual(other, "pat@elsewhere.example")
+        self.assertEqual(self.sign_in("token-pat", "pat@home.example", "Pat"), "pat")
+
+    def test_with_no_home_domain_no_short_account_is_handed_out(self):
+        self.addCleanup(setattr, login, "OLD_ACCOUNT_DOMAINS", login.OLD_ACCOUNT_DOMAINS)
+        login.OLD_ACCOUNT_DOMAINS = frozenset()
+        self.add_person_from_before("pat", "Pat")
+        self.assertEqual(self.sign_in("token-pat", "pat@home.example", "Pat"), "pat@home.example")
 
     def test_a_short_account_goes_to_one_email_only(self):
         self.add_person_from_before("pat", "Pat")

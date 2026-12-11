@@ -366,7 +366,7 @@ fn another_key_for_a_known_person_is_flagged_until_trusted() {
         .unwrap();
     assert_ne!(first_number, second_number);
 
-    alex.trust_key(second_chat.clone(), "sam".to_owned())
+    alex.trust_key(second_chat.clone(), "sam".to_owned(), second_number)
         .unwrap();
     assert!(
         alex.chat(second_chat.clone())
@@ -381,6 +381,55 @@ fn another_key_for_a_known_person_is_flagged_until_trusted() {
             .unwrap()
             .changed_keys
             .is_empty()
+    );
+}
+
+#[test]
+fn trusting_a_new_key_drops_the_old_one() {
+    let (alex, _sam, first_chat) = chat_of_alex_and_sam();
+    let (_other_sam, other_packages) = phone("sam");
+    let second_chat = new_chat_with(&alex, &other_packages);
+    let compared_number = alex
+        .safety_number(second_chat.clone(), "sam".to_owned())
+        .unwrap();
+
+    alex.trust_key(second_chat, "sam".to_owned(), compared_number)
+        .unwrap();
+
+    let old_chat = alex.chat(first_chat).unwrap();
+    assert_eq!(old_chat.changed_keys, vec!["sam".to_owned()]);
+}
+
+#[test]
+fn a_key_is_not_trusted_on_a_number_it_does_not_give() {
+    let (alex, _sam, first_chat) = chat_of_alex_and_sam();
+    let (_other_sam, other_packages) = phone("sam");
+    let second_chat = new_chat_with(&alex, &other_packages);
+    let number_of_the_old_key = alex.safety_number(first_chat, "sam".to_owned()).unwrap();
+
+    let answer = alex.trust_key(second_chat.clone(), "sam".to_owned(), number_of_the_old_key);
+
+    assert!(answer.is_err());
+    let info = alex.chat(second_chat).unwrap();
+    assert_eq!(info.changed_keys, vec!["sam".to_owned()]);
+}
+
+#[test]
+fn a_new_person_with_two_keys_in_one_chat_is_flagged_not_trusted() {
+    let (alex, _) = phone("alex");
+    let (_sam, sam_packages) = phone("sam");
+    let (_other_sam, other_packages) = phone("sam");
+    let both_packages = vec![sam_packages[0].clone(), other_packages[0].clone()];
+    let change = alex
+        .start_chat(both_packages, ChatSettings::default())
+        .expect("start chat");
+    alex.change_accepted(change.chat_id.clone()).expect("merge");
+
+    let info = alex.chat(change.chat_id.clone()).unwrap();
+    assert_eq!(info.changed_keys, vec!["sam".to_owned()]);
+    assert!(
+        alex.safety_number(change.chat_id, "sam".to_owned())
+            .is_err()
     );
 }
 

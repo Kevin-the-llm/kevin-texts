@@ -241,9 +241,16 @@ impl SecureMls {
     }
 
     /// Accept the key `account` has in this chat, after the person compared
-    /// safety numbers. Save afterwards.
-    pub fn trust_key(&self, chat_id: String, account: String) -> Result<(), MlsProblem> {
-        self.engine().trust_key(&chat_id, &account)
+    /// `compared_number` with the other phone. Refused when the key in the
+    /// chat no longer gives that number. Save afterwards.
+    pub fn trust_key(
+        &self,
+        chat_id: String,
+        account: String,
+        compared_number: String,
+    ) -> Result<(), MlsProblem> {
+        self.engine()
+            .trust_key(&chat_id, &account, &compared_number)
     }
 
     /// Drop a chat this phone joined, such as one whose welcome did not
@@ -560,7 +567,8 @@ impl Engine {
         for member in group.members() {
             let account = account_of(&member.credential);
             let is_me = member.signature_key == self.signer.public();
-            if !is_me && !self.trusts(&account, &member.signature_key) {
+            let is_trusted = self.trusts(&account, &member.signature_key);
+            if !is_me && !is_trusted && !changed_keys.contains(&account) {
                 changed_keys.push(account.clone());
             }
             members.push(account);
@@ -595,11 +603,15 @@ impl Engine {
     }
 
     /// Trust the key of each member this phone meets for the first time.
-    /// A different key for someone it already knows is left for the person.
+    /// A different key for someone it already knows is left for the person,
+    /// and so is a new account that is in the chat with two different keys.
     fn learn_keys(&mut self, group: &MlsGroup) {
         for member in group.members() {
             let account = account_of(&member.credential);
             if account.is_empty() || self.knows(&account) {
+                continue;
+            }
+            if keys_of_account(group, &account).len() > 1 {
                 continue;
             }
             self.trusted_keys.push(TrustedKey {
@@ -619,17 +631,22 @@ impl Engine {
         }
     }
 
-    /// The signing key `account` has in this chat.
+    /// The signing key `account` has in this chat. Refused when the account
+    /// is there with two different keys: one number cannot vouch for both.
     fn key_in_chat(&self, chat_id: &str, account: &str) -> Result<Vec<u8>, MlsProblem> {
         let group = self.load_chat(chat_id)?;
-        for member in group.members() {
-            if account_of(&member.credential) == account {
-                return Ok(member.signature_key);
-            }
+        let mut keys = keys_of_account(&group, account);
+        if keys.len() > 1 {
+            return Err(MlsProblem::Failed {
+                detail: "that person is in this chat with two different keys".to_owned(),
+            });
         }
-        Err(MlsProblem::Failed {
-            detail: "that person is not in this chat".to_owned(),
-        })
+        let Some(key) = keys.pop() else {
+            return Err(MlsProblem::Failed {
+                detail: "that person is not in this chat".to_owned(),
+            });
+        };
+        Ok(key)
     }
 
     fn safety_number(&self, chat_id: &str, account: &str) -> Result<String, MlsProblem> {
@@ -640,14 +657,26 @@ impl Engine {
         Ok(safety::safety_number(&my_digits, &their_digits))
     }
 
-    fn trust_key(&mut self, chat_id: &str, account: &str) -> Result<(), MlsProblem> {
+    /// Trust only the key the person compared: the key now in the chat must
+    /// still give `compared_number`, and it replaces the account's older keys.
+    fn trust_key(
+        &mut self,
+        chat_id: &str,
+        account: &str,
+        compared_number: &str,
+    ) -> Result<(), MlsProblem> {
         let key = self.key_in_chat(chat_id, account)?;
-        if !self.trusts(account, &key) {
-            self.trusted_keys.push(TrustedKey {
-                account: account.to_owned(),
-                key,
+        if self.safety_number(chat_id, account)? != compared_number {
+            return Err(MlsProblem::Failed {
+                detail: "the key changed after the numbers were compared".to_owned(),
             });
         }
+        self.trusted_keys
+            .retain(|trusted| trusted.account != account);
+        self.trusted_keys.push(TrustedKey {
+            account: account.to_owned(),
+            key,
+        });
         Ok(())
     }
 
@@ -679,6 +708,20 @@ fn credential_for(account: &str, signer: &SignatureKeyPair) -> CredentialWithKey
         credential: credential.into(),
         signature_key: signer.public().into(),
     }
+}
+
+/// Each different signing key `account` has among a chat's members.
+fn keys_of_account(group: &MlsGroup, account: &str) -> Vec<Vec<u8>> {
+    let mut keys: Vec<Vec<u8>> = Vec::new();
+    for member in group.members() {
+        if account_of(&member.credential) != account {
+            continue;
+        }
+        if !keys.contains(&member.signature_key) {
+            keys.push(member.signature_key);
+        }
+    }
+    keys
 }
 
 /// The account a credential names. Not UTF-8 gives an empty name, never a guess.
