@@ -59,6 +59,15 @@ class FakeKevin implements Kevin {
     return 'kevin-token';
   }
 
+  /// The secure chat address Kevin's server lists. Null: it lists none.
+  String? secureAddress = 'https://secure.kevin.test';
+  @override
+  Future<String?> secureServer() async {
+    if (now == KevinState.signedOut) throw SignedOut();
+    if (now == KevinState.away) throw NotHome();
+    return secureAddress;
+  }
+
   @override
   Future<String> ask(String prompt) async {
     if (now == KevinState.signedOut) throw SignedOut();
@@ -412,6 +421,21 @@ void main() {
     expect(kevin.signIns, hasLength(1));
     expect(kevin.asked, hasLength(1));
     expect(find.text('Not yet.'), findsOneWidget);
+  });
+
+  testWidgets('signing in again starts with Kevin\'s last address', (
+    tester,
+  ) async {
+    final kevin = FakeKevin()..now = KevinState.signedOut;
+    await tester.pumpWidget(chat(texts(), kevin));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Replies'));
+    await tester.pumpAndSettle();
+    final address = find.widgetWithText(TextField, 'Kevin\'s address');
+    expect(
+      tester.widget<TextField>(address).controller!.text,
+      'https://kevin.test',
+    );
   });
 
   testWidgets('a full address typed in the empty box is not doubled', (

@@ -63,6 +63,10 @@ the same one Fossify Messages uses.
 - `secure-relay` is the MLS delivery service and nothing more. A phone signs
   in with its Kevin login and gets a relay token of its own. The relay can't
   read messages and never holds a key that could.
+- **Turning it on:** signed in to Kevin, it is one switch. The app takes the
+  relay's address from the `secure` entry of Kevin's `/.well-known/kevin`
+  list. Signed out, Kevin's sign-in screen comes first. A Kevin server that
+  lists no `secure` entry gets a screen where the person types the address.
 - **What the relay can still see:** which accounts are in a chat and when a
   message was sent. It can't see the words or the chat's name.
 - **What the relay refuses:** a message or a change to a chat from an

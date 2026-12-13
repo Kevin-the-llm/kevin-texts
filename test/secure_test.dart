@@ -952,25 +952,93 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(findTooltip('Settings'));
     await tester.pumpAndSettle();
+    final secureSwitch = find.byKey(const Key('secure-switch'));
     await tester.scrollUntilVisible(
-      find.widgetWithText(TextButton, 'Turn off'),
+      secureSwitch,
       200,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Turn off'));
+    await tester.tap(secureSwitch);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(api.now, SecureState.home);
 
-    await tester.ensureVisible(find.widgetWithText(TextButton, 'Turn off'));
+    await tester.ensureVisible(secureSwitch);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Turn off'));
+    await tester.tap(secureSwitch);
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Turn off'));
     await tester.pumpAndSettle();
     expect(api.now, SecureState.signedOut);
+  });
+
+  testWidgets('signed in to Kevin, the secure chat switch turns it on at '
+      'once, at the address Kevin\'s server lists', (tester) async {
+    final api = FakeSecure()..now = SecureState.signedOut;
+    await tester.pumpWidget(
+      app(
+        ChatListScreen(
+          api: FakeTexts(),
+          secure: api,
+          kevin: FakeKevin(),
+          now: now,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(findTooltip('Settings'));
+    await tester.pumpAndSettle();
+    final secureSwitch = find.byKey(const Key('secure-switch'));
+    await tester.scrollUntilVisible(
+      secureSwitch,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(secureSwitch);
+    await tester.pumpAndSettle();
+    expect(find.text('Turn on secure chat'), findsNothing);
+    expect(api.signIns, [('https://secure.kevin.test', 'kevin-token')]);
+  });
+
+  testWidgets('signed out of Kevin, turning on secure chat opens Kevin\'s '
+      'sign-in, then turns it on', (tester) async {
+    final api = FakeSecure()..now = SecureState.signedOut;
+    final kevin = FakeKevin()..now = KevinState.signedOut;
+    await tester.pumpWidget(
+      app(
+        ChatListScreen(api: FakeTexts(), secure: api, kevin: kevin, now: now),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Turn on'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to Kevin'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Email'), 'a@b.c');
+    await tester.enterText(find.widgetWithText(TextField, 'Password'), 'right');
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(kevin.signIns, [('https://kevin.test', 'a@b.c')]);
+    expect(api.signIns, [('https://secure.kevin.test', 'kevin-token')]);
+  });
+
+  testWidgets('a Kevin server that lists no secure chat address asks for it', (
+    tester,
+  ) async {
+    final api = FakeSecure()..now = SecureState.signedOut;
+    final kevin = FakeKevin()..secureAddress = null;
+    await tester.pumpWidget(
+      app(
+        ChatListScreen(api: FakeTexts(), secure: api, kevin: kevin, now: now),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Turn on'));
+    await tester.pumpAndSettle();
+    expect(find.text('Turn on secure chat'), findsOneWidget);
+    expect(api.signIns, isEmpty);
   });
 
   testWidgets('new chat: a private chat is made as private, with its name', (

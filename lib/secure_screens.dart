@@ -177,6 +177,72 @@ class _SecureSignInState extends State<SecureSignIn> {
   }
 }
 
+/// Turn on secure chat with the person's Kevin login and the secure chat
+/// address Kevin's server lists. Signed out of Kevin, his sign-in screen
+/// comes first. True if secure chat is on after it.
+Future<bool> turnOnSecureChat(
+  BuildContext context,
+  SecureApi api,
+  Kevin? kevin,
+) async {
+  if (kevin == null) return _openSecureSignIn(context, api, kevin);
+  if (!await _signedInToKevin(context, kevin) || !context.mounted) {
+    return false;
+  }
+  String words;
+  try {
+    final address = await kevin.secureServer();
+    if (address == null) {
+      // An older server lists no address: the person types it.
+      if (!context.mounted) return false;
+      return await _openSecureSignIn(context, api, kevin);
+    }
+    await api.signIn(address, await kevin.loginToken());
+    return true;
+  } on SignedOut {
+    words = 'Sign in to Kevin again, then turn on secure chat.';
+  } on UntrustedServer catch (e) {
+    words = e.message;
+  } on NotHome {
+    words = 'Kevin is not in reach. Be at home, or on the home VPN.';
+  } on KevinError catch (e) {
+    words = e.message;
+  } on SecureProblem catch (e) {
+    words = e.words;
+  } catch (_) {
+    words = 'That did not work. Try again.';
+  }
+  if (!context.mounted) return false;
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(words)));
+  return false;
+}
+
+/// True if Kevin is signed in, after his sign-in screen when he was not.
+Future<bool> _signedInToKevin(BuildContext context, Kevin kevin) async {
+  KevinState state;
+  try {
+    state = await kevin.state();
+  } catch (_) {
+    state = KevinState.away;
+  }
+  if (state != KevinState.signedOut) return true;
+  if (!context.mounted) return false;
+  return signInToKevin(context, kevin);
+}
+
+/// The screen where the person types the secure chat address.
+Future<bool> _openSecureSignIn(
+  BuildContext context,
+  SecureApi api,
+  Kevin? kevin,
+) async =>
+    await Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        builder: (_) => SecureSignIn(api: api, kevin: kevin),
+      ),
+    ) ==
+    true;
+
 /// The last [count] messages of a secure chat as lines for Kevin. A private
 /// chat gives nothing: this is the one path from a secure chat to Kevin.
 List<ChatLine> secureLinesForKevin(

@@ -241,6 +241,15 @@ void main() {
     expect(linksAddress({'links': 7}), isNull);
   });
 
+  test('the secure chat address comes from the chat server\'s list', () {
+    expect(
+      secureAddress({'version': 1, 'secure': 'https://secure.example.com/'}),
+      'https://secure.example.com',
+    );
+    expect(secureAddress({'version': 1}), isNull);
+    expect(secureAddress({'secure': 'http://secure.example.com'}), isNull);
+  });
+
   testWidgets('a tap on a link asks first, then opens it', (tester) async {
     final api = FakeTexts()
       ..texts = {
