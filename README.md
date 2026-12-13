@@ -107,9 +107,15 @@ the same one Fossify Messages uses.
 ## Your server's certificate
 
 The app trusts the usual public certificate authorities. If your server
-uses its own CA, put its certificate in `assets/server_ca.crt`, list it
-under `assets:` in `pubspec.yaml`, and build the app yourself. Kevin's
-connection and the relay's then trust your CA and nothing else.
+uses its own CA, either:
+
+- install that CA on the phone (Android settings, Security, Install a
+  certificate, CA certificate), then on the "Sign in to Kevin" screen turn
+  on **Trust certificates installed on this phone**; or
+- put its certificate in `assets/server_ca.crt`, list it under `assets:` in
+  `pubspec.yaml`, and build the app yourself. A bundled CA always wins.
+
+Kevin's connection and the relay's then trust those CAs and nothing else.
 
 The app asks Kevin's server where link-peek is: it reads
 `https://<your Kevin address>/.well-known/kevin` and uses the `links`

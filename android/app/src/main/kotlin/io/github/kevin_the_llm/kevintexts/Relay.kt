@@ -2,14 +2,9 @@ package io.github.kevin_the_llm.kevintexts
 
 import android.content.Context
 import android.util.Base64
-import java.io.IOException
 import java.net.URL
-import java.security.KeyStore
-import java.security.cert.CertificateFactory
 import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocketFactory
-import javax.net.ssl.TrustManagerFactory
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -23,11 +18,11 @@ class RelayMessage(val id: Long, val sender: String, val chatId: String, val kin
 
 /**
  * The secure chat relay (secure-relay/ in this repo). It only ever sees
- * sealed MLS messages. With a bundled server CA the connection trusts that
- * CA and nothing else; without one, the phone's public CAs.
+ * sealed MLS messages. With server CAs (ServerCa) the connection trusts
+ * those and nothing else; without any, the phone's public CAs.
  */
 class Relay(context: Context, private val server: String, private val token: String?) {
-    private val sockets: SSLSocketFactory? = ownCaSockets(context)
+    private val sockets: SSLSocketFactory? = ServerCa.sockets(context)
 
     /** Swap a Kevin login for this phone's relay token. Gives (token, account). */
     fun signIn(kevinToken: String): Pair<String, String> {
@@ -171,28 +166,5 @@ class Relay(context: Context, private val server: String, private val token: Str
         private fun encode(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
         private fun decode(text: String): ByteArray = Base64.decode(text, Base64.DEFAULT)
-
-        /**
-         * TLS that trusts only the server's own CA, when the build bundles one
-         * (assets/server_ca.crt). Null means the phone's public CAs.
-         */
-        private fun ownCaSockets(context: Context): SSLSocketFactory? {
-            val certificate = try {
-                context.assets.open("flutter_assets/assets/server_ca.crt").use { stream ->
-                    CertificateFactory.getInstance("X.509").generateCertificate(stream)
-                }
-            } catch (missing: IOException) {
-                return null
-            }
-            val trusted = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-                load(null)
-                setCertificateEntry("server", certificate)
-            }
-            val trustManagers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-            trustManagers.init(trusted)
-            val tls = SSLContext.getInstance("TLS")
-            tls.init(null, trustManagers.trustManagers, null)
-            return tls.socketFactory
-        }
     }
 }
