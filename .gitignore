@@ -47,3 +47,4 @@ app.*.map.json
 # Python
 __pycache__/
 *.db
+pushed-images.txt
