@@ -42,6 +42,20 @@ class _KevinSignInState extends State<KevinSignIn> {
   void initState() {
     super.initState();
     _loadCas();
+    if (widget.server == null) _loadSavedServer();
+  }
+
+  /// Kevin's last address, so signing in again needs no typing.
+  Future<void> _loadSavedServer() async {
+    String? saved;
+    try {
+      saved = await widget.kevin.server();
+    } catch (_) {
+      return;
+    }
+    // The person may have started typing while it was read.
+    if (saved == null || !mounted || _server.text.isNotEmpty) return;
+    setState(() => _server.text = saved!);
   }
 
   Future<void> _loadCas() async {

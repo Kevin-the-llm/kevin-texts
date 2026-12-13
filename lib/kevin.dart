@@ -415,6 +415,10 @@ abstract interface class Kevin {
   /// Throws [SignedOut] when Kevin is not signed in.
   Future<String> loginToken();
 
+  /// The secure chat address Kevin's server lists, or null if it lists
+  /// none. Throws [SignedOut] when Kevin is not signed in.
+  Future<String?> secureServer();
+
   /// One question with no memory and no tools, for a Kevin button. The talk
   /// is not kept in the person's list of chats. It throws if the server has
   /// no entry with no tools: then the question is not sent at all.
@@ -636,6 +640,9 @@ class HomeKevin implements Kevin {
 
   @override
   Future<String> loginToken() => _guard((api) => api.freshToken());
+
+  @override
+  Future<String?> secureServer() => _guard((api) => api.secureBase());
 
   @override
   Future<MapPlace?> peekLink(String url) => _guard((api) => api.peekLink(url));

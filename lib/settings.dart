@@ -45,6 +45,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _kevinServer;
   SecureState? _secure;
   String? _secureServer;
+
+  /// Secure chat is being turned on now: the switch waits.
+  bool _secureTurningOn = false;
   TextsStatus? _status;
   List<String>? _blocked;
   bool _looked = false;
@@ -244,6 +247,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'the archive stays there.';
   }
 
+  /// The words under the secure chat switch.
+  String _secureLine(bool secureIn) {
+    if (_secureTurningOn) return 'Turning on…';
+    if (_secure == null) return 'Looking';
+    if (secureIn) return 'On. Secure chats go through your home server.';
+    return 'Off. Turning it on uses your Kevin login.';
+  }
+
   void _say(String words) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(words)));
@@ -325,13 +336,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _look();
   }
 
+  /// Turning on can sign in to Kevin too, so both are read again after it.
   Future<void> _secureOn() async {
-    final ok = await Navigator.of(context).push(
-      MaterialPageRoute<bool>(
-        builder: (_) => SecureSignIn(api: widget.secure!, kevin: widget.kevin),
-      ),
-    );
-    if (ok == true) _look();
+    setState(() => _secureTurningOn = true);
+    await turnOnSecureChat(context, widget.secure!, widget.kevin);
+    if (!mounted) return;
+    setState(() => _secureTurningOn = false);
+    _look();
   }
 
   Future<void> _secureOff() async {
@@ -564,21 +575,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           if (widget.secure != null) ...[
             head('Secure chat'),
-            ListTile(
+            SwitchListTile(
+              key: const Key('secure-switch'),
               title: const Text('Secure chat'),
-              subtitle: Text(
-                _secure == null
-                    ? 'Looking'
-                    : secureIn
-                    ? 'On. Secure chats go through your home server.'
-                    : 'Off.',
-              ),
-              trailing: _secure == null
+              subtitle: Text(_secureLine(secureIn)),
+              value: secureIn,
+              onChanged: _secure == null || _secureTurningOn
                   ? null
-                  : TextButton(
-                      onPressed: secureIn ? _secureOff : _secureOn,
-                      child: Text(secureIn ? 'Turn off' : 'Turn on'),
-                    ),
+                  : (on) => on ? _secureOn() : _secureOff(),
             ),
             ListTile(
               title: const Text('Secure chat address'),
@@ -586,7 +590,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 secureIn
                     ? '${_secureServer ?? 'Not known'}\nTo use another '
                           'address, turn secure chat off and on again.'
-                    : 'You type it when you turn secure chat on.',
+                    : 'Kevin\'s server gives it when you turn secure chat on.',
               ),
             ),
             _switch(

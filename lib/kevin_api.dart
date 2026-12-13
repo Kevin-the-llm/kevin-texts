@@ -247,9 +247,17 @@ const discoveryPath = '/.well-known/kevin';
 /// The link-peek service's address from the chat server's own list, or null
 /// if the list names none. The app never guesses a host name: a guess could
 /// send the login to a server that is someone else's.
-String? linksAddress(dynamic discovery) {
+String? linksAddress(dynamic discovery) => _listedAddress(discovery, 'links');
+
+/// The secure chat relay's address from the chat server's own list, or null
+/// if the list names none.
+String? secureAddress(dynamic discovery) =>
+    _listedAddress(discovery, 'secure');
+
+/// The https address listed under [name] in the chat server's list, or null.
+String? _listedAddress(dynamic discovery, String name) {
   if (discovery is! Map) return null;
-  final address = discovery['links'];
+  final address = discovery[name];
   if (address is! String || !goodServerAddress(address)) return null;
   return address.trim().replaceAll(RegExp(r'/+$'), '');
 }
@@ -473,6 +481,14 @@ class KevinApi {
     final (status, json, _) = await _raw('GET', discoveryPath, auth: false);
     if (status != 200) return null;
     return _links = linksAddress(json);
+  }
+
+  /// The secure chat address the chat server lists, or null if it lists
+  /// none. Asked each time: secure chat is turned on rarely.
+  Future<String?> secureBase() async {
+    final (status, json, _) = await _raw('GET', discoveryPath, auth: false);
+    if (status != 200) return null;
+    return secureAddress(json);
   }
 
   /// The model entries the server offers.

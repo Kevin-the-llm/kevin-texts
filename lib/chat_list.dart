@@ -416,12 +416,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
   }
 
   Future<void> _turnOnSecure() async {
-    final ok = await Navigator.of(context).push(
-      MaterialPageRoute<bool>(
-        builder: (_) => SecureSignIn(api: widget.secure!, kevin: widget.kevin),
-      ),
-    );
-    if (ok == true) _loadSecure();
+    if (await turnOnSecureChat(context, widget.secure!, widget.kevin)) {
+      _loadSecure();
+    }
     // Turning on secure chat may have signed in to Kevin too.
     _findKevin();
   }
