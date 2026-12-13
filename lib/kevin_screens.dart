@@ -5,13 +5,22 @@ import 'kevin.dart';
 import 'kevin_api.dart';
 import 'look.dart';
 import 'parts.dart';
+import 'server_ca.dart';
 
 const kevinAwayWords = 'Kevin is at home. He can\'t hear you from here.';
 
 /// Pops with true after a good sign-in.
 class KevinSignIn extends StatefulWidget {
-  const KevinSignIn({super.key, required this.kevin, this.server});
+  const KevinSignIn({
+    super.key,
+    required this.kevin,
+    this.server,
+    this.serverCa = const ServerCaChannel(),
+  });
   final Kevin kevin;
+
+  /// Where the server's CAs are read, and the phone's CAs turned on or off.
+  final ServerCaChannel serverCa;
 
   /// The address to start with (to change Kevin's address).
   final String? server;
@@ -26,6 +35,79 @@ class _KevinSignInState extends State<KevinSignIn> {
   final _password = TextEditingController();
   bool _busy = false;
   String? _note;
+  ServerCas _cas = ServerCaChannel.current;
+  String? _caNote;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCas();
+  }
+
+  Future<void> _loadCas() async {
+    try {
+      final cas = await widget.serverCa.load();
+      if (mounted) setState(() => _cas = cas);
+    } catch (_) {
+      // Shown as the public CAs.
+    }
+  }
+
+  Future<void> _usePhoneCas(bool on) async {
+    String? note;
+    try {
+      final cas = await widget.serverCa.usePhoneCas(on);
+      if (mounted) setState(() => _cas = cas);
+    } catch (_) {
+      note = 'That did not work. Try again.';
+    }
+    if (mounted) setState(() => _caNote = note);
+  }
+
+  /// What Kevin's connection trusts, and the switch for the phone's CAs.
+  Widget _caSection(KevinColors k) {
+    final cas = _cas;
+    if (cas.bundled) {
+      return Text(
+        'This build trusts your server\'s own certificate authority.',
+        style: TextStyle(fontSize: 13, color: k.soft),
+      );
+    }
+    final String words;
+    if (!cas.phoneCas) {
+      words =
+          'Off: the app trusts the usual public certificate authorities. '
+          'Turn on if your server uses its own CA and you installed it on '
+          'this phone.';
+    } else if (cas.names.isEmpty) {
+      words =
+          'No CA certificate is installed on this phone. Install your '
+          'server\'s CA in Android\'s settings, then come back.';
+    } else {
+      words = 'Kevin trusts only: ${cas.names.join(', ')}';
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Trust certificates installed on this phone'),
+          subtitle: Text(words),
+          value: cas.phoneCas,
+          onChanged: _busy ? null : _usePhoneCas,
+        ),
+        if (_caNote != null)
+          Text(
+            _caNote!,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: k.chipInk,
+            ),
+          ),
+      ],
+    );
+  }
 
   @override
   void dispose() {
@@ -149,6 +231,8 @@ class _KevinSignInState extends State<KevinSignIn> {
                 child: Text(_busy ? 'Signing in' : 'Sign in'),
               ),
             ),
+            const SizedBox(height: 16),
+            _caSection(k),
           ],
         ),
       ),

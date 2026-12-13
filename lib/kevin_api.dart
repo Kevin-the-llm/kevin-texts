@@ -1,9 +1,11 @@
 // Talks to Kevin's chat server (LibreChat), the way the Kevin app does.
 // Keep the two in step.
 //
-//  * A build for a server with its own CA bundles that CA's certificate as
-//    assets/server_ca.crt; it is then the only CA Kevin's connection trusts.
-//    Without it, the connection trusts the public CAs.
+//  * A server with its own CA: the build bundles that CA as
+//    assets/server_ca.crt, or the person trusts the phone's installed CAs at
+//    sign-in (server_ca.dart).
+//    Those are then the only CAs Kevin's connection trusts. Without any, the
+//    connection trusts the public CAs.
 //  * The server refuses clients whose User-Agent is not a browser's.
 //  * A reply is not streamed. The app posts the message, asks every two
 //    seconds if the reply is finished, then reads the conversation.
@@ -54,7 +56,19 @@ class SignedOut extends KevinError {
 
 /// Thrown when the home server can't be reached (away from home, no VPN).
 class NotHome extends KevinError {
-  NotHome() : super(0, 'Kevin is at home. He can\'t hear you from here.');
+  NotHome([String message = 'Kevin is at home. He can\'t hear you from here.'])
+    : super(0, message);
+}
+
+/// Thrown when the server answers with a certificate the app does not trust,
+/// like one signed by the household's own CA before the app trusts it.
+class UntrustedServer extends NotHome {
+  UntrustedServer()
+    : super(
+        'Kevin\'s server has a certificate this app does not trust. If your '
+        'server uses its own CA, install it on the phone and turn on '
+        '"Trust certificates installed on this phone".',
+      );
 }
 
 /// One message of a talk with Kevin.
@@ -291,8 +305,10 @@ class KevinApi {
         json = text;
       }
       return (res.statusCode, json, res.cookies);
+    } on HandshakeException {
+      throw UntrustedServer();
     } on IOException {
-      // No route, no name, a closed door, a wrong certificate.
+      // No route, no name, a closed door.
       throw NotHome();
     } on TimeoutException {
       throw NotHome();

@@ -3,7 +3,6 @@
 // It does plain, picture and group texts, and Kevin helps when the person
 // taps a Kevin button. Secure chat comes in a later step.
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 
 import 'chat_list.dart';
 import 'kevin.dart';
@@ -11,6 +10,7 @@ import 'kevin_api.dart';
 import 'kevin_memory.dart';
 import 'look.dart';
 import 'secure.dart';
+import 'server_ca.dart';
 import 'setup.dart';
 import 'spam.dart';
 import 'texts.dart';
@@ -45,14 +45,14 @@ Future<void> rescanMain() async {
   await runRescanJob(Texts(), await _homeKevin());
 }
 
-/// Kevin on your server. A build for a server with its own CA bundles it as
-/// assets/server_ca.crt, and Kevin's connection then trusts only that CA.
+/// Kevin on your server. A server with its own CA has it bundled in the
+/// build, or installed on the phone and turned on (server_ca.dart); Kevin's
+/// connection then trusts only those CAs.
 Future<Kevin> _homeKevin() async {
-  List<int>? ca;
   try {
-    ca = (await rootBundle.load('assets/server_ca.crt')).buffer.asUint8List();
+    await const ServerCaChannel().load();
   } catch (_) {
-    // No bundled CA: Kevin's connection trusts the public CAs.
+    // No CA can be read: Kevin's connection trusts the public CAs.
   }
   return HomeKevin(
     const SecureMemory(),
@@ -60,7 +60,7 @@ Future<Kevin> _homeKevin() async {
       base,
       refreshCookie: cookie,
       onRefreshCookie: keep,
-      http: homeHttpClient(ca),
+      http: homeHttpClient(ServerCaChannel.currentBytes()),
     ),
   );
 }

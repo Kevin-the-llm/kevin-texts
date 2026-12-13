@@ -10,6 +10,7 @@ class MainActivity : FlutterActivity() {
     private var bridge: TextsBridge? = null
     private var secure: SecureBridge? = null
     private var scan: ScanBridge? = null
+    private var serverCa: ServerCaBridge? = null
 
     /** False when Android builds the screen again from an old intent. */
     private var freshStart = true
@@ -29,6 +30,7 @@ class MainActivity : FlutterActivity() {
             .also { if (freshStart) it.onIntent(intent) }
         secure = SecureBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         scan = ScanBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        serverCa = ServerCaBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         // A contact's new name shows on the app icon after the next start.
         val app = applicationContext
         Work.thread.execute { ChatShortcuts(app).showRecent(always = true) }
@@ -44,6 +46,8 @@ class MainActivity : FlutterActivity() {
         secure = null
         scan?.dispose()
         scan = null
+        serverCa?.dispose()
+        serverCa = null
         SpamRunner.live = null
         super.cleanUpFlutterEngine(flutterEngine)
     }

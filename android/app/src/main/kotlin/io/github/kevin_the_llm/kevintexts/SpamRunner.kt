@@ -298,6 +298,8 @@ class BackgroundTexts(private val context: Context, messenger: BinaryMessenger) 
 
     init {
         MethodChannel(messenger, "io.github.kevin_the_llm.kevintexts/texts").setMethodCallHandler(this)
+        // Kevin's connection in this engine needs the server CA too.
+        ServerCaBridge(context, messenger)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {

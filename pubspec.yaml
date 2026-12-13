@@ -23,8 +23,9 @@ dev_dependencies:
   flutter_lints: ^6.0.0
 flutter:
   uses-material-design: true
-  # A build for a server with its own CA adds assets/server_ca.crt here
-  # (lib/main.dart, Relay.kt). Without it the app trusts the public CAs.
+  # A build for a server with its own CA can add assets/server_ca.crt here
+  # (ServerCa.kt). Without it the app trusts the public CAs, or the phone's
+  # installed CAs once the person turns that on.
   fonts:
     - family: Nunito
       fonts:
