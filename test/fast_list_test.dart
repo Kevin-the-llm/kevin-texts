@@ -110,4 +110,63 @@ void main() {
     );
     expect(find.text('Person 35'), findsOneWidget);
   });
+
+  /// 40 chats, newest first by id, and a full list that waits until the
+  /// test lets it go (a phone with many texts).
+  FakeTexts phoneWithManyChats() {
+    final day = DateTime(2026, 11, 28, 12);
+    return FakeTexts()
+      ..threadList = [
+        for (var i = 1; i <= 40; i++)
+          thread(
+            i,
+            'Person $i',
+            'Text $i',
+            date: day.subtract(Duration(hours: i)),
+          ),
+      ]
+      ..fullListWaits = Completer<void>();
+  }
+
+  testWidgets('a shortcut to a new chat opens it without the full list', (
+    tester,
+  ) async {
+    final api = phoneWithManyChats()..launch = const Launch(threadId: 2);
+    await tester.pumpWidget(app(ChatListScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(api.openThread, 2);
+    api.fullListWaits!.complete();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a slow shortcut does not take the place of a chat the person '
+      'opened', (tester) async {
+    // Person 35 is older than the quick list, so the shortcut waits.
+    final api = phoneWithManyChats()..launch = const Launch(threadId: 35);
+    await tester.pumpWidget(app(ChatListScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(api.openThread, isNull);
+    await tester.tap(find.text('Person 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    final typingBox = tester.state(find.byType(EditableText));
+    api.fullListWaits!.complete();
+    await tester.pumpAndSettle();
+    expect(api.openThread, 1);
+    expect(tester.state(find.byType(EditableText)), same(typingBox));
+    final editable = tester.widget<EditableText>(find.byType(EditableText));
+    expect(editable.focusNode.hasFocus, isTrue);
+  });
+
+  testWidgets('a shortcut to an old chat still opens it, after a wait', (
+    tester,
+  ) async {
+    final api = phoneWithManyChats()..launch = const Launch(threadId: 35);
+    await tester.pumpWidget(app(ChatListScreen(api: api)));
+    await tester.pumpAndSettle();
+    api.fullListWaits!.complete();
+    await tester.pumpAndSettle();
+    expect(api.openThread, 35);
+  });
 }
