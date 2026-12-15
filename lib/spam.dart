@@ -75,6 +75,25 @@ Future<void> putInSpam(TextsApi api, int threadId) async {
   await api.setPinned(threadId, false);
 }
 
+/// Whether a chat with spam mark [mark] belongs in "Spam & blocked": spam
+/// for sure, or blocked with "Mark as spam".
+bool isInSpamFolder(String? mark) => mark == 'confirmed' || mark == 'blocked';
+
+/// "Not spam": the chat leaves "Spam & blocked" for the main list, it
+/// notifies again, and Kevin does not check it again. A number that "Mark
+/// as spam" blocked is unblocked. Gives true if it unblocked [number].
+Future<bool> takeOutOfSpam(TextsApi api, int threadId, String number) async {
+  final mark = await api.setting(spamKey(threadId));
+  final blocked = mark == 'blocked';
+  // Unblock first: if it fails, the chat keeps its mark, so a retry
+  // still unblocks. Then the mark, so no repair puts the chat back.
+  if (blocked) await api.unblock(number);
+  await api.logSpam(threadId, 'person said not spam');
+  await api.setSetting(spamKey(threadId), 'fine');
+  await api.setArchived('t:$threadId', null);
+  return blocked;
+}
+
 /// The person's answer to Kevin's guess: spam (to the archive) or fine.
 Future<void> answerSpam(TextsApi api, int threadId, {required bool spam}) =>
     spam ? putInSpam(api, threadId) : api.setSetting(spamKey(threadId), 'fine');
