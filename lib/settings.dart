@@ -161,8 +161,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   /// "Check all chats again": Kevin checks every chat from an unknown
-  /// number again, also ones he or the person judged. Spam in the archive
-  /// stays there. It runs in the background (RescanService.kt).
+  /// number again, also ones he or the person judged. Chats in "Spam &
+  /// blocked" stay there. It runs in the background (RescanService.kt).
   Future<void> _rescanAll() async {
     final kevin = widget.kevin;
     if (kevin == null || _preparing || _rescan?.running == true) return;
@@ -181,7 +181,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       'Kevin reads the first texts of each chat from a number that is NOT '
           'in your contacts again, a few chats at a time and each on its own, '
           'and forgets his old '
-          'answers and yours. Chats in the archive as spam stay there. '
+          'answers and yours. Chats in Spam & blocked stay there. '
           'Chats you started or replied in never go to Kevin. It runs in '
           'the background: a notification shows how far it is.',
       'Check again',
@@ -243,8 +243,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return 'Looked at ${status.done} of ${status.all} chats. You can '
           'leave this screen.';
     }
-    return 'Kevin checks every chat from an unknown number again. Spam in '
-        'the archive stays there.';
+    return 'Kevin checks every chat from an unknown number again. Chats '
+        'in Spam & blocked stay there.';
   }
 
   /// The words under the secure chat switch.
@@ -474,9 +474,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _switch(
                 spamAutoSetting,
                 'Archive spam by itself',
-                'When Kevin thinks a chat is spam, it goes to the archive '
-                    'with a spam badge, and he does not ask you first. The '
-                    'number is not blocked.',
+                'When Kevin thinks a chat is spam, it goes to Spam & '
+                    'blocked, and he does not ask you first. The number is '
+                    'not blocked.',
                 isOn: (v) => v == 'on',
                 store: (on) => on ? 'on' : null,
               ),

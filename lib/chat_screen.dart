@@ -159,6 +159,38 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _load();
     _loadGroupName();
     _loadPrivateMarks();
+    _loadSpamFolderMark();
+  }
+
+  /// The chat's spam mark, read on open, for the "Not spam" card of a chat
+  /// in "Spam & blocked". Not the same as [_spam]: that needs Kevin.
+  String? _spamFolderMark;
+
+  Future<void> _loadSpamFolderMark() async {
+    if (widget.kind != ChatKind.plain) return;
+    try {
+      final mark = await widget.api.setting(spamKey(widget.threadId));
+      if (mounted) setState(() => _spamFolderMark = mark);
+    } catch (_) {}
+  }
+
+  /// "Not spam" on the card: the chat goes back to the chats and stays
+  /// open. The number is unblocked if "Mark as spam" blocked it.
+  Future<void> _notSpam() async {
+    final number = widget.addresses.first;
+    var unblocked = false;
+    try {
+      unblocked = await takeOutOfSpam(widget.api, widget.threadId, number);
+    } catch (_) {
+      return _say('That did not save. Try again.');
+    }
+    if (mounted) setState(() => _spamFolderMark = 'fine');
+    if (_spam?.mayScan == true) _spamSaved('fine');
+    if (unblocked) {
+      _say('Moved to your chats. $number is unblocked.');
+    } else {
+      _say('Moved to your chats.');
+    }
   }
 
   /// Marks of the texts sent here from a private chat. Null until read:
@@ -516,7 +548,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     _spamSaved(spam ? 'confirmed' : 'fine');
     if (!spam) return;
-    _say('The chat is in the archive, marked as spam.');
+    _say('The chat is in Spam & blocked.');
     // True tells the chat list to read the archive again.
     if (mounted) Navigator.of(context).maybePop(true);
   }
@@ -573,8 +605,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     } catch (_) {}
     _say(
       archived
-          ? '$number is blocked. The chat is in the archive.'
-          : '$number is blocked, but the chat did not move to the archive.',
+          ? '$number is blocked. The chat is in Spam & blocked.'
+          : '$number is blocked, but the chat did not move to Spam & blocked.',
     );
     // True tells the chat list to read the archive again.
     if (archived && mounted) Navigator.of(context).maybePop(true);
@@ -929,6 +961,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     ),
                   ],
                 ),
+              ),
+            if (isInSpamFolder(_spamFolderMark))
+              _InSpamCard(
+                blocked: _spamFolderMark == 'blocked',
+                number: widget.addresses.first,
+                onNotSpam: _notSpam,
               ),
             if (_spamAsks)
               _SpamCard(
@@ -1686,6 +1724,51 @@ class _SpamCard extends StatelessWidget {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A chat in "Spam & blocked": it says why, and "Not spam" brings the chat
+/// back to the chats (as in Google Messages).
+class _InSpamCard extends StatelessWidget {
+  const _InSpamCard({
+    required this.blocked,
+    required this.number,
+    required this.onNotSpam,
+  });
+
+  /// "Mark as spam" blocked the number, so "Not spam" unblocks it.
+  final bool blocked;
+  final String number;
+  final VoidCallback onNotSpam;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = KevinColors.of(context);
+    var words = 'This chat is in Spam & blocked. It does not notify you.';
+    if (blocked) {
+      words = 'You blocked $number. This chat is in Spam & blocked.';
+    }
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: k.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: spamOrange, width: 2),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              words,
+              style: TextStyle(fontSize: 14, height: 1.35, color: k.ink),
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(onPressed: onNotSpam, child: const Text('Not spam')),
         ],
       ),
     );

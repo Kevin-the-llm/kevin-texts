@@ -105,6 +105,17 @@ bool isArchived(Map<String, int> archive, Object chat) {
   return _unreadOf(chat) <= unreadThen;
 }
 
+/// The folders of the chat list. Spam and blocked chats have their own,
+/// as in Google Messages, apart from the chats the person archived.
+enum _Folder { chats, archived, spam }
+
+/// The big title at the top of [folder].
+String _folderTitle(_Folder folder) => switch (folder) {
+  _Folder.chats => 'Texts',
+  _Folder.archived => 'Archived',
+  _Folder.spam => 'Spam & blocked',
+};
+
 /// The newest chats, read again, put over the list the screen already has:
 /// a chat in [newest] takes the place of its old row. An old row stays only
 /// if [newest] could not have had it: an unpinned chat older than every
@@ -206,10 +217,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
   SecureState _secureState = SecureState.signedOut;
   List<SecureChat> _secureChats = const [];
 
-  /// The archive (see isArchived), and whether the screen shows the
-  /// archived chats in place of the main list.
+  /// The archive (see isArchived), and the folder the screen shows.
   Map<String, int> _archive = const {};
-  bool _showArchived = false;
+  _Folder _folder = _Folder.chats;
 
   /// The row a drag started on, so a hold with no move opens the menu.
   int? _dragFrom;
@@ -344,6 +354,64 @@ class _ChatListScreenState extends State<ChatListScreen> {
     if (mounted) {
       setState(() => _spamMarks = {..._spamMarks, chat.id: 'confirmed'});
     }
+  }
+
+  /// "Not spam" on a chat in "Spam & blocked": it goes back to the chats,
+  /// and its number is unblocked if "Mark as spam" blocked it.
+  Future<void> _notSpam(ChatThread chat) async {
+    var unblocked = false;
+    try {
+      unblocked = await takeOutOfSpam(
+        widget.api,
+        chat.id,
+        chat.addresses.first,
+      );
+    } catch (_) {
+      _say('That did not work. Try again.');
+      _load();
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _spamMarks = {..._spamMarks, chat.id: 'fine'};
+      _archive = {..._archive}..remove(archiveKey(chat));
+    });
+    if (unblocked) {
+      _say('Moved to your chats. ${chat.addresses.first} is unblocked.');
+    } else {
+      _say('Moved to your chats.');
+    }
+    _load();
+  }
+
+  /// The folder [chat] shows in. Spam goes to "Spam & blocked", even while
+  /// it is out of the archive for a moment (repairSpamArchive).
+  _Folder _folderOf(Object chat) {
+    if (chat is ChatThread && isInSpamFolder(_spamMarks[chat.id])) {
+      return _Folder.spam;
+    }
+    if (isArchived(_archive, chat)) return _Folder.archived;
+    return _Folder.chats;
+  }
+
+  /// The menu at the top of the chats, as in Google Messages.
+  Widget _folderMenu(KevinColors k) => PopupMenuButton<_Folder>(
+    tooltip: 'More options',
+    icon: Icon(Icons.more_vert, color: k.ink),
+    onSelected: (folder) => setState(() => _folder = folder),
+    itemBuilder: (_) => const [
+      PopupMenuItem(value: _Folder.archived, child: Text('Archived')),
+      PopupMenuItem(value: _Folder.spam, child: Text('Spam & blocked')),
+    ],
+  );
+
+  /// The words in place of the list when the folder shows no chat.
+  String _emptyWords(List<ChatThread> all) {
+    if (_folder == _Folder.archived) return 'No archived chats.';
+    if (_folder == _Folder.spam) return 'No spam or blocked chats.';
+    if (_more) return 'Loading older chats';
+    if (all.isEmpty && _secureChats.isEmpty) return 'No texts yet.';
+    return 'No chat has those words.';
   }
 
   bool _isSpam(ChatThread t) => switch (_spamMarks[t.id]) {
@@ -742,8 +810,14 @@ class _ChatListScreenState extends State<ChatListScreen> {
                 ),
               ),
             ),
+            if (_folder == _Folder.spam)
+              ListTile(
+                leading: Icon(Icons.check_circle_outline, color: k.ink),
+                title: const Text('Not spam'),
+                onTap: () => Navigator.of(context).pop('not spam'),
+              ),
             // An archived chat is not pinned (it would stay hidden here).
-            if (!_showArchived)
+            if (_folder == _Folder.chats)
               ListTile(
                 leading: Icon(
                   t.pinned ? Icons.push_pin_outlined : Icons.push_pin,
@@ -752,16 +826,17 @@ class _ChatListScreenState extends State<ChatListScreen> {
                 title: Text(t.pinned ? 'Unpin' : 'Pin to the top'),
                 onTap: () => Navigator.of(context).pop('pin'),
               ),
-            ListTile(
-              leading: Icon(
-                isArchived(_archive, t)
-                    ? Icons.unarchive_outlined
-                    : Icons.archive_outlined,
-                color: k.ink,
+            if (_folder != _Folder.spam)
+              ListTile(
+                leading: Icon(
+                  isArchived(_archive, t)
+                      ? Icons.unarchive_outlined
+                      : Icons.archive_outlined,
+                  color: k.ink,
+                ),
+                title: Text(isArchived(_archive, t) ? 'Unarchive' : 'Archive'),
+                onTap: () => Navigator.of(context).pop('archive'),
               ),
-              title: Text(isArchived(_archive, t) ? 'Unarchive' : 'Archive'),
-              onTap: () => Navigator.of(context).pop('archive'),
-            ),
             ListTile(
               leading: Icon(Icons.delete_outline, color: k.chipInk),
               title: const Text('Delete chat'),
@@ -773,6 +848,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
     );
     if (!mounted || pick == null) return;
     if (pick == 'archive') return _setArchived(t, !isArchived(_archive, t));
+    if (pick == 'not spam') return _notSpam(t);
     try {
       if (pick == 'pin') {
         await widget.api.setPinned(t.id, !t.pinned);
@@ -1080,9 +1156,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
             ),
           ),
         )
-        .then((archived) {
-          // "Mark as spam" in the chat archived it.
-          if (archived == true && mounted) _load();
+        .then((_) {
+          // The chat can have moved: "Mark as spam" or "Not spam" in it.
+          if (mounted) _load();
         });
   }
 
@@ -1144,7 +1220,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
           kevin: widget.kevin,
           secure: widget.secure,
           onOwnNumber: _askOwnNumber,
-          onArchived: () => setState(() => _showArchived = true),
+          onArchived: () => setState(() => _folder = _Folder.archived),
         ),
       ),
     );
@@ -1163,22 +1239,25 @@ class _ChatListScreenState extends State<ChatListScreen> {
         ? null
         : [
             for (final c in every)
-              if (isArchived(_archive, c) == _showArchived) c,
+              if (_folderOf(c) == _folder) c,
           ];
     // Pins can be dragged into a new order, but not while a search hides
     // some of them. Archived chats are never pinned.
-    final pins = rows == null || _showArchived || _query.trim().isNotEmpty
+    final pins =
+        rows == null || _folder != _Folder.chats || _query.trim().isNotEmpty
         ? const <ChatThread>[]
         : rows
               .takeWhile((c) => c is ChatThread && c.pinned)
               .cast<ChatThread>()
               .toList();
-    final archivedCount = _showArchived || every == null
+    final archivedCount = _folder != _Folder.chats || every == null
         ? 0
-        : every.where((c) => isArchived(_archive, c)).length;
+        : every.where((c) => _folderOf(c) == _Folder.archived).length;
     final now = (widget.now ?? DateTime.now)();
     Widget swipe(Object chat, Widget row) {
-      final back = _showArchived;
+      // Spam leaves its folder only with "Not spam", never with a swipe.
+      if (_folder == _Folder.spam) return row;
+      final back = _folder == _Folder.archived;
       Widget side(Alignment a) => Container(
         color: k.coralDeep,
         alignment: a,
@@ -1198,12 +1277,12 @@ class _ChatListScreenState extends State<ChatListScreen> {
     }
 
     return PopScope(
-      canPop: !_showArchived,
+      canPop: _folder == _Folder.chats,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && _showArchived) setState(() => _showArchived = false);
+        if (!popped) setState(() => _folder = _Folder.chats);
       },
       child: Scaffold(
-        floatingActionButton: _showArchived
+        floatingActionButton: _folder != _Folder.chats
             ? null
             : FloatingActionButton.extended(
                 onPressed: _new,
@@ -1224,15 +1303,16 @@ class _ChatListScreenState extends State<ChatListScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
                 child: Row(
                   children: [
-                    if (_showArchived)
+                    if (_folder != _Folder.chats)
                       IconButton(
                         tooltip: 'Back to the chats',
                         icon: Icon(Icons.arrow_back, color: k.ink),
-                        onPressed: () => setState(() => _showArchived = false),
+                        onPressed: () =>
+                            setState(() => _folder = _Folder.chats),
                       ),
                     Expanded(
                       child: Text(
-                        _showArchived ? 'Archived' : 'Texts',
+                        _folderTitle(_folder),
                         style: TextStyle(
                           fontSize: 30,
                           fontWeight: FontWeight.w800,
@@ -1242,13 +1322,14 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     ),
                     // Kevin: one tap opens the talk with him, like the
                     // Gemini button in Google's texting app.
-                    if (!_showArchived)
+                    if (_folder == _Folder.chats) _folderMenu(k),
+                    if (_folder == _Folder.chats)
                       IconButton(
                         tooltip: 'Settings',
                         icon: Icon(Icons.settings_outlined, color: k.ink),
                         onPressed: _openSettings,
                       ),
-                    if (_k != null && !_showArchived)
+                    if (_k != null && _folder == _Folder.chats)
                       IconButton(
                         tooltip: switch (_kevin) {
                           KevinState.away => 'Kevin (away from home)',
@@ -1292,7 +1373,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   ),
                 ),
               ),
-              if (!_showArchived &&
+              if (_folder == _Folder.chats &&
                   widget.secure != null &&
                   _secureState == SecureState.signedOut)
                 _Card(
@@ -1300,7 +1381,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   button: 'Turn on',
                   onTap: _turnOnSecure,
                 ),
-              if (!_showArchived && _waiting > 0)
+              if (_folder == _Folder.chats && _waiting > 0)
                 _Card(
                   words: _waiting == 1
                       ? 'A picture text did not arrive yet. The phone could not fetch it.'
@@ -1308,7 +1389,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   button: _fetching ? 'Trying' : 'Try again',
                   onTap: _fetching ? null : _fetchWaiting,
                 ),
-              if (!_showArchived && !_knowsOwnNumber)
+              if (_folder == _Folder.chats && !_knowsOwnNumber)
                 _Card(
                   words: 'Group texts need your phone number.',
                   button: 'Add my number',
@@ -1320,15 +1401,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     : rows == null
                     ? const Center(child: CircularProgressIndicator())
                     : rows.isEmpty && archivedCount == 0
-                    ? _Note(
-                        _showArchived
-                            ? 'No archived chats.'
-                            : _more
-                            ? 'Loading older chats'
-                            : all!.isEmpty && _secureChats.isEmpty
-                            ? 'No texts yet.'
-                            : 'No chat has those words.',
-                      )
+                    ? _Note(_emptyWords(all!))
                     : Listener(
                         // How far the finger went since it touched down: a
                         // hold that ends near where it began opens the menu,
@@ -1418,8 +1491,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
                                           color: k.ink,
                                         ),
                                       ),
-                                      onTap: () =>
-                                          setState(() => _showArchived = true),
+                                      onTap: () => setState(
+                                        () => _folder = _Folder.archived,
+                                      ),
                                     );
                                   }
                                   if (i >= rows.length) {

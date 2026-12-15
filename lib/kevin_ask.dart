@@ -398,7 +398,7 @@ class _KevinAskSheetState extends State<KevinAskSheet> {
       ),
       'confirmed' => (
         'Marked as spam.',
-        'The chat is in the archive. The number is not blocked.',
+        'The chat is in Spam & blocked. The number is not blocked.',
       ),
       _ => (
         'Spam check: this may be spam.',

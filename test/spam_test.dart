@@ -37,6 +37,14 @@ Widget chat(
   ),
 );
 
+/// Opens "Spam & blocked" from the menu at the top of the chat list.
+Future<void> openSpamFolder(WidgetTester tester) async {
+  await tester.tap(findTooltip('More options'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Spam & blocked'));
+  await tester.pumpAndSettle();
+}
+
 FakeTexts texts({bool on = true}) => FakeTexts()
   ..texts = {
     9: [
@@ -482,30 +490,108 @@ void main() {
     expect(api.settings['spam.3'], 'fine');
   });
 
-  testWidgets('archive: Unarchive of a spam chat says it is not spam', (
-    tester,
-  ) async {
+  testWidgets('spam folder: spam and blocked chats are in Spam & blocked, '
+      'not in Archived', (tester) async {
     final api = FakeTexts()
-      ..threadList = [thread(2, '+15550102', 'You won', unread: 2)]
-      ..archive['t:2'] = spamArchived
-      ..settings['spam.2'] = 'confirmed';
+      ..threadList = [
+        thread(1, 'Ann', 'hi'),
+        thread(2, '+15550102', 'You won', unread: 2),
+        thread(3, '+15550103', 'Pay now'),
+        thread(4, 'Bob', 'old news'),
+      ]
+      ..archive.addAll({'t:2': spamArchived, 't:3': 0, 't:4': 0})
+      ..settings.addAll({'spam.2': 'confirmed', 'spam.3': 'blocked'});
     await tester.pumpWidget(app(ChatListScreen(api: api, now: now)));
     await tester.pumpAndSettle();
+    expect(find.text('Archived (1)'), findsOneWidget);
     await tester.tap(find.text('Archived (1)'));
     await tester.pumpAndSettle();
-    expect(find.text('Spam'), findsOneWidget);
+    expect(find.text('Bob'), findsOneWidget);
+    expect(find.text('+15550102'), findsNothing);
+    await tester.tap(findTooltip('Back to the chats'));
+    await tester.pumpAndSettle();
+    await openSpamFolder(tester);
+    expect(find.text('Spam & blocked'), findsOneWidget);
+    expect(find.text('+15550102'), findsOneWidget);
+    expect(find.text('+15550103'), findsOneWidget);
+    expect(find.text('Bob'), findsNothing);
+    expect(find.text('Ann'), findsNothing);
+  });
+
+  testWidgets('spam folder: says so when it is empty', (tester) async {
+    final api = FakeTexts()..threadList = [thread(1, 'Ann', 'hi')];
+    await tester.pumpWidget(app(ChatListScreen(api: api, now: now)));
+    await tester.pumpAndSettle();
+    await openSpamFolder(tester);
+    expect(find.text('No spam or blocked chats.'), findsOneWidget);
+  });
+
+  testWidgets('spam folder: Not spam from the list brings a blocked chat '
+      'back and unblocks its number', (tester) async {
+    final api = FakeTexts()
+      ..threadList = [thread(2, '+15550102', 'You won', unread: 2)]
+      ..archive['t:2'] = 0
+      ..blockList.add('+15550102')
+      ..settings['spam.2'] = 'blocked';
+    await tester.pumpWidget(app(ChatListScreen(api: api, now: now)));
+    await tester.pumpAndSettle();
+    expect(find.text('+15550102'), findsNothing);
+    await openSpamFolder(tester);
     await tester.longPress(find.text('+15550102'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Unarchive'));
+    expect(find.text('Archive'), findsNothing);
+    expect(find.text('Pin to the top'), findsNothing);
+    await tester.tap(find.text('Not spam'));
     await tester.pumpAndSettle();
     expect(api.archive, isEmpty);
+    expect(api.blockList, isEmpty);
     expect(api.settings['spam.2'], 'fine');
-    expect(find.text('Spam'), findsNothing);
-    // Undo: back in the archive as spam, for good.
-    await tester.tap(find.text('Undo'));
+    expect(find.text('No spam or blocked chats.'), findsOneWidget);
+    await tester.tap(findTooltip('Back to the chats'));
     await tester.pumpAndSettle();
-    expect(api.archive, {'t:2': spamArchived});
-    expect(api.settings['spam.2'], 'confirmed');
+    expect(find.text('+15550102'), findsOneWidget);
+  });
+
+  testWidgets('spam folder: Not spam in the chat brings it back, unblocks '
+      'the number, and the chat stays open', (tester) async {
+    final api = texts(on: false)
+      ..archive['t:9'] = 0
+      ..blockList.add('+15550199')
+      ..settings['spam.9'] = 'blocked';
+    await tester.pumpWidget(chat(api, FakeKevin()));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('You blocked +15550199. This chat is in Spam & blocked.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Not spam'));
+    await tester.pumpAndSettle();
+    expect(api.archive, isEmpty);
+    expect(api.blockList, isEmpty);
+    expect(api.settings['spam.9'], 'fine');
+    expect(
+      find.text('Moved to your chats. +15550199 is unblocked.'),
+      findsOneWidget,
+    );
+    expect(find.text('Not spam'), findsNothing);
+    expect(find.text('Who is this?'), findsOneWidget);
+  });
+
+  testWidgets('spam folder: Not spam on a chat Kevin called spam leaves '
+      'the phone\'s block list alone', (tester) async {
+    final api = texts(on: false)
+      ..archive['t:9'] = spamArchived
+      ..blockList.add('+15550199')
+      ..settings['spam.9'] = 'confirmed';
+    await tester.pumpWidget(chat(api, FakeKevin()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Not spam'));
+    await tester.pumpAndSettle();
+    expect(api.archive, isEmpty);
+    // Blocked some other way (Settings): not ours to undo.
+    expect(api.blockList, ['+15550199']);
+    expect(api.settings['spam.9'], 'fine');
+    expect(find.text('Moved to your chats.'), findsOneWidget);
   });
 
   test('archive: a spam chat stays archived when more texts come', () {
@@ -780,8 +866,8 @@ void main() {
     expect(api.settings['spam.9'], 'blocked');
     expect(
       find.text(
-        '+15550199 is blocked, but the chat did not move to the '
-        'archive.',
+        '+15550199 is blocked, but the chat did not move to Spam & '
+        'blocked.',
       ),
       findsOneWidget,
     );
@@ -789,7 +875,7 @@ void main() {
   });
 
   testWidgets('menu: from the list, a pinned chat marked as spam is '
-      'unpinned, closes, and is hidden in Archived', (tester) async {
+      'unpinned, closes, and is in Spam & blocked', (tester) async {
     final api = FakeTexts()
       ..threadList = [
         thread(1, 'Ann', 'hi', date: DateTime(2026, 11, 20)),
@@ -808,11 +894,13 @@ void main() {
     expect(api.blockList, ['+15550102']);
     expect(api.archive.keys, ['t:2']);
     expect(api.threadList.firstWhere((t) => t.id == 2).pinned, false);
-    // Back on the list: the chat is gone from it, and is in Archived.
+    // Back on the list: the chat is gone from it, and is in Spam & blocked.
     expect(findTooltip('More'), findsNothing);
     expect(find.text('Ann'), findsOneWidget);
     expect(find.text('+15550102'), findsNothing);
-    expect(find.text('Archived (1)'), findsOneWidget);
+    expect(find.text('Archived (1)'), findsNothing);
+    await openSpamFolder(tester);
+    expect(find.text('+15550102'), findsOneWidget);
   });
 
   testWidgets('menu: a group text has no "Mark as spam"', (tester) async {
@@ -1831,10 +1919,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.archive, {'t:2': spamArchived});
       expect(find.text('+15550102'), findsNothing);
-      expect(find.text('Archived (1)'), findsOneWidget);
+      expect(find.text('Archived (1)'), findsNothing);
     });
 
-    testWidgets('list: Unarchive of a spam chat is not undone by a repair', (
+    testWidgets('list: Not spam on a spam chat is not undone by a repair', (
       tester,
     ) async {
       final api = FakeTexts()
@@ -1843,11 +1931,10 @@ void main() {
         ..settings['spam.2'] = 'confirmed';
       await tester.pumpWidget(app(ChatListScreen(api: api, now: now)));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Archived (1)'));
-      await tester.pumpAndSettle();
+      await openSpamFolder(tester);
       await tester.longPress(find.text('+15550102'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Unarchive'));
+      await tester.tap(find.text('Not spam'));
       await tester.pumpAndSettle();
       expect(api.archive, isEmpty);
       expect(api.settings['spam.2'], 'fine');
