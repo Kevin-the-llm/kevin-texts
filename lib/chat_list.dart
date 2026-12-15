@@ -888,12 +888,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
       var title = '';
       var addresses = <String>[];
       var names = <String>[];
+      // Read now, before any wait: the person may open a screen meanwhile.
+      final listWasOnTop = _listIsOnTop();
       if (id != null) {
-        final threads = _threads ?? await widget.api.threads();
-        ChatThread? found;
-        for (final t in threads) {
-          if (t.id == id) found = t;
-        }
+        final found = await _findThread(id);
         if (found != null) {
           title = found.title;
           addresses = found.addresses;
@@ -917,10 +915,26 @@ class _ChatListScreenState extends State<ChatListScreen> {
         id = await widget.api.threadFor(launch.to);
       }
       if (!mounted || id < 0) return;
+      // The person opened a chat (or another screen) while this one was
+      // looked up. Taking it away now would close their keyboard.
+      if (listWasOnTop && !_listIsOnTop()) return;
       _open(id, title, addresses, names: names, draft: launch.body);
     } catch (_) {
       // A launch that can't be read opens the list, which is on screen.
     }
+  }
+
+  /// True when the chat list is the screen on top, with no chat over it.
+  bool _listIsOnTop() => ModalRoute.of(context)?.isCurrent ?? true;
+
+  /// The chat with [id]. The quick first list has the newest chats, which is
+  /// where a shortcut's chat almost always is. Only an old chat waits for the
+  /// whole list, which takes seconds on a phone with many texts.
+  Future<ChatThread?> _findThread(int id) async {
+    final quickList = _threads ?? await widget.api.threads(limit: _firstLook);
+    final quickFind = _threadWithId(quickList, id);
+    if (quickFind != null) return quickFind;
+    return _threadWithId(await widget.api.threads(), id);
   }
 
   /// Another app shared words or pictures. The person picks the chat (or
