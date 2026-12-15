@@ -84,13 +84,14 @@ bool isInSpamFolder(String? mark) => mark == 'confirmed' || mark == 'blocked';
 /// as spam" blocked is unblocked. Gives true if it unblocked [number].
 Future<bool> takeOutOfSpam(TextsApi api, int threadId, String number) async {
   final mark = await api.setting(spamKey(threadId));
-  // The mark first: then no repair puts the chat back in the archive.
+  final blocked = mark == 'blocked';
+  // Unblock first: if it fails, the chat keeps its mark, so a retry
+  // still unblocks. Then the mark, so no repair puts the chat back.
+  if (blocked) await api.unblock(number);
   await api.logSpam(threadId, 'person said not spam');
   await api.setSetting(spamKey(threadId), 'fine');
   await api.setArchived('t:$threadId', null);
-  if (mark != 'blocked') return false;
-  await api.unblock(number);
-  return true;
+  return blocked;
 }
 
 /// The person's answer to Kevin's guess: spam (to the archive) or fine.

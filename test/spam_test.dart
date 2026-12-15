@@ -577,6 +577,28 @@ void main() {
     expect(find.text('Who is this?'), findsOneWidget);
   });
 
+  testWidgets('spam folder: when unblocking fails, the chat stays in Spam '
+      '& blocked, and a retry unblocks', (tester) async {
+    final api = texts(on: false)
+      ..archive['t:9'] = 0
+      ..blockList.add('+15550199')
+      ..settings['spam.9'] = 'blocked'
+      ..failUnblock = true;
+    await tester.pumpWidget(chat(api, FakeKevin()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Not spam'));
+    await tester.pumpAndSettle();
+    expect(api.settings['spam.9'], 'blocked');
+    expect(api.archive, {'t:9': 0});
+    expect(find.text('That did not save. Try again.'), findsOneWidget);
+    api.failUnblock = false;
+    await tester.tap(find.text('Not spam'));
+    await tester.pumpAndSettle();
+    expect(api.blockList, isEmpty);
+    expect(api.settings['spam.9'], 'fine');
+    expect(api.archive, isEmpty);
+  });
+
   testWidgets('spam folder: Not spam on a chat Kevin called spam leaves '
       'the phone\'s block list alone', (tester) async {
     final api = texts(on: false)

@@ -167,8 +167,14 @@ class FakeTexts implements TextsApi {
     return true;
   }
 
+  /// True: unblocking fails, as when the phone says no.
+  bool failUnblock = false;
+
   @override
-  Future<void> unblock(String number) async => blockList.remove(number);
+  Future<void> unblock(String number) async {
+    if (failUnblock) throw Exception('no unblock');
+    blockList.remove(number);
+  }
 
   /// How many reads of a setting fail first (the phone gave an error).
   final failReadsOf = <String, int>{};
