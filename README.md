@@ -206,9 +206,10 @@ After changing what the Rust exports, run
 `scripts/build-images.sh VERSION` builds `secure-relay`, `link-peek` and
 `group-text-mcp`. To release, change `VERSION` on main. The release workflow
 then tests, publishes `ghcr.io/kevin-the-llm/<service>:<version>`, and
-creates the GitHub release `v<version>` with a signed APK on it.
+creates the GitHub release `v<version>` with a signed APK on it, and a
+signed app bundle (`.aab`) for Google Play.
 
-The APK is signed with the release key in four repository secrets:
+Both are signed with the release key in four repository secrets:
 `ANDROID_SIGNING_KEYSTORE_BASE64` (the keystore file, base64),
 `ANDROID_SIGNING_STORE_PASSWORD`, `ANDROID_SIGNING_KEY_ALIAS` and
 `ANDROID_SIGNING_KEY_PASSWORD`. Without them the release has the images
