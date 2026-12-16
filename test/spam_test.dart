@@ -9,6 +9,7 @@ import 'package:kevintexts/chat_screen.dart';
 import 'package:kevintexts/kevin.dart';
 import 'package:kevintexts/kevin_api.dart' show KevinError;
 import 'package:kevintexts/kevin_ask.dart' show KevinAskSheet;
+import 'package:kevintexts/kevin_demo.dart';
 import 'package:kevintexts/parts.dart';
 import 'package:kevintexts/settings.dart';
 import 'package:kevintexts/spam.dart';
@@ -682,6 +683,37 @@ void main() {
     expect(r.mark, SpamMark.none);
     expect(kevin.asked, isEmpty);
     expect(api.settings['spam.9'], isNull);
+  });
+
+  test(
+    'scan: in the demo, the home Kevin judges a real chat, not the demo',
+    () async {
+      final api = texts();
+      final home = FakeKevin()..answer = 'SPAM';
+      final kevin = KevinWithDemo(home)..startDemo();
+      await SpamScan.run(
+        api: api,
+        kevin: kevin,
+        threadId: 9,
+        number: '+15550199',
+      );
+      expect(home.asked, hasLength(1));
+      expect(api.settings['spam.9'], isNot('unclear'));
+    },
+  );
+
+  test('scan: in the demo, signed out at home, no chat is marked', () async {
+    final api = texts();
+    final home = FakeKevin()..now = KevinState.signedOut;
+    final kevin = KevinWithDemo(home)..startDemo();
+    await SpamScan.run(
+      api: api,
+      kevin: kevin,
+      threadId: 9,
+      number: '+15550199',
+    );
+    expect(home.asked, isEmpty);
+    expect(api.settings['spam.9'], isNot('unclear'));
   });
 
   test('scan: a chat the person started never goes to Kevin, and is marked '
@@ -1889,23 +1921,20 @@ void main() {
       });
     });
 
-    test(
-      'Kevin out of reach at the start: nothing is sent, and it says so',
-      () async {
-        final api = FakeTexts()..settings[spamSetting] = spamAhead;
-        final calls = androidSide([
-          {'id': 2, 'number': '+15550102'},
-        ]);
-        final kevin = FakeKevin()..now = KevinState.away;
-        await runRescanJob(api, kevin);
-        expect(kevin.asked, isEmpty);
-        expect(calls.last.arguments, {
-          'words':
-              'Kevin went out of reach. Kevin checked 0 chats. 0 look like spam.',
-          'complete': false,
-        });
-      },
-    );
+    test('Kevin out of reach at the start: nothing is sent, and it says so', () async {
+      final api = FakeTexts()..settings[spamSetting] = spamAhead;
+      final calls = androidSide([
+        {'id': 2, 'number': '+15550102'},
+      ]);
+      final kevin = FakeKevin()..now = KevinState.away;
+      await runRescanJob(api, kevin);
+      expect(kevin.asked, isEmpty);
+      expect(calls.last.arguments, {
+        'words':
+            'Kevin went out of reach. Kevin checked 0 chats. 0 look like spam.',
+        'complete': false,
+      });
+    });
   });
 
   group('archive repair', () {

@@ -69,6 +69,13 @@ class DemoKevin implements Kevin {
       KevinError(0, 'Secure chat needs your own Kevin server.');
 }
 
+/// The Kevin that may judge real texts for spam: never the demo. Its
+/// made-up answers would mark real chats as checked, for good.
+Kevin kevinForSpam(Kevin kevin) {
+  if (kevin is KevinWithDemo) return kevin.home;
+  return kevin;
+}
+
 /// The Kevin the screens use: the home server, or the demo once the person
 /// taps "Try the demo". Signing out of the demo goes back to the home server.
 class KevinWithDemo implements Kevin {

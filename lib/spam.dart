@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'kevin.dart';
+import 'kevin_demo.dart';
 import 'texts.dart';
 
 /// What Kevin's mark shows in an open chat.
@@ -451,6 +452,7 @@ class SpamScan {
     Kevin kevin,
     RescanChat chat,
   ) async {
+    kevin = kevinForSpam(kevin);
     final key = spamKey(chat.id);
     final before = await api.setting(key);
     // The person replied in this chat: they know the number, and it stays
@@ -525,6 +527,7 @@ class SpamScan {
     List<TextMessage> texts,
     String by,
   ) async {
+    kevin = kevinForSpam(kevin);
     final key = spamKey(threadId);
     try {
       if (!spamOn(await api.setting(spamSetting))) {

@@ -26,8 +26,8 @@ Future<void> main() async {
   // While the app is open, Android asks this engine to check a new text
   // for spam (one Kevin login in use, not two).
   answerSpamCalls(texts, kevin);
-  // Only the screens get the demo: the spam check above always asks the
-  // home server, so made-up answers never judge real texts.
+  // Only the screens get the demo. Every spam check asks the home server
+  // (kevinForSpam), so made-up answers never judge real texts.
   runApp(
     KevinTextsApp(
       api: texts,
