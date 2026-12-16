@@ -1921,20 +1921,23 @@ void main() {
       });
     });
 
-    test('Kevin out of reach at the start: nothing is sent, and it says so', () async {
-      final api = FakeTexts()..settings[spamSetting] = spamAhead;
-      final calls = androidSide([
-        {'id': 2, 'number': '+15550102'},
-      ]);
-      final kevin = FakeKevin()..now = KevinState.away;
-      await runRescanJob(api, kevin);
-      expect(kevin.asked, isEmpty);
-      expect(calls.last.arguments, {
-        'words':
-            'Kevin went out of reach. Kevin checked 0 chats. 0 look like spam.',
-        'complete': false,
-      });
-    });
+    test(
+      'Kevin out of reach at the start: nothing is sent, and it says so',
+      () async {
+        final api = FakeTexts()..settings[spamSetting] = spamAhead;
+        final calls = androidSide([
+          {'id': 2, 'number': '+15550102'},
+        ]);
+        final kevin = FakeKevin()..now = KevinState.away;
+        await runRescanJob(api, kevin);
+        expect(kevin.asked, isEmpty);
+        expect(calls.last.arguments, {
+          'words':
+              'Kevin went out of reach. Kevin checked 0 chats. 0 look like spam.',
+          'complete': false,
+        });
+      },
+    );
   });
 
   group('archive repair', () {
