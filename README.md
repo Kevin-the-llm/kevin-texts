@@ -21,7 +21,9 @@ for reading, changing and building the app and its servers.
 - **Plain texts.** SMS and MMS. It is the phone's main texting app.
 - **Kevin.** Kevin has his own chat. In other chats he can suggest replies,
   help you write, and sum up a long chat. A text goes to Kevin only when you
-  tap a Kevin button.
+  tap a Kevin button. No server yet? **Try the demo** on Kevin's sign-in
+  screen gives Kevin made-up answers that never leave the phone. Google
+  Play's reviewers use it too. Sign out of Kevin in Settings to leave it.
 - **Secure chat.** When both people have this app, the chat goes through your
   server's relay and only the phones can read it. One person can have many
   secure chats.
@@ -206,9 +208,10 @@ After changing what the Rust exports, run
 `scripts/build-images.sh VERSION` builds `secure-relay`, `link-peek` and
 `group-text-mcp`. To release, change `VERSION` on main. The release workflow
 then tests, publishes `ghcr.io/kevin-the-llm/<service>:<version>`, and
-creates the GitHub release `v<version>` with a signed APK on it.
+creates the GitHub release `v<version>` with a signed APK on it, and a
+signed app bundle (`.aab`) for Google Play.
 
-The APK is signed with the release key in four repository secrets:
+Both are signed with the release key in four repository secrets:
 `ANDROID_SIGNING_KEYSTORE_BASE64` (the keystore file, base64),
 `ANDROID_SIGNING_STORE_PASSWORD`, `ANDROID_SIGNING_KEY_ALIAS` and
 `ANDROID_SIGNING_KEY_PASSWORD`. Without them the release has the images

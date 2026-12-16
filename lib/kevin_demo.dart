@@ -1,0 +1,136 @@
+// The Kevin demo: Kevin's features with made-up answers and no server. The
+// Kevin sign-in screen opens it with "Try the demo", for people who have no
+// Kevin server yet and for app store reviewers. Texting itself stays real.
+// Nothing goes to any server in the demo, and nothing is kept.
+import 'kevin.dart';
+import 'kevin_api.dart';
+import 'links.dart';
+
+/// What demo Kevin answers in his own chat.
+const demoTalkReply =
+    "This is the demo, so I can't really answer yet. With your own Kevin "
+    'server I would answer here, and help in your other chats.';
+
+/// What demo Kevin answers a Kevin button: numbered lines, so "suggest
+/// replies" shows three choices, and the other buttons show it as text.
+const demoAskReply =
+    '1. Sounds good, see you then!\n'
+    '2. Can I call you back in a bit?\n'
+    '3. Thanks for letting me know.';
+
+/// Kevin with made-up answers, kept in memory.
+class DemoKevin implements Kevin {
+  final _talk = <KevinMessage>[
+    const KevinMessage('d1', true, 'What can you do in Kevin Texts?'),
+    const KevinMessage(
+      'd2',
+      false,
+      'I can suggest replies, help you write a text, and sum up a long chat. '
+          'A text comes to me only when you tap a Kevin button.',
+    ),
+  ];
+
+  @override
+  Future<KevinState> state() async => KevinState.home;
+
+  @override
+  Future<void> signIn(String server, String email, String password) async {}
+
+  @override
+  Future<void> signOut() async {}
+
+  @override
+  Future<String?> server() async => 'demo';
+
+  @override
+  Future<String> loginToken() async => throw _needsServer();
+
+  @override
+  Future<String?> secureServer() async => throw _needsServer();
+
+  @override
+  Future<String> ask(String prompt) async => demoAskReply;
+
+  @override
+  Future<List<KevinMessage>> talk() async => [..._talk];
+
+  @override
+  Future<List<KevinMessage>> say(String words) async {
+    final number = _talk.length;
+    _talk.add(KevinMessage('you$number', true, words));
+    _talk.add(KevinMessage('kevin$number', false, demoTalkReply));
+    return [..._talk];
+  }
+
+  @override
+  Future<MapPlace?> peekLink(String url) async => null;
+
+  KevinError _needsServer() =>
+      KevinError(0, 'Secure chat needs your own Kevin server.');
+}
+
+/// The Kevin that may judge real texts for spam: never the demo. Its
+/// made-up answers would mark real chats as checked, for good.
+Kevin kevinForSpam(Kevin kevin) {
+  if (kevin is KevinWithDemo) return kevin.home;
+  return kevin;
+}
+
+/// The Kevin the screens use: the home server, or the demo once the person
+/// taps "Try the demo". Signing out of the demo goes back to the home server.
+class KevinWithDemo implements Kevin {
+  KevinWithDemo(this.home);
+
+  final Kevin home;
+  DemoKevin? _demo;
+
+  bool get inDemo => _demo != null;
+
+  /// Starts the demo, with fresh made-up answers.
+  void startDemo() {
+    _demo = DemoKevin();
+  }
+
+  /// The demo while it runs, else the home server.
+  Kevin get _current => _demo ?? home;
+
+  @override
+  Future<KevinState> state() => _current.state();
+
+  @override
+  Future<void> signIn(String server, String email, String password) {
+    // A real sign-in ends the demo.
+    _demo = null;
+    return home.signIn(server, email, password);
+  }
+
+  @override
+  Future<void> signOut() async {
+    if (inDemo) {
+      _demo = null;
+      return;
+    }
+    await home.signOut();
+  }
+
+  @override
+  Future<String?> server() => _current.server();
+
+  @override
+  Future<String> loginToken() => _current.loginToken();
+
+  @override
+  Future<String?> secureServer() => _current.secureServer();
+
+  @override
+  Future<String> ask(String prompt) => _current.ask(prompt);
+
+  @override
+  Future<List<KevinMessage>> talk() => _current.talk();
+
+  @override
+  Future<List<KevinMessage>> say(String words) => _current.say(words);
+
+  @override
+  Future<MapPlace?> peekLink(String url) => _current.peekLink(url);
+}

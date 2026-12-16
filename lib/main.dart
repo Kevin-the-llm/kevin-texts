@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'chat_list.dart';
 import 'kevin.dart';
 import 'kevin_api.dart';
+import 'kevin_demo.dart';
 import 'kevin_memory.dart';
 import 'look.dart';
 import 'secure.dart';
@@ -25,7 +26,15 @@ Future<void> main() async {
   // While the app is open, Android asks this engine to check a new text
   // for spam (one Kevin login in use, not two).
   answerSpamCalls(texts, kevin);
-  runApp(KevinTextsApp(api: texts, secure: SecureChannel(), kevin: kevin));
+  // Only the screens get the demo. Every spam check asks the home server
+  // (kevinForSpam), so made-up answers never judge real texts.
+  runApp(
+    KevinTextsApp(
+      api: texts,
+      secure: SecureChannel(),
+      kevin: KevinWithDemo(kevin),
+    ),
+  );
 }
 
 /// The spam check of a new text while the app is closed: Android starts
