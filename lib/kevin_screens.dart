@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'kevin.dart';
 import 'kevin_api.dart';
+import 'kevin_demo.dart';
 import 'look.dart';
 import 'parts.dart';
 import 'server_ca.dart';
@@ -16,8 +17,13 @@ class KevinSignIn extends StatefulWidget {
     required this.kevin,
     this.server,
     this.serverCa = const ServerCaChannel(),
+    this.onDemo,
   });
   final Kevin kevin;
+
+  /// Starts the Kevin demo, for people with no Kevin server yet. Null
+  /// hides the button.
+  final VoidCallback? onDemo;
 
   /// Where the server's CAs are read, and the phone's CAs turned on or off.
   final ServerCaChannel serverCa;
@@ -149,6 +155,12 @@ class _KevinSignInState extends State<KevinSignIn> {
     if (mounted) setState(() => _busy = false);
   }
 
+  /// Starts the demo and leaves, as a good sign-in does.
+  void _startDemo() {
+    widget.onDemo!();
+    Navigator.of(context).pop(true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final k = KevinColors.of(context);
@@ -245,6 +257,13 @@ class _KevinSignInState extends State<KevinSignIn> {
                 child: Text(_busy ? 'Signing in' : 'Sign in'),
               ),
             ),
+            if (widget.onDemo != null) ...[
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: _busy ? null : _startDemo,
+                child: const Text('No server yet? Try the demo'),
+              ),
+            ],
             const SizedBox(height: 16),
             _caSection(k),
           ],
@@ -254,18 +273,22 @@ class _KevinSignInState extends State<KevinSignIn> {
   }
 }
 
-/// Open the sign-in screen. True if the person is signed in after it.
+/// Open the sign-in screen. True if the person is signed in after it, or
+/// is trying the demo.
 Future<bool> signInToKevin(
   BuildContext context,
   Kevin kevin, {
   String? server,
-}) async =>
-    await Navigator.of(context).push(
-      MaterialPageRoute<bool>(
-        builder: (_) => KevinSignIn(kevin: kevin, server: server),
-      ),
-    ) ==
-    true;
+}) async {
+  VoidCallback? onDemo;
+  if (kevin is KevinWithDemo) onDemo = kevin.startDemo;
+  final signedIn = await Navigator.of(context).push(
+    MaterialPageRoute<bool>(
+      builder: (_) => KevinSignIn(kevin: kevin, server: server, onDemo: onDemo),
+    ),
+  );
+  return signedIn == true;
+}
 
 /// Screen 4: the person's own talk with Kevin. Only the person's own words
 /// go to Kevin here; no text from another chat does.

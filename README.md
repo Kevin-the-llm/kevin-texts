@@ -21,7 +21,9 @@ for reading, changing and building the app and its servers.
 - **Plain texts.** SMS and MMS. It is the phone's main texting app.
 - **Kevin.** Kevin has his own chat. In other chats he can suggest replies,
   help you write, and sum up a long chat. A text goes to Kevin only when you
-  tap a Kevin button.
+  tap a Kevin button. No server yet? **Try the demo** on Kevin's sign-in
+  screen gives Kevin made-up answers that never leave the phone. Google
+  Play's reviewers use it too. Sign out of Kevin in Settings to leave it.
 - **Secure chat.** When both people have this app, the chat goes through your
   server's relay and only the phones can read it. One person can have many
   secure chats.
