@@ -46,6 +46,19 @@ class FakeSecure implements SecureApi {
   @override
   Future<void> setKevin(String chatId, bool on) async =>
       kevinSwitches.add((chatId, on));
+
+  /// Each rename asked for. [renameFails]: saving a name throws.
+  final renames = <(String, String?)>[];
+  bool renameFails = false;
+  @override
+  Future<String?> setName(String chatId, String? name) async {
+    if (renameFails) {
+      throw SecureProblem('Someone else changed this chat. Try again.');
+    }
+    renames.add((chatId, name));
+    return name;
+  }
+
   bool due = false;
   final renewals = <String>[];
   @override
@@ -218,6 +231,84 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.kevinSwitches, [('!secure', true)]);
     expect(find.text('Replies'), findsOneWidget);
+  });
+
+  testWidgets('rename a secure chat from its menu, for everyone in it', (
+    tester,
+  ) async {
+    final api = FakeSecure();
+    final chat = chatOf(name: 'Trip plans');
+    await tester.pumpWidget(
+      app(SecureChatScreen(api: api, texts: FakeTexts(), chat: chat, now: now)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Robin · Trip plans'), findsOneWidget);
+    await tester.tap(findTooltip('Chat settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename chat'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Everyone in this chat sees it.'),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byType(TextField).last, '  Beach week ');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(api.renames, [('!secure', 'Beach week')]);
+    expect(find.text('Robin · Beach week'), findsOneWidget);
+  });
+
+  testWidgets('tapping a secure chat\'s name renames it; empty takes the '
+      'name away', (tester) async {
+    final api = FakeSecure();
+    final chat = chatOf(name: 'Trip plans');
+    await tester.pumpWidget(
+      app(SecureChatScreen(api: api, texts: FakeTexts(), chat: chat, now: now)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Robin · Trip plans'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '   ');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(api.renames, [('!secure', null)]);
+    expect(find.text('Robin'), findsWidgets);
+    expect(find.text('Robin · Trip plans'), findsNothing);
+  });
+
+  testWidgets('a refused rename keeps the name and says why', (tester) async {
+    final api = FakeSecure()..renameFails = true;
+    final chat = chatOf(name: 'Trip plans');
+    await tester.pumpWidget(
+      app(SecureChatScreen(api: api, texts: FakeTexts(), chat: chat, now: now)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Robin · Trip plans'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Beach week');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Someone else changed this chat. Try again.'),
+      findsOneWidget,
+    );
+    expect(find.text('Robin · Trip plans'), findsOneWidget);
+  });
+
+  testWidgets('a rename by someone else shows when the chat list changes', (
+    tester,
+  ) async {
+    final api = FakeSecure();
+    final chat = chatOf(name: 'Trip plans');
+    api.list = [chat];
+    await tester.pumpWidget(
+      app(SecureChatScreen(api: api, texts: FakeTexts(), chat: chat, now: now)),
+    );
+    await tester.pumpAndSettle();
+    api.list = [chatOf(name: 'Beach week')];
+    api._changes.add('rooms');
+    await tester.pumpAndSettle();
+    expect(find.text('Robin · Beach week'), findsOneWidget);
   });
 
   /// A secure chat with Robin on the screen. Robin's key changed if [changed].

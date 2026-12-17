@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'group_details.dart';
 import 'kevin.dart';
 import 'kevin_api.dart';
 import 'kevin_screens.dart';
@@ -339,6 +340,11 @@ class _SecureChatScreenState extends State<SecureChatScreen>
   /// People here whose security key changed and was not checked yet.
   late List<String> _changedKeys = widget.chat.changedKeys;
 
+  /// The chat's own name. Anyone in the chat may change it.
+  late String? _name = widget.chat.name;
+
+  String get _title => secureChatTitle(chat.people, _name);
+
   /// Kevin may read this chat: set up on this phone, never in a private
   /// chat, and only after someone turned it on.
   bool get _kevinMayHelp =>
@@ -488,14 +494,15 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     } catch (_) {}
   }
 
-  /// Read the chat's Kevin setting and changed keys again: someone else
-  /// may have changed the chat.
+  /// Read the chat's name, Kevin setting and changed keys again: someone
+  /// else may have changed the chat.
   Future<void> _lookKevin() async {
     try {
       final chats = await widget.api.chats();
       for (final c in chats) {
         if (c.id != chat.id || !mounted) continue;
         setState(() {
+          _name = c.name;
           _kevinOn = c.kevinOn;
           _changedKeys = c.changedKeys;
         });
@@ -543,6 +550,34 @@ class _SecureChatScreenState extends State<SecureChatScreen>
   void _onMenu(String choice) {
     if (choice == 'kevin') _setKevin(!_kevinOn);
     if (choice == 'safety') _openSafetyNumber();
+    if (choice == 'rename') _rename();
+  }
+
+  /// Rename this chat for everyone in it. An empty name shows the people.
+  Future<void> _rename() async {
+    final typed = await showDialog<String>(
+      context: context,
+      builder: (_) => ChatNameDialog(
+        name: _name ?? '',
+        label: 'Chat name',
+        helper:
+            'Everyone in this chat sees it. Leave it empty to show '
+            'the people\'s names.',
+      ),
+    );
+    if (typed == null || !mounted) return;
+    final clean = typed.trim();
+    try {
+      final saved = await widget.api.setName(
+        chat.id,
+        clean.isEmpty ? null : clean,
+      );
+      if (mounted) setState(() => _name = saved);
+    } on SecureProblem catch (e) {
+      _say(e.words);
+    } catch (_) {
+      _say('The name was not saved. Try again.');
+    }
   }
 
   /// Turn "Kevin can help" on or off for everyone in this chat.
@@ -715,7 +750,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
               onPressed: () => showKevinAsk(
                 context,
                 kevin: widget.kevin!,
-                about: chat.title,
+                about: _title,
                 lines: (count) => secureLinesForKevin(
                   chat.kind,
                   _messages ?? const [],
@@ -740,6 +775,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                   checked: _kevinOn,
                   child: const Text('Kevin can help'),
                 ),
+              const PopupMenuItem(value: 'rename', child: Text('Rename chat')),
               const PopupMenuItem(
                 value: 'safety',
                 child: Text('Safety number'),
@@ -747,55 +783,58 @@ class _SecureChatScreenState extends State<SecureChatScreen>
             ],
           ),
         ],
-        title: Row(
-          children: [
-            Avatar(
-              name: chat.people,
-              seed: chat.members.isEmpty ? chat.id : chat.members.first,
-              size: 40,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    chat.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.lock,
-                        size: 13,
-                        color: _private ? k.peach : k.coralDeep,
+        title: InkWell(
+          onTap: _rename,
+          child: Row(
+            children: [
+              Avatar(
+                name: chat.people,
+                seed: chat.members.isEmpty ? chat.id : chat.members.first,
+                size: 40,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
                       ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          _private
-                              ? 'Private chat. Kevin is off.'
-                              : 'Secure chat',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: _private ? k.peach : k.coralDeep,
+                    ),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.lock,
+                          size: 13,
+                          color: _private ? k.peach : k.coralDeep,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            _private
+                                ? 'Private chat. Kevin is off.'
+                                : 'Secure chat',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: _private ? k.peach : k.coralDeep,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       body: SafeArea(
