@@ -39,7 +39,11 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
   Future<void> _rename() async {
     final typed = await showDialog<String>(
       context: context,
-      builder: (_) => _NameDialog(name: _name ?? ''),
+      builder: (_) => ChatNameDialog(
+        name: _name ?? '',
+        label: 'Group name',
+        helper: 'Leave it empty to show the people\'s names.',
+      ),
     );
     if (typed == null || !mounted) return;
     final clean = typed.trim();
@@ -141,16 +145,30 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
   }
 }
 
-/// Gives the typed name, empty to take the name away, or null to keep it.
-class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.name});
+/// Asks for a chat's name. Gives the typed name, empty to take the name
+/// away, or null to keep it.
+class ChatNameDialog extends StatefulWidget {
+  const ChatNameDialog({
+    super.key,
+    required this.name,
+    required this.label,
+    required this.helper,
+  });
+
+  /// The name the chat has now, or empty.
   final String name;
 
+  /// The dialog's title, such as "Group name".
+  final String label;
+
+  /// A line under the box on who sees the name.
+  final String helper;
+
   @override
-  State<_NameDialog> createState() => _NameDialogState();
+  State<ChatNameDialog> createState() => _ChatNameDialogState();
 }
 
-class _NameDialogState extends State<_NameDialog> {
+class _ChatNameDialogState extends State<ChatNameDialog> {
   late final _box = TextEditingController(text: widget.name);
 
   @override
@@ -175,7 +193,7 @@ class _NameDialogState extends State<_NameDialog> {
       actionsPadding: tight ? const EdgeInsets.fromLTRB(24, 0, 24, 4) : null,
       // Never null: the text box would be made again, and the keyboard would
       // close.
-      title: tight ? const SizedBox.shrink() : const Text('Group name'),
+      title: tight ? const SizedBox.shrink() : Text(widget.label),
       titlePadding: tight ? EdgeInsets.zero : null,
       content: TextField(
         controller: _box,
@@ -185,10 +203,8 @@ class _NameDialogState extends State<_NameDialog> {
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => _save(),
         decoration: InputDecoration(
-          labelText: tight ? 'Group name' : 'Name',
-          helperText: tight
-              ? null
-              : 'Leave it empty to show the people\'s names.',
+          labelText: tight ? widget.label : 'Name',
+          helperText: tight ? null : widget.helper,
           helperMaxLines: 2,
           counterText: tight ? '' : null,
         ),

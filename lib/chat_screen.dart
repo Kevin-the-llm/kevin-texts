@@ -851,37 +851,40 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         // Two lines of words: the bar grows with the person's font size.
         toolbarHeight: MediaQuery.textScalerOf(context).scale(40) + 16,
         shape: Border(bottom: BorderSide(color: k.edge)),
-        title: Row(
-          children: [
-            Avatar(
-              name: title,
-              seed: widget.addresses.isEmpty ? '' : widget.addresses.first,
-              size: 40,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  Text(
-                    _group
-                        ? 'Group text, ${widget.addresses.length} people'
-                        : 'Text message',
-                    style: TextStyle(fontSize: 13, color: k.soft),
-                  ),
-                ],
+        title: InkWell(
+          onTap: _hasDetails ? _details : null,
+          child: Row(
+            children: [
+              Avatar(
+                name: title,
+                seed: widget.addresses.isEmpty ? '' : widget.addresses.first,
+                size: 40,
               ),
-            ),
-          ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      _group
+                          ? 'Group text, ${widget.addresses.length} people'
+                          : 'Text message',
+                      style: TextStyle(fontSize: 13, color: k.soft),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           if (_kevinHere)

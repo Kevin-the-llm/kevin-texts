@@ -96,6 +96,7 @@ class SecureBridge(private val context: Context, messenger: BinaryMessenger) :
                     call.argument<Boolean>("private") != false)
             }
             "setKevin" -> run(result) { Secure.setKevin(room, call.argument<Boolean>("on") ?: false); null }
+            "setName" -> run(result) { Secure.setName(room, call.argument<String>("name")) }
             "people" -> run(result) { Secure.people(call.argument<String>("term") ?: "") }
             "safetyNumber" -> run(result) {
                 Secure.safetyNumber(room, call.argument<String>("account") ?: "")

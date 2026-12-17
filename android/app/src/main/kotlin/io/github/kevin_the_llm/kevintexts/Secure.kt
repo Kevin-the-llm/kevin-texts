@@ -660,6 +660,16 @@ object Secure {
     }
 
     /**
+     * Give a chat a new name, for everyone in it. Null or blank takes the
+     * name away, so the chat shows its people. Gives the name as saved.
+     */
+    suspend fun setName(chatId: String, name: String?): String? {
+        val cleanName = name?.let { Logic.cleanChatName(it) }?.ifEmpty { null }
+        changeChat(chatId) { settings -> ChatSettings(cleanName, settings.kevinCanHelp, settings.private) }
+        return cleanName
+    }
+
+    /**
      * Change a chat's settings. If someone else changed the chat first, read
      * their change and try once more.
      */

@@ -90,6 +90,17 @@ void main() {
     expect(find.text('Dana, Lee'), findsNothing);
   });
 
+  testWidgets('tapping a group\'s name at the top opens Group details', (
+    tester,
+  ) async {
+    final api = FakeTexts();
+    await tester.pumpWidget(app(chat(api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Group text, 2 people'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add a group name'), findsOneWidget);
+  });
+
   testWidgets('an empty name shows the people again', (tester) async {
     final api = FakeTexts()..groupNames[7] = 'Soccer';
     await tester.pumpWidget(app(chat(api, title: 'Soccer')));

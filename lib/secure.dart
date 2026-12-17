@@ -68,7 +68,7 @@ class SecureChat {
 
   ChatKind get kind => private ? ChatKind.private : ChatKind.secure;
   String get people => names.isEmpty ? 'Only you' : names.join(', ');
-  String get title => name == null ? people : '$people · $name';
+  String get title => secureChatTitle(people, name);
 
   static SecureChat fromMap(Map<Object?, Object?> m) => SecureChat(
     id: '${m['id'] ?? ''}',
@@ -86,6 +86,10 @@ class SecureChat {
     changedKeys: _strings(m['changedKeys']),
   );
 }
+
+/// A secure chat's title: its people, and its name after them if it has one.
+String secureChatTitle(String people, String? name) =>
+    name == null ? people : '$people · $name';
 
 /// The safety number this phone shares with one person in one chat.
 class SafetyNumber {
@@ -214,6 +218,10 @@ abstract interface class SecureApi {
 
   /// Turn "Ask Kevin" on or off in a chat, for everyone in it.
   Future<void> setKevin(String chatId, bool on);
+
+  /// Give a chat a new name, for everyone in it. Null takes the name away.
+  /// Gives the name as saved.
+  Future<String?> setName(String chatId, String? name);
   Future<List<Person>> people(String term);
 
   /// The safety number with [account] in a chat.
@@ -303,6 +311,10 @@ class SecureChannel implements SecureApi {
   @override
   Future<void> setKevin(String chatId, bool on) =>
       _do('setKevin', {'room': chatId, 'on': on});
+
+  @override
+  Future<String?> setName(String chatId, String? name) =>
+      _do<String>('setName', {'room': chatId, 'name': name});
 
   @override
   Future<List<SecureMessage>> messages(String chatId) async => [
