@@ -99,8 +99,18 @@ Future<void> reportKevin(
   if (yes != true) return;
   final opened = await openReport(reportAddress(feature, kevinWords));
   if (opened || !context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(content: Text('No browser could open the report.')),
+  // A dialog, not a snackbar: two flags are in sheets, which would cover it.
+  await showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      content: const Text('No browser could open the report.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
   );
 }
 

@@ -4,7 +4,7 @@ import 'package:kevintexts/kevin_report.dart';
 import 'package:kevintexts/kevin_screens.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'kevin_screens_test.dart' show FakeKevin, app;
+import 'kevin_screens_test.dart' show FakeKevin, app, askSheet;
 import 'tooltip_finder.dart';
 
 /// A Kevin who has already answered once.
@@ -79,15 +79,25 @@ void main() {
     expect(opened.single.queryParameters['title'], 'Report: Kevin\'s chat');
   });
 
-  testWidgets('no browser: the person is told', (tester) async {
+  testWidgets('no browser: the person is told, even inside Ask Kevin', (
+    tester,
+  ) async {
     openReport = (address) async => false;
-    await tester.pumpWidget(app(KevinChatScreen(kevin: kevinWhoAnswered())));
+    await tester.pumpWidget(askSheet(FakeKevin()));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'When is it?');
+    await tester.tap(findTooltip('Ask Kevin'));
     await tester.pumpAndSettle();
     await tester.tap(findTooltip('Report this answer'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Open GitHub'));
     await tester.pumpAndSettle();
     expect(find.text('No browser could open the report.'), findsOneWidget);
-    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text('No browser could open the report.'), findsNothing);
+    // The sheet is still open behind it.
+    expect(findTooltip('Report this answer'), findsOneWidget);
   });
 }
