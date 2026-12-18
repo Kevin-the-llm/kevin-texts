@@ -239,6 +239,7 @@ void main() {
     expect(find.text('The game is on Saturday.'), findsOneWidget);
     expect(find.text('Dana asks about snacks.'), findsOneWidget);
     expect(kevin.asked.single, contains('Sum up these texts'));
+    expect(findTooltip('Report this answer'), findsOneWidget);
   });
 
   testWidgets('Kevin\'s drafts reach the box with no joiner or selector', (

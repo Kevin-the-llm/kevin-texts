@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'kevin.dart';
 import 'kevin_api.dart';
+import 'kevin_report.dart';
 import 'kevin_screens.dart';
 import 'look.dart';
 import 'parts.dart';
@@ -228,6 +229,13 @@ class _KevinBarState extends State<KevinBar> {
                                 : Text(_cardTitle(panel)),
                           ),
                         ),
+                        if (!_busy && _found.isNotEmpty)
+                          ReportKevinButton(
+                            feature: panel == _Panel.replies
+                                ? 'Replies'
+                                : 'Sum up',
+                            kevinWords: _found.join('\n'),
+                          ),
                         IconButton(
                           onPressed: _close,
                           tooltip: 'Close',
@@ -541,7 +549,12 @@ class _WriteSheetState extends State<_WriteSheet> {
               ),
               if (text != null) ...[
                 const SizedBox(height: 14),
-                label('Kevin\'s text'),
+                Row(
+                  children: [
+                    Expanded(child: label('Kevin\'s text')),
+                    ReportKevinButton(feature: 'Writing', kevinWords: text),
+                  ],
+                ),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
