@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'kevin.dart';
 import 'kevin_api.dart';
 import 'kevin_demo.dart';
+import 'kevin_report.dart';
 import 'look.dart';
 import 'parts.dart';
 import 'server_ca.dart';
@@ -603,32 +604,41 @@ class _KevinBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = KevinColors.of(context);
     const round = Radius.circular(20), tight = Radius.circular(6);
+    final bubble = Container(
+      margin: const EdgeInsets.only(top: 8),
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: mine ? k.coralDeep : k.card,
+        border: Border.all(color: mine ? k.coralDeep : k.edge),
+        borderRadius: BorderRadius.only(
+          topLeft: round,
+          topRight: round,
+          bottomLeft: mine ? round : tight,
+          bottomRight: mine ? tight : round,
+        ),
+      ),
+      child: SelectableText(
+        words,
+        style: TextStyle(
+          fontSize: 16,
+          height: 1.4,
+          color: mine ? Colors.white : k.ink,
+        ),
+      ),
+    );
+    if (mine) return Align(alignment: Alignment.centerRight, child: bubble);
     return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.only(top: 8),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * 0.78,
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: mine ? k.coralDeep : k.card,
-          border: Border.all(color: mine ? k.coralDeep : k.edge),
-          borderRadius: BorderRadius.only(
-            topLeft: round,
-            topRight: round,
-            bottomLeft: mine ? round : tight,
-            bottomRight: mine ? tight : round,
-          ),
-        ),
-        child: SelectableText(
-          words,
-          style: TextStyle(
-            fontSize: 16,
-            height: 1.4,
-            color: mine ? Colors.white : k.ink,
-          ),
-        ),
+      alignment: Alignment.centerLeft,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Flexible(child: bubble),
+          ReportKevinButton(feature: 'Chat', kevinWords: words),
+        ],
       ),
     );
   }

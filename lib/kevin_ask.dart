@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'kevin.dart';
 import 'kevin_api.dart';
+import 'kevin_report.dart';
 import 'kevin_screens.dart';
 import 'look.dart';
 import 'parts.dart';
@@ -513,6 +514,11 @@ class _KevinAskSheetState extends State<KevinAskSheet> {
               child: const Text('Put in the text box'),
             ),
           ],
+          if (!mine)
+            Align(
+              alignment: Alignment.centerRight,
+              child: ReportKevinButton(feature: 'Answer', kevinWords: words),
+            ),
         ],
       ),
     ),
