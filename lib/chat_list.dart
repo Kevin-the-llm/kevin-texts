@@ -1162,8 +1162,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
   Future<String> _nameFor(String number) async {
     try {
       for (final t in _threads ?? await widget.api.threads()) {
+        // The person's name, not the chat's title: a chat with one person
+        // may have a name of its own, which is not theirs.
         if (t.addresses.length == 1 && sameNumber(t.addresses.first, number)) {
-          return t.title;
+          if (t.names.isNotEmpty) return t.names.first;
         }
       }
       for (final c in await widget.api.contacts()) {

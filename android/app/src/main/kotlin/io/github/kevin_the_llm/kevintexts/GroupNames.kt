@@ -3,9 +3,10 @@ package io.github.kevin_the_llm.kevintexts
 import android.content.Context
 
 /**
- * The names the person gave to group chats. A plain group text has no name
- * of its own that everyone sees, so a name stays on this phone and only this
- * person sees it. Kept by chat id, the same as the pins.
+ * The names the person gave to text chats, groups and chats with one person
+ * alike. A plain text has no name of its own that everyone sees, so a name
+ * stays on this phone and only this person sees it. Kept by chat id, the
+ * same as the pins. (Named for groups, which had names first.)
  */
 class GroupNames(context: Context) {
     private val prefs = context.getSharedPreferences("kevintexts", Context.MODE_PRIVATE)

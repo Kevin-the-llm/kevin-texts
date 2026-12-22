@@ -90,7 +90,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   String? _groupName;
   bool _knowsName = false;
 
-  /// The title: the group's name, or its people. Until the phone told the
+  /// The title: the chat's name, or its people. Until the phone told the
   /// name, the title this screen was opened with.
   String get _title {
     final people = widget.names.join(', ');
@@ -100,10 +100,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return t.isEmpty ? 'No number' : t;
   }
 
-  /// A group's name is read from the phone, so it is right from each place
+  /// A chat's name is read from the phone, so it is right from each place
   /// that opens a chat (the list, a notification, a new text, a widget).
   Future<void> _loadGroupName() async {
-    if (!_hasDetails) return;
+    if (!_canRename) return;
     try {
       final name = await widget.api.groupName(widget.threadId);
       if (!mounted) return;
@@ -117,6 +117,52 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   bool get _hasDetails => widget.kind == ChatKind.plain && _group;
+
+  /// Any plain text chat can have a name of its own, groups or not.
+  bool get _canRename =>
+      widget.kind == ChatKind.plain && widget.addresses.isNotEmpty;
+
+  /// The name at the top: a group opens Group details, a chat with one
+  /// person asks for a name right away.
+  void _tapTitle() {
+    if (_hasDetails) {
+      _details();
+      return;
+    }
+    _renameOneOnOne();
+  }
+
+  /// Name a chat with one person. Only this phone knows the name.
+  Future<void> _renameOneOnOne() async {
+    final typed = await showDialog<String>(
+      context: context,
+      builder: (_) => ChatNameDialog(
+        name: _groupName ?? '',
+        label: 'Chat name',
+        helper:
+            'Only you see this name. Leave it empty to show the '
+            'contact\'s name.',
+      ),
+    );
+    if (typed == null || !mounted) return;
+    final clean = typed.trim();
+    try {
+      final saved = await widget.api.setGroupName(
+        widget.threadId,
+        clean.isEmpty ? null : clean,
+      );
+      if (!mounted) return;
+      setState(() {
+        _groupName = saved;
+        _knowsName = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('The name was not saved. Try again.')),
+      );
+    }
+  }
 
   Future<void> _details() async {
     await Navigator.of(context).push(
@@ -863,7 +909,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         toolbarHeight: MediaQuery.textScalerOf(context).scale(40) + 16,
         shape: Border(bottom: BorderSide(color: k.edge)),
         title: InkWell(
-          onTap: _hasDetails ? _details : null,
+          onTap: _canRename ? _tapTitle : null,
           child: Row(
             children: [
               Avatar(
@@ -936,9 +982,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               tooltip: 'More',
               icon: const Icon(Icons.more_vert),
               onSelected: (pick) {
+                if (pick == 'rename') _renameOneOnOne();
                 if (pick == 'spam') _markSpam();
               },
               itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: 'rename',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.edit_outlined),
+                    title: Text('Rename chat'),
+                  ),
+                ),
                 PopupMenuItem(
                   value: 'spam',
                   child: ListTile(
