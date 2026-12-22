@@ -5,6 +5,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'chat_screen.dart' show sameNumber;
 import 'kevin.dart';
 import 'kevin_demo.dart';
 import 'texts.dart';
@@ -151,6 +152,23 @@ Future<bool> takeOutOfSpam(TextsApi api, int threadId, String number) async {
   await api.setSetting(spamKey(threadId), 'fine');
   await api.setArchived('t:$threadId', null);
   return blocked;
+}
+
+/// "Unblock" in Settings: the chats that "Mark as spam" put away with
+/// [number] go back to the main list.
+Future<void> unblockNumber(TextsApi api, String number) async {
+  final marks = await api.spamMarks();
+  final chats = [
+    for (final chat in await api.threads())
+      if (marks[chat.id] == 'blocked' &&
+          chat.addresses.any((address) => sameNumber(address, number)))
+        chat.id,
+  ];
+  // The phone clears the chats' "blocked" marks here (Blocked.kt).
+  await api.unblock(number);
+  for (final chat in chats) {
+    await api.setArchived('t:$chat', null);
+  }
 }
 
 /// The person's answer to Kevin's guess: spam (to the archive) or fine.
