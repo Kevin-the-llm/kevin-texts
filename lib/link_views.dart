@@ -165,7 +165,7 @@ Future<void> askToOpenLink(
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: k.coralDeep,
+                  color: k.coralText,
                 ),
               ),
             ],
@@ -344,7 +344,7 @@ class _MapCardState extends State<MapCard> {
               children: [
                 Row(
                   children: [
-                    Icon(Icons.place, color: k.coralDeep, size: 28),
+                    Icon(Icons.place, color: k.coralText, size: 28),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(

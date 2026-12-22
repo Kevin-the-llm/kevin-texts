@@ -60,7 +60,7 @@ class _SetupScreenState extends State<SetupScreen> {
               width: 8,
               height: 8,
               decoration: BoxDecoration(
-                color: k.coralDeep,
+                color: k.coralText,
                 shape: BoxShape.circle,
               ),
             ),

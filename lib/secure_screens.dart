@@ -34,7 +34,7 @@ InputDecoration _box(KevinColors k, String label, {String? hint}) =>
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: k.coralDeep, width: 2),
+        borderSide: BorderSide(color: k.coralText, width: 2),
       ),
     );
 
@@ -679,7 +679,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
   /// The line under the title: secure or private.
   Widget _kindLine(KevinColors k) => Row(
     children: [
-      Icon(Icons.lock, size: 13, color: _private ? k.peach : k.coralDeep),
+      Icon(Icons.lock, size: 13, color: _private ? k.peach : k.coralText),
       const SizedBox(width: 4),
       Expanded(
         child: Text(
@@ -689,7 +689,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w700,
-            color: _private ? k.peach : k.coralDeep,
+            color: _private ? k.peach : k.coralText,
           ),
         ),
       ),
@@ -1336,7 +1336,7 @@ class _SecureNewChatState extends State<SecureNewChat> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
             side: BorderSide(
-              color: on ? (private ? k.ink : k.coralDeep) : k.edge,
+              color: on ? (private ? k.ink : k.coralText) : k.edge,
               width: on ? 2 : 1,
             ),
           ),
@@ -1347,7 +1347,7 @@ class _SecureNewChatState extends State<SecureNewChat> {
               onTap: () => setState(() => _private = private),
               leading: Icon(
                 on ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                color: on ? (private ? k.ink : k.coralDeep) : k.soft,
+                color: on ? (private ? k.ink : k.coralText) : k.soft,
               ),
               title: Text(
                 title,

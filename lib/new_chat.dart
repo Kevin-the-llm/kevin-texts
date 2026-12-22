@@ -131,7 +131,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide(color: k.coralDeep, width: 2),
+                    borderSide: BorderSide(color: k.coralText, width: 2),
                   ),
                 ),
               ),

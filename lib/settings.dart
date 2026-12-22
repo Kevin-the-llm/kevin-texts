@@ -444,7 +444,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         style: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w800,
-          color: k.coralDeep,
+          color: k.coralText,
         ),
       ),
     );
