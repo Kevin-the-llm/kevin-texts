@@ -658,6 +658,43 @@ void main() {
     expect(boxText(tester), '');
   });
 
+  testWidgets('the talk with Kevin: a question asked with no network waits '
+      'in the box', (tester) async {
+    final kevin = FakeKevin();
+    await tester.pumpWidget(app(KevinChatScreen(kevin: kevin)));
+    await tester.pumpAndSettle();
+    kevin.now = KevinState.away;
+    await tester.enterText(find.byType(TextField), 'What is for dinner?');
+    await tester.pumpAndSettle();
+    await tester.tap(findTooltip('Send to Kevin'));
+    await tester.pumpAndSettle();
+    expect(find.text('Try again'), findsOneWidget);
+    kevin.now = KevinState.home;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(boxText(tester), 'What is for dinner?');
+    // Only the person sends it.
+    expect(kevin.said, isEmpty);
+  });
+
+  testWidgets('the talk with Kevin: a question he got is not in the box again', (
+    tester,
+  ) async {
+    final kevin = FakeKevin()..failSay = NotHome();
+    await tester.pumpWidget(app(KevinChatScreen(kevin: kevin)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Open the garage');
+    await tester.pumpAndSettle();
+    await tester.tap(findTooltip('Send to Kevin'));
+    await tester.pumpAndSettle();
+    // Kevin got the question; only the way back was cut.
+    kevin.history = const [KevinMessage('u1', true, 'Open the garage')];
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(boxText(tester), '');
+    expect(find.text('Open the garage'), findsOneWidget);
+  });
+
   testWidgets('the talk with Kevin: a model that gave up says so', (
     tester,
   ) async {

@@ -331,6 +331,24 @@ class _KevinChatScreenState extends State<KevinChatScreen> {
     setState(() => _state = state);
     if (state != KevinState.home) return;
     await _run(() async => _talk = await widget.kevin.talk());
+    if (mounted && _state == KevinState.home) _giveBackUnsent();
+  }
+
+  /// A question that did not reach Kevin (no network, or signed out).
+  String? _unsent;
+
+  /// Put the question that did not reach Kevin back in the box. Not when the
+  /// talk already ends with it: Kevin got it, and only his answer was lost.
+  void _giveBackUnsent() {
+    final words = _unsent;
+    if (words == null) return;
+    _unsent = null;
+    final asked = [
+      for (final message in _talk)
+        if (message.fromUser) message.text.trim(),
+    ];
+    if (asked.isNotEmpty && asked.last == words) return;
+    if (_box.text.isEmpty) _box.text = words;
   }
 
   /// One job for Kevin, with every way it can fail turned into words.
@@ -381,6 +399,7 @@ class _KevinChatScreenState extends State<KevinChatScreen> {
       } catch (_) {}
       if (!mounted) return;
     }
+    if (_state != KevinState.home) _unsent = words;
     setState(() => _waitingFor = null);
   }
 
