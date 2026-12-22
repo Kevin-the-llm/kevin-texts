@@ -463,11 +463,13 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   /// The words in place of the list when the folder shows no chat.
   String _emptyWords(List<ChatThread> all) {
+    if (_more) return 'Loading older chats';
+    if (_query.trim().isNotEmpty) return 'No chat has those words.';
     if (_folder == _Folder.archived) return 'No archived chats.';
     if (_folder == _Folder.spam) return 'No spam or blocked chats.';
-    if (_more) return 'Loading older chats';
     if (all.isEmpty && _secureChats.isEmpty) return 'No texts yet.';
-    return 'No chat has those words.';
+    // The main list shows a row for archived chats, so the rest is spam.
+    return 'No chats here. The others are in Spam & blocked, in Settings.';
   }
 
   bool _isSpam(ChatThread t) => switch (_spamMarks[t.id]) {
