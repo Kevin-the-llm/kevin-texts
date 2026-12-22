@@ -1840,6 +1840,40 @@ void main() {
       expect(find.text('Sign in to Kevin first.'), findsOneWidget);
     });
 
+    testWidgets('Settings: in the demo, it says the demo does not check', (
+      tester,
+    ) async {
+      final api = strangers();
+      final home = FakeKevin()..now = KevinState.signedOut;
+      api.rescanKevin = home;
+      await tester.pumpWidget(
+        app(
+          SettingsScreen(
+            api: api,
+            kevin: KevinWithDemo(home)..startDemo(),
+            onOwnNumber: () async {},
+            onArchived: () {},
+            onSpam: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('spam-rescan')),
+        100,
+      );
+      await tester.tap(find.byKey(const Key('spam-rescan')));
+      await tester.pumpAndSettle();
+      expect(find.text('Check all chats again?'), findsNothing);
+      expect(
+        find.text(
+          'The demo does not check your texts. Sign in to your own Kevin.',
+        ),
+        findsOneWidget,
+      );
+      expect(api.rescanJob, isNull);
+    });
+
     testWidgets('Settings: no button with the older yes (only opened chats)', (
       tester,
     ) async {

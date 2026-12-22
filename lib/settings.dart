@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'builder.dart';
 import 'kevin.dart';
+import 'kevin_demo.dart';
 import 'kevin_screens.dart';
 import 'look.dart';
 import 'parts.dart' show quietCountColor;
@@ -174,6 +175,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _rescanAll() async {
     final kevin = widget.kevin;
     if (kevin == null || _preparing || _rescan?.running == true) return;
+    // The demo's made-up answers never judge real texts (kevinForSpam).
+    if (kevin is KevinWithDemo && kevin.inDemo) {
+      _say('The demo does not check your texts. Sign in to your own Kevin.');
+      return;
+    }
     // Say it before the question: nothing can run without Kevin. The
     // check can take a while (Kevin away): a second tap does nothing then.
     setState(() => _preparing = true);
