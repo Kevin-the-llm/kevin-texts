@@ -97,6 +97,13 @@ class LogicTest {
         assertEquals("", Logic.cleanChatName(" \u0000\u200B "))
     }
 
+    @Test fun searchedWordsAreNotPatternSigns() {
+        assertEquals("%kitchen tap%", Logic.likePattern("kitchen tap"))
+        assertEquals("%50\\% o\\_k \\\\%", Logic.likePattern("50% o_k \\"))
+        // An accent, and an emoji made of two chars, are one sign each.
+        assertEquals("%caf_ _%", Logic.likePattern("café \uD83D\uDE00"))
+    }
+
     @Test fun privateChatShowsNoWordsInTheList() {
         assertEquals("", Logic.secureSnippet(true, "It is a surprise."))
         assertEquals("On my way", Logic.secureSnippet(false, "On my way"))

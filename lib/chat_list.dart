@@ -20,18 +20,21 @@ import 'when.dart';
 
 /// The rows of the chat list: pinned chats first, then the rest, newest
 /// first. Text chats and secure chats are together in both parts. [query]
-/// also filters the secure ones.
+/// also filters the secure ones; [found]: the secure chats with it in an
+/// older message.
 List<Object> chatRows(
   List<ChatThread> texts,
   List<SecureChat> secure,
-  String query,
-) {
+  String query, {
+  Set<String> found = const {},
+}) {
   final q = query.trim().toLowerCase();
   final all = <Object>[
     ...texts,
     for (final c in secure)
       if (q.isEmpty ||
           c.title.toLowerCase().contains(q) ||
+          (!c.private && found.contains(c.id)) ||
           c.snippet.toLowerCase().contains(q))
         c,
   ];
@@ -182,14 +185,20 @@ List<ChatThread> pinnedFirst(List<ChatThread> all) => [
     if (!t.pinned) t,
 ];
 
-/// The chats whose name, number or last text has [query] in it.
-List<ChatThread> filterThreads(List<ChatThread> all, String query) {
+/// The chats whose name, number or last text has [query] in it, and the
+/// chats in [found]: the ones with it in an older text.
+List<ChatThread> filterThreads(
+  List<ChatThread> all,
+  String query, {
+  Set<int> found = const {},
+}) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return all;
   final digits = q.replaceAll(RegExp(r'[^0-9]'), '');
   return [
     for (final t in all)
-      if (t.title.toLowerCase().contains(q) ||
+      if (found.contains(t.id) ||
+          t.title.toLowerCase().contains(q) ||
           // A group with a name is still found by its people.
           t.names.any((n) => n.toLowerCase().contains(q)) ||
           t.snippet.toLowerCase().contains(q) ||
@@ -228,6 +237,15 @@ class _ChatListScreenState extends State<ChatListScreen> {
   List<ChatThread>? _threads;
   String? _error;
   String _query = '';
+
+  /// The chats with the searched words [_foundFor] in any text.
+  Set<int> _foundTexts = const {};
+  Set<String> _foundSecure = const {};
+  String _foundFor = '';
+
+  /// A search of every text waits for the person to stop typing, or runs.
+  bool _searching = false;
+  Timer? _searchWait;
   int _waiting = 0;
   bool _knowsOwnNumber = true;
   bool _fetching = false;
@@ -280,6 +298,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
     _changes?.cancel();
     _launches?.cancel();
     _secureChanges?.cancel();
+    _searchWait?.cancel();
     super.dispose();
   }
 
@@ -491,6 +510,54 @@ class _ChatListScreenState extends State<ChatListScreen> {
       ),
       onPressed: _openSettings,
     );
+  }
+
+  /// The person types in the search box: names and last texts match at
+  /// once, and every older text after a short stop.
+  void _search(String query) {
+    _searchWait?.cancel();
+    final words = query.trim();
+    // One letter is in almost every chat.
+    final searchesTexts = words.length >= 2;
+    setState(() {
+      _query = query;
+      _searching = searchesTexts;
+      // More letters only take chats away, so what was found stays until
+      // the new answer.
+      final sameStart = _foundFor.isNotEmpty && words.startsWith(_foundFor);
+      if (!searchesTexts || !sameStart) {
+        _foundTexts = const {};
+        _foundSecure = const {};
+        _foundFor = '';
+      }
+    });
+    if (searchesTexts) {
+      _searchWait = Timer(
+        const Duration(milliseconds: 300),
+        () => _searchTexts(words),
+      );
+    }
+  }
+
+  /// Find the chats with [words] in any of their texts.
+  Future<void> _searchTexts(String words) async {
+    var texts = const <int>{};
+    var secure = const <String>{};
+    try {
+      texts = await widget.api.chatsWithWords(words);
+    } catch (_) {
+      // The names and last texts still match.
+    }
+    try {
+      secure = await widget.secure?.chatsWithWords(words) ?? const {};
+    } catch (_) {}
+    if (!mounted || _query.trim() != words) return;
+    setState(() {
+      _foundTexts = texts;
+      _foundSecure = secure;
+      _foundFor = words;
+      _searching = false;
+    });
   }
 
   /// The words in place of the list when the folder shows no chat.
@@ -1323,13 +1390,16 @@ class _ChatListScreenState extends State<ChatListScreen> {
   Widget build(BuildContext context) {
     final k = KevinColors.of(context);
     final all = _threads;
-    final shown = all == null ? null : filterThreads(all, _query);
+    final shown = all == null
+        ? null
+        : filterThreads(all, _query, found: _foundTexts);
     final every = shown == null
         ? null
         : chatRows(
             withPinOrder(shown, _pinOrder),
             secureWithPinOrder(_secureChats, _pinOrder),
             _query,
+            found: _foundSecure,
           );
     final rows = every == null
         ? null
@@ -1467,7 +1537,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 child: TextField(
-                  onChanged: (v) => setState(() => _query = v),
+                  onChanged: _search,
                   textInputAction: TextInputAction.search,
                   style: TextStyle(fontSize: 16, color: k.ink),
                   decoration: InputDecoration(
@@ -1516,7 +1586,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     : rows == null
                     ? const Center(child: CircularProgressIndicator())
                     : rows.isEmpty && archivedCount == 0
-                    ? _Note(_emptyWords(all!))
+                    ? _Note(
+                        _searching && !_more ? 'Looking' : _emptyWords(all!),
+                      )
                     : Listener(
                         // How far the finger went since it touched down: a
                         // hold that ends near where it began opens the menu,

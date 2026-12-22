@@ -82,6 +82,9 @@ class SecureBridge(private val context: Context, messenger: BinaryMessenger) :
             "signOut" -> run(result) { Secure.signOut(context); null }
             "chats" -> run(result) { Secure.chats() }
             "messages" -> run(result) { Secure.messages(room) }
+            "chatsWithWords" -> run(result) {
+                Secure.chatsWithWords((call.argument<String>("words") ?: "").trim())
+            }
             "front" -> { Secure.setFront(room.ifEmpty { null }); result.success(null) }
             "send" -> run(result) { Secure.send(room, call.argument<String>("body") ?: ""); null }
             "cancel" -> run(result) { Secure.cancel(room, call.argument<String>("id") ?: ""); null }

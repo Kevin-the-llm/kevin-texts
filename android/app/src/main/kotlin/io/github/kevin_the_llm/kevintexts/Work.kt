@@ -21,6 +21,9 @@ object Work {
     val first: ExecutorService = Executors.newSingleThreadExecutor()
     val read: ExecutorService = Executors.newSingleThreadExecutor()
 
+    /** Searching every text. It can take a while on a phone with years of texts. */
+    val search: ExecutorService = Executors.newSingleThreadExecutor()
+
     /** Getting a shared or picked picture or video ready. A video takes many seconds. */
     val media: ExecutorService = Executors.newSingleThreadExecutor()
 }

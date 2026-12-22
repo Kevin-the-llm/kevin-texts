@@ -120,6 +120,16 @@ class FakeTexts implements TextsApi {
     ];
   }
 
+  /// As TextStore.threadsWithWords on the phone.
+  @override
+  Future<Set<int>> chatsWithWords(String words) async => {
+    for (final chat in texts.entries)
+      if (chat.value.any(
+        (text) => text.body.toLowerCase().contains(words.toLowerCase()),
+      ))
+        chat.key,
+  };
+
   /// Saved reaction links, by chat.
   final links = <int, Map<String, String>>{};
   @override

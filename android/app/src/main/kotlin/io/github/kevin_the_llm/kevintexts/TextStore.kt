@@ -419,6 +419,49 @@ class TextStore(private val context: Context) {
         return out
     }
 
+    /** The chats with [words] in any of their texts, also old ones. */
+    fun threadsWithWords(words: String): Set<Long> {
+        val pattern = arrayOf(Logic.likePattern(words))
+        val threads = HashSet<Long>()
+        cr.query(Telephony.Sms.CONTENT_URI,
+            arrayOf(Telephony.Sms.THREAD_ID, Telephony.Sms.BODY),
+            Telephony.Sms.BODY + " LIKE ? ESCAPE '\\'", pattern, null)?.use { c ->
+            while (c.moveToNext()) {
+                val body = c.getString(1) ?: continue
+                if (body.contains(words, ignoreCase = true)) threads.add(c.getLong(0))
+            }
+        }
+        threads.addAll(threadsOfMms(mmsWithWords(words, pattern)))
+        return threads
+    }
+
+    /** The picture and group texts with [words] in them. */
+    private fun mmsWithWords(words: String, pattern: Array<String>): Set<Long> {
+        val found = HashSet<Long>()
+        cr.query(Uri.parse("content://mms/part"),
+            arrayOf(Telephony.Mms.Part.MSG_ID, Telephony.Mms.Part.TEXT),
+            Telephony.Mms.Part.CONTENT_TYPE + " = 'text/plain' AND " +
+                Telephony.Mms.Part.TEXT + " LIKE ? ESCAPE '\\'", pattern, null)?.use { c ->
+            while (c.moveToNext()) {
+                val text = c.getString(1) ?: continue
+                if (text.contains(words, ignoreCase = true)) found.add(c.getLong(0))
+            }
+        }
+        return found
+    }
+
+    /** The chats that the picture and group texts [ids] are in. */
+    private fun threadsOfMms(ids: Set<Long>): Set<Long> {
+        val threads = HashSet<Long>()
+        for (chunk in ids.chunked(500)) {
+            cr.query(Telephony.Mms.CONTENT_URI, arrayOf(Telephony.Mms.THREAD_ID),
+                Telephony.Mms._ID + " IN (" + chunk.joinToString(",") + ")", null, null)?.use { c ->
+                while (c.moveToNext()) threads.add(c.getLong(0))
+            }
+        }
+        return threads
+    }
+
     /** The newest unread texts that came in on a thread, oldest first. */
     fun unread(threadId: Long, limit: Int): List<StoredText> {
         val id = arrayOf(threadId.toString())

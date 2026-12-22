@@ -119,6 +119,8 @@ void main() {
     expect(find.text('Sam Ortiz'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'zebra');
+    // The older texts are searched after a short stop in the typing.
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(find.text('No chat has those words.'), findsOneWidget);
   });
@@ -982,5 +984,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.threadsAsked, isEmpty);
     expect(api.openThread, 7);
+  });
+
+  testWidgets('the search finds words in an older text of a chat', (
+    tester,
+  ) async {
+    final api = FakeTexts()
+      ..threadList = [
+        thread(1, 'Sam Ortiz', 'OK, thanks'),
+        thread(2, 'Mom', 'Call me when you can.'),
+      ]
+      ..texts = {
+        1: [text(1, 'About the kitchen TAP'), text(2, 'OK, thanks')],
+        2: [text(3, 'Call me when you can.')],
+      };
+    await tester.pumpWidget(app(ChatListScreen(api: api, now: now)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'tap');
+    await tester.pump();
+    expect(find.text('Looking'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Sam Ortiz'), findsOneWidget);
+    expect(find.text('Mom'), findsNothing);
+    // The chats that were found do not stay for other words.
+    await tester.enterText(find.byType(TextField), 'zebra');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('Sam Ortiz'), findsNothing);
+    expect(find.text('No chat has those words.'), findsOneWidget);
   });
 }
