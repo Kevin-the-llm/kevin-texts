@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'builder.dart';
+import 'drafts.dart';
 import 'group_details.dart';
 import 'kevin.dart';
 import 'kevin_api.dart';
@@ -356,7 +357,22 @@ class _SecureChatScreenState extends State<SecureChatScreen>
   String get _draftKey => 's:${chat.id}';
 
   /// The words not sent yet. A secure chat takes no pictures.
-  UnsentDraft _takeUnsent() => UnsentDraft(_box.text, const []);
+  UnsentDraft _takeUnsent() {
+    _draft.handOver();
+    return UnsentDraft(_box.text, const []);
+  }
+
+  late final _draft = DraftKeeper(widget.texts, _draftKey, _box);
+
+  /// Put the kept words in the box. That is not the person typing, so the
+  /// others in the chat see no typing dots for it.
+  Future<void> _fillDraft() async {
+    _box.removeListener(_typed);
+    await _draft.start();
+    if (!mounted) return;
+    _box.addListener(_typed);
+    setState(() {});
+  }
 
   @override
   void initState() {
@@ -387,6 +403,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
   /// The chat is open to the person: tell the phone, and get the messages.
   void _show() {
     widget.api.setFront(_front ? chat.id : null).catchError((_) {});
+    _fillDraft();
     _load();
   }
 
@@ -424,6 +441,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final front = state == AppLifecycleState.resumed;
+    if (!front) _draft.save();
     // The phone's own "prove it is you" question covers the app for a
     // moment. That is not the person leaving, so nothing locks here. But
     // keep track of "in front": if the person did leave (Home), the return
@@ -478,6 +496,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     if (_iType) widget.api.setTyping(chat.id, false).catchError((_) {});
     if (!newer) widget.api.close(chat.id).catchError((_) {});
     if (_private) ScreenHide.release(widget.texts.setSecure);
+    _draft.close();
     _box.dispose();
     super.dispose();
   }

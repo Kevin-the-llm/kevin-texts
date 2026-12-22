@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'drafts.dart';
 import 'group_details.dart';
 import 'kevin.dart';
 import 'kevin_ask.dart';
@@ -185,15 +186,23 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// caller's: this screen no longer drops them when it closes.
   /// (A method: two tear-offs of it from one screen are equal.)
   UnsentDraft _takeUnsent() {
+    _draft?.handOver();
     final draft = UnsentDraft(_box.text, List.of(_picked));
     _picked.clear();
     return draft;
   }
 
+  /// Keeps the typed words. Null when they are from a private chat: kept
+  /// here, a Kevin button could read them on a later visit.
+  DraftKeeper? _draft;
+
   @override
   void initState() {
     super.initState();
     _box.text = widget.draft ?? '';
+    if (!widget.kevinOff) {
+      _draft = DraftKeeper(widget.api, _draftKey, _box)..start();
+    }
     _picked.addAll(widget.pictures);
     openDrafts[_draftKey] = _takeUnsent;
     _box.addListener(() => setState(() {}));
@@ -283,6 +292,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     // A video copy for the player stays no longer than the chat is open.
     widget.api.forgetVideoCopies().catchError((_) {});
+    _draft?.close();
     _box.dispose();
     super.dispose();
   }
@@ -290,6 +300,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final front = state == AppLifecycleState.resumed;
+    if (!front) _draft?.save();
     // Choosing a picture opens another app. The chat is still "open".
     if (_inPicker && !front) return;
     if (front) _inPicker = false;

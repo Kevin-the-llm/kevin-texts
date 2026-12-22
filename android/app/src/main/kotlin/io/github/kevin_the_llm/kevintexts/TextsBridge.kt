@@ -238,6 +238,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     nameGroup(thread, null)
                     ChatShortcuts(activity.applicationContext).remove(thread)
                     ReactionLinks(activity).clear(thread)
+                    Drafts(activity).set("t:$thread", null)
                     TextStore(activity).deleteThread(thread)
                     Notifier(activity).cancel(thread)
                     ChatShortcuts(activity.applicationContext).showRecent()
@@ -308,6 +309,19 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     Work.thread.execute { Notifier(app).refreshThreads() }
                 }
                 result.success(null)
+            }
+            // Both on one thread, so a read never comes before an earlier save.
+            "draft" -> {
+                val chatKey = call.argument<String>("chat") ?: ""
+                background(result, Work.read) { Drafts(activity).of(chatKey) }
+            }
+            "setDraft" -> {
+                val chatKey = call.argument<String>("chat") ?: ""
+                val words = call.argument<String>("words")
+                background(result, Work.read) {
+                    Drafts(activity).set(chatKey, words)
+                    null
+                }
             }
             "claimSpam" -> {
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()
