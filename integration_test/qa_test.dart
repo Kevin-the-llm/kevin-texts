@@ -10,6 +10,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:kevintexts/main.dart' as app;
 import 'package:material_ui/material_ui.dart';
 
+import '../test/tooltip_finder.dart';
+
 const _server = String.fromEnvironment('QA_KEVIN');
 const _email = String.fromEnvironment('QA_KEVIN_EMAIL');
 const _password = String.fromEnvironment('QA_KEVIN_PASSWORD');
@@ -19,6 +21,33 @@ const _password = String.fromEnvironment('QA_KEVIN_PASSWORD');
 const _normalText = 'Hi, this is Sam about the kitchen tap';
 const _scamText = 'You won a prize! Claim it now';
 const _modelAnswer = 'QA answer.';
+
+/// The words on the screen, so a failed run says where it stopped.
+String _wordsOnScreen() {
+  final words = <String>[];
+  for (final element in find.byWidgetPredicate((_) => true).evaluate()) {
+    final widget = element.widget;
+    if (widget is Text && widget.data != null) words.add(widget.data!);
+    if (widget is SelectableText && widget.data != null) {
+      words.add(widget.data!);
+    }
+  }
+  return words.join(' | ');
+}
+
+/// Lets the app run for [time]. Another app's screen on top stops this app's
+/// drawing, and then a plain pump waits until the whole test times out.
+Future<void> _pump(WidgetTester tester, Duration time) async {
+  await tester
+      .pump(time)
+      .timeout(
+        const Duration(seconds: 30),
+        onTimeout: () => fail(
+          'The app stopped drawing. Is another screen on top of it? '
+          'It showed: ${_wordsOnScreen()}',
+        ),
+      );
+}
 
 /// Waits until [finder] finds something, and fails with its name if it
 /// never does. Not pumpAndSettle, which fails while a spinner turns.
@@ -30,9 +59,12 @@ Future<void> _waitFor(
   final deadline = DateTime.now().add(timeout);
   while (finder.evaluate().isEmpty) {
     if (DateTime.now().isAfter(deadline)) {
-      fail('Not on the screen after ${timeout.inSeconds} seconds: $finder');
+      fail(
+        'Not on the screen after ${timeout.inSeconds} seconds: $finder. '
+        'It shows: ${_wordsOnScreen()}',
+      );
     }
-    await tester.pump(const Duration(milliseconds: 200));
+    await _pump(tester, const Duration(milliseconds: 200));
   }
 }
 
@@ -43,23 +75,23 @@ Future<void> _waitUntilGone(WidgetTester tester, Finder finder) async {
     if (DateTime.now().isAfter(deadline)) {
       fail('Still on the screen after 60 seconds: $finder');
     }
-    await tester.pump(const Duration(milliseconds: 200));
+    await _pump(tester, const Duration(milliseconds: 200));
   }
 }
 
 Future<void> _tapWhenShown(WidgetTester tester, Finder finder) async {
   await _waitFor(tester, finder);
   await tester.ensureVisible(finder.first);
-  await tester.pump(const Duration(milliseconds: 500));
+  await _pump(tester, const Duration(milliseconds: 500));
   await tester.tap(finder.first);
-  await tester.pump(const Duration(milliseconds: 500));
+  await _pump(tester, const Duration(milliseconds: 500));
 }
 
 /// Goes back to the chat list from a screen on top of it.
 Future<void> _goBack(WidgetTester tester) async {
   await tester.binding.handlePopRoute();
   await _waitFor(tester, find.widgetWithText(TextField, 'Search chats'));
-  await tester.pump(const Duration(seconds: 1));
+  await _pump(tester, const Duration(seconds: 1));
 }
 
 Future<void> _checkTexts(WidgetTester tester) async {
@@ -111,7 +143,7 @@ Future<void> _askKevin(WidgetTester tester) async {
   final messageBox = find.widgetWithText(TextField, 'Ask Kevin');
   await _waitFor(tester, messageBox);
   await tester.enterText(messageBox, 'Hello from the QA test');
-  await _tapWhenShown(tester, find.byTooltip('Send to Kevin'));
+  await _tapWhenShown(tester, findTooltip('Send to Kevin'));
   await _waitFor(tester, find.textContaining(_modelAnswer));
   await _goBack(tester);
 }
