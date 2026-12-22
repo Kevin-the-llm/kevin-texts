@@ -26,6 +26,13 @@ String initials(String name) {
   return (words[0].characters.first + words[1].characters.first).toUpperCase();
 }
 
+/// A quiet count: soft colours, so it does not look like unread texts.
+/// The dark theme's own peach is too close to the card behind it.
+Color quietCountColor(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? const Color(0xFF5A4036)
+    : KevinColors.of(context).peach;
+
 /// The round picture of a person or a group: letters on a soft colour. The
 /// colour comes from [seed] (the phone number), so it stays the same.
 class Avatar extends StatelessWidget {

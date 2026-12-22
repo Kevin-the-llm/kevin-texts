@@ -40,7 +40,9 @@ for reading, changing and building the app and its servers.
 - **Archive.** Swipe a chat, or press and hold it and tap Archive. A new
   message that comes in brings it back for good (the app compares unread
   counts, not times: the phone moves a chat's time without a new message).
-  Archived chats are at the end of the list.
+  Archived chats are at the end of the list and at the top of Settings.
+- **Spam & blocked.** At the top of Settings. The settings button shows how
+  many chats in it have new texts since you last looked there.
 - **Spam protection** (off until you turn it on in Settings). See below.
 - **Reactions.** Press and hold a text and pick an emoji. It goes out as
   a short text in the iPhone pattern (`Liked “…”`), which Google Messages

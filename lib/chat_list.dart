@@ -301,6 +301,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
       });
       await _repairSpam(threads);
       _leaveArchive(threads);
+      _refreshSpamSeen(threads);
       _scanAhead(threads);
     } catch (_) {
       if (mounted && mine == _loads) {
@@ -394,16 +395,71 @@ class _ChatListScreenState extends State<ChatListScreen> {
     return _Folder.chats;
   }
 
-  /// The menu at the top of the chats, as in Google Messages.
-  Widget _folderMenu(KevinColors k) => PopupMenuButton<_Folder>(
-    tooltip: 'More options',
-    icon: Icon(Icons.more_vert, color: k.ink),
-    onSelected: (folder) => setState(() => _folder = folder),
-    itemBuilder: (_) => const [
-      PopupMenuItem(value: _Folder.archived, child: Text('Archived')),
-      PopupMenuItem(value: _Folder.spam, child: Text('Spam & blocked')),
-    ],
-  );
+  /// What the person saw in "Spam & blocked" (see spamSeenSetting). Null
+  /// until it is read: then nothing counts as new.
+  Map<int, int>? _spamSeen;
+
+  /// How many chats in "Spam & blocked" have texts the person did not see.
+  int get _newSpam {
+    final seen = _spamSeen;
+    if (seen == null) return 0;
+    return newSpamCount(spamUnread(_threads ?? const [], _spamMarks), seen);
+  }
+
+  /// Bring [_spamSeen] up to date with the full list of [threads]. The first
+  /// time, all spam that is there already counts as seen.
+  Future<void> _refreshSpamSeen(List<ChatThread> threads) async {
+    try {
+      // Not _loadSpamMarks: it hides an error, and with no marks all that
+      // was seen would be forgotten.
+      final marks = await widget.api.spamMarks();
+      final saved = await widget.api.setting(spamSeenSetting);
+      if (!mounted) return;
+      final before = _spamSeen ?? parseSpamSeen(saved);
+      final unread = spamUnread(threads, marks);
+      final looking = before == null || _folder == _Folder.spam;
+      final seen = looking ? unread : lowerSpamSeen(before, unread);
+      setState(() => _spamSeen = seen);
+      final value = spamSeenValue(seen);
+      if (value != saved) await widget.api.setSetting(spamSeenSetting, value);
+    } catch (_) {
+      // Only the count: the next load tries again.
+    }
+  }
+
+  /// Show "Spam & blocked": all that is in it now counts as seen.
+  void _openSpam() {
+    final unread = spamUnread(_threads ?? const [], _spamMarks);
+    final seen = {...?_spamSeen, ...unread};
+    setState(() {
+      _folder = _Folder.spam;
+      _spamSeen = seen;
+    });
+    widget.api
+        .setSetting(spamSeenSetting, spamSeenValue(seen))
+        .catchError((_) {});
+  }
+
+  /// Settings, with a quiet count of new spam on it.
+  Widget _settingsButton(KevinColors k) {
+    final newSpam = _newSpam;
+    return IconButton(
+      tooltip: newSpam == 0
+          ? 'Settings'
+          : 'Settings. $newSpam new in Spam & blocked',
+      icon: Badge(
+        isLabelVisible: newSpam > 0,
+        backgroundColor: quietCountColor(context),
+        textColor: k.chipInk,
+        largeSize: 20,
+        offset: const Offset(10, -10),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+        label: ExcludeSemantics(child: Text('$newSpam')),
+        child: Icon(Icons.settings_outlined, color: k.ink),
+      ),
+      onPressed: _openSettings,
+    );
+  }
 
   /// The words in place of the list when the folder shows no chat.
   String _emptyWords(List<ChatThread> all) {
@@ -1221,6 +1277,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
           secure: widget.secure,
           onOwnNumber: _askOwnNumber,
           onArchived: () => setState(() => _folder = _Folder.archived),
+          newSpam: _newSpam,
+          onSpam: _openSpam,
         ),
       ),
     );
@@ -1320,15 +1378,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
                         ),
                       ),
                     ),
+                    if (_folder == _Folder.chats) _settingsButton(k),
                     // Kevin: one tap opens the talk with him, like the
                     // Gemini button in Google's texting app.
-                    if (_folder == _Folder.chats) _folderMenu(k),
-                    if (_folder == _Folder.chats)
-                      IconButton(
-                        tooltip: 'Settings',
-                        icon: Icon(Icons.settings_outlined, color: k.ink),
-                        onPressed: _openSettings,
-                      ),
                     if (_k != null && _folder == _Folder.chats)
                       IconButton(
                         tooltip: switch (_kevin) {

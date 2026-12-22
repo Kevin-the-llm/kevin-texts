@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'kevin.dart';
 import 'kevin_screens.dart';
 import 'look.dart';
+import 'parts.dart' show quietCountColor;
 import 'secure.dart';
 import 'secure_screens.dart';
 import 'spam.dart';
@@ -25,6 +26,8 @@ class SettingsScreen extends StatefulWidget {
     this.secure,
     required this.onOwnNumber,
     required this.onArchived,
+    required this.onSpam,
+    this.newSpam = 0,
   });
   final TextsApi api;
   final Kevin? kevin;
@@ -35,6 +38,10 @@ class SettingsScreen extends StatefulWidget {
 
   /// Show the archived chats.
   final VoidCallback onArchived;
+
+  /// Show "Spam & blocked", and how many chats in it are new.
+  final VoidCallback onSpam;
+  final int newSpam;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -369,6 +376,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _look();
   }
 
+  /// The chats that are not on the main page, first, as in Google Messages.
+  Widget _folders(KevinColors k) => Card(
+    margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+    elevation: 0,
+    color: k.card,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(20),
+      side: BorderSide(color: k.edge),
+    ),
+    child: Column(
+      children: [
+        ListTile(
+          leading: const Icon(Icons.archive_outlined),
+          title: const Text('Archived'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _showFolder(widget.onArchived),
+        ),
+        ListTile(
+          leading: const Icon(Icons.report_outlined),
+          title: const Text('Spam & blocked'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.newSpam > 0) _newSpamCount(k),
+              const Icon(Icons.chevron_right),
+            ],
+          ),
+          onTap: () => _showFolder(widget.onSpam),
+        ),
+      ],
+    ),
+  );
+
+  Widget _newSpamCount(KevinColors k) => Container(
+    margin: const EdgeInsets.only(right: 12),
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      color: quietCountColor(context),
+      borderRadius: BorderRadius.circular(99),
+    ),
+    child: Text(
+      '${widget.newSpam} new',
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w800,
+        color: k.chipInk,
+      ),
+    ),
+  );
+
+  /// The chat list shows the folder, so Settings closes first.
+  void _showFolder(VoidCallback show) {
+    Navigator.of(context).pop();
+    show();
+  }
+
   @override
   Widget build(BuildContext context) {
     final k = KevinColors.of(context);
@@ -393,6 +457,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
+          _folders(k),
           if (widget.kevin != null) ...[
             head('Kevin'),
             _switch(
@@ -542,14 +607,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onTap: () async {
               await widget.onOwnNumber();
               _look();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.archive_outlined),
-            title: const Text('Archived chats'),
-            onTap: () {
-              Navigator.of(context).pop();
-              widget.onArchived();
             },
           ),
           ListTile(

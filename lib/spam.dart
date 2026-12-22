@@ -80,6 +80,64 @@ Future<void> putInSpam(TextsApi api, int threadId) async {
 /// for sure, or blocked with "Mark as spam".
 bool isInSpamFolder(String? mark) => mark == 'confirmed' || mark == 'blocked';
 
+/// The setting that remembers what the person saw in "Spam & blocked": each
+/// chat's unread count when they last looked there, as "id:count,id:count".
+const spamSeenSetting = 'spam_seen';
+
+/// The saved [spamSeenSetting] as chat id to unread count. Null: never saved.
+Map<int, int>? parseSpamSeen(String? value) {
+  if (value == null) return null;
+  final seen = <int, int>{};
+  for (final entry in value.split(',')) {
+    final parts = entry.split(':');
+    if (parts.length != 2) continue;
+    final threadId = int.tryParse(parts[0]);
+    final unread = int.tryParse(parts[1]);
+    if (threadId != null && unread != null) seen[threadId] = unread;
+  }
+  return seen;
+}
+
+/// [seen] in the form [parseSpamSeen] reads. A chat with no unread texts is
+/// left out: a missing chat counts as 0, and the value stays short.
+String spamSeenValue(Map<int, int> seen) {
+  final entries = <String>[];
+  for (final entry in seen.entries) {
+    if (entry.value > 0) entries.add('${entry.key}:${entry.value}');
+  }
+  return entries.join(',');
+}
+
+/// The unread count of each chat of [threads] in "Spam & blocked".
+Map<int, int> spamUnread(List<ChatThread> threads, Map<int, String> marks) => {
+  for (final thread in threads)
+    if (isInSpamFolder(marks[thread.id])) thread.id: thread.unread,
+};
+
+/// How many chats have more unread texts than when the person last looked.
+/// Counts, not times, as in the archive: the phone moves a chat's time
+/// without a new message.
+int newSpamCount(Map<int, int> unread, Map<int, int> seen) {
+  var count = 0;
+  for (final entry in unread.entries) {
+    if (entry.value > (seen[entry.key] ?? 0)) count++;
+  }
+  return count;
+}
+
+/// [seen] after a fresh look at the [unread] counts. A chat the person read
+/// goes down to its new count, so the next text in it counts as new. Chats
+/// that left the folder are forgotten.
+Map<int, int> lowerSpamSeen(Map<int, int> seen, Map<int, int> unread) {
+  final lowered = <int, int>{};
+  for (final entry in unread.entries) {
+    final before = seen[entry.key];
+    if (before == null) continue;
+    lowered[entry.key] = before < entry.value ? before : entry.value;
+  }
+  return lowered;
+}
+
 /// "Not spam": the chat leaves "Spam & blocked" for the main list, it
 /// notifies again, and Kevin does not check it again. A number that "Mark
 /// as spam" blocked is unblocked. Gives true if it unblocked [number].
