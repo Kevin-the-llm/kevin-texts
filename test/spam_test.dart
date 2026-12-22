@@ -38,9 +38,9 @@ Widget chat(
   ),
 );
 
-/// Opens "Spam & blocked" from the menu at the top of the chat list.
+/// Opens "Spam & blocked" from the top of Settings.
 Future<void> openSpamFolder(WidgetTester tester) async {
-  await tester.tap(findTooltip('More options'));
+  await tester.tap(find.byIcon(Icons.settings_outlined));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Spam & blocked'));
   await tester.pumpAndSettle();
@@ -519,6 +519,74 @@ void main() {
     expect(find.text('Ann'), findsNothing);
   });
 
+  /// The chat list with one spam chat that has [unread] unread texts.
+  FakeTexts oneSpamChat({required int unread, String? seen}) => FakeTexts()
+    ..threadList = [
+      thread(1, 'Ann', 'hi', unread: 1),
+      thread(2, '+15550102', 'You won', unread: unread),
+    ]
+    ..archive['t:2'] = spamArchived
+    ..settings.addAll({'spam.2': 'confirmed', spamSeenSetting: ?seen});
+
+  testWidgets('spam count: new spam shows on Settings until the folder is '
+      'opened, and a later text shows it again', (tester) async {
+    final api = oneSpamChat(unread: 2, seen: '');
+    await tester.pumpWidget(app(ChatListScreen(api: api, now: now)));
+    await tester.pumpAndSettle();
+    expect(findTooltip('Settings. 1 new in Spam & blocked'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('1 new'), findsOneWidget);
+    await tester.tap(find.text('Spam & blocked'));
+    await tester.pumpAndSettle();
+    expect(find.text('+15550102'), findsOneWidget);
+    expect(api.settings[spamSeenSetting], '2:2');
+    await tester.tap(findTooltip('Back to the chats'));
+    await tester.pumpAndSettle();
+    expect(findTooltip('Settings'), findsOneWidget);
+    api.threadList = [thread(2, '+15550102', 'Last chance', unread: 3)];
+    api.change();
+    await tester.pumpAndSettle();
+    expect(findTooltip('Settings. 1 new in Spam & blocked'), findsOneWidget);
+  });
+
+  testWidgets('spam count: spam from before the count existed is not new', (
+    tester,
+  ) async {
+    final api = oneSpamChat(unread: 2);
+    await tester.pumpWidget(app(ChatListScreen(api: api, now: now)));
+    await tester.pumpAndSettle();
+    expect(findTooltip('Settings'), findsOneWidget);
+    expect(api.settings[spamSeenSetting], '2:2');
+  });
+
+  testWidgets('Settings: Archived opens the archived chats', (tester) async {
+    final api = FakeTexts()
+      ..threadList = [thread(1, 'Ann', 'hi'), thread(4, 'Bob', 'old news')]
+      ..archive['t:4'] = 0;
+    await tester.pumpWidget(app(ChatListScreen(api: api, now: now)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archived'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bob'), findsOneWidget);
+    expect(find.text('Ann'), findsNothing);
+  });
+
+  test('spam count: a chat the person read is new again with one text', () {
+    final seen = lowerSpamSeen({2: 3, 5: 1}, {2: 0});
+    expect(seen, {2: 0});
+    expect(newSpamCount({2: 1}, seen), 1);
+  });
+
+  test('spam count: the saved counts come back as they were', () {
+    expect(parseSpamSeen(null), isNull);
+    expect(parseSpamSeen(''), isEmpty);
+    expect(parseSpamSeen(spamSeenValue({2: 3, 5: 1})), {2: 3, 5: 1});
+    expect(spamSeenValue({2: 3, 5: 0}), '2:3');
+  });
+
   testWidgets('spam folder: says so when it is empty', (tester) async {
     final api = FakeTexts()..threadList = [thread(1, 'Ann', 'hi')];
     await tester.pumpWidget(app(ChatListScreen(api: api, now: now)));
@@ -782,7 +850,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(findTooltip('Settings'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Turn this off and on again'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('Turn this off and on again'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
   });
 
   testWidgets('list: nothing goes to Kevin ahead of time when spam '
@@ -1029,6 +1101,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(findTooltip('Settings'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Spam protection'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Spam protection'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Spam protection'));
     await tester.pumpAndSettle();
     expect(find.text('Turn on spam protection?'), findsOneWidget);
@@ -1089,7 +1168,7 @@ void main() {
     final api = FakeTexts();
     await tester.pumpWidget(
       app(
-        SettingsScreen(api: api, onOwnNumber: () async {}, onArchived: () {}),
+        SettingsScreen(api: api, onOwnNumber: () async {}, onArchived: () {}, onSpam: () {}),
       ),
     );
     final row = find.byKey(const Key('blocked-numbers'));
@@ -1597,6 +1676,7 @@ void main() {
             kevin: kevin,
             onOwnNumber: () async {},
             onArchived: () {},
+            onSpam: () {},
           ),
         ),
       );
@@ -1630,6 +1710,7 @@ void main() {
             kevin: kevin,
             onOwnNumber: () async {},
             onArchived: () {},
+            onSpam: () {},
           ),
         ),
       );
@@ -1680,6 +1761,7 @@ void main() {
             kevin: kevin,
             onOwnNumber: () async {},
             onArchived: () {},
+            onSpam: () {},
           ),
         ),
       );
@@ -1712,6 +1794,7 @@ void main() {
             kevin: kevin,
             onOwnNumber: () async {},
             onArchived: () {},
+            onSpam: () {},
           ),
         ),
       );
@@ -1742,6 +1825,7 @@ void main() {
             kevin: kevin,
             onOwnNumber: () async {},
             onArchived: () {},
+            onSpam: () {},
           ),
         ),
       );
@@ -1767,6 +1851,7 @@ void main() {
             kevin: FakeKevin(),
             onOwnNumber: () async {},
             onArchived: () {},
+            onSpam: () {},
           ),
         ),
       );
@@ -1787,6 +1872,7 @@ void main() {
             kevin: kevin,
             onOwnNumber: () async {},
             onArchived: () {},
+            onSpam: () {},
           ),
         ),
       );

@@ -15,6 +15,11 @@ class LogicTest {
         assertNull(Logic.numberKey("Verizon"))
     }
 
+    @Test fun onlyTheSpamSeenSettingMayBeLong() {
+        assertEquals(50_000, Logic.settingLimit(Logic.SPAM_SEEN))
+        assertEquals(200, Logic.settingLimit("theme"))
+    }
+
     @Test fun oldPictureNoticesAreNotFetched() {
         val now = 1_800_000_000_000L
         val day = 24 * 60 * 60L

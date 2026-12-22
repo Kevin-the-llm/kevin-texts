@@ -81,7 +81,7 @@ class AppSettings(context: Context) {
     fun set(key: String, value: String?) {
         if (!name.matches(key)) return
         val e = prefs.edit()
-        if (value == null) e.remove(key) else e.putString(key, value.take(200))
+        if (value == null) e.remove(key) else e.putString(key, value.take(Logic.settingLimit(key)))
         e.apply()
         val thread = key.removePrefix("spam.").toLongOrNull()
         if (key.startsWith("spam.") && thread != null) {

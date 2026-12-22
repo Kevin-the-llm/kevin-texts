@@ -28,6 +28,15 @@ object Logic {
     fun hiddenWordsTitle(title: String, maySpam: Boolean): String =
         if (maySpam) "Possible spam: $title" else title
 
+    /** What the person saw in "Spam & blocked" (spamSeenSetting in lib/spam.dart). */
+    const val SPAM_SEEN = "spam_seen"
+
+    /**
+     * The longest value a setting may have. [SPAM_SEEN] has an entry for
+     * each spam chat, so a short limit would cut off chats.
+     */
+    fun settingLimit(key: String): Int = if (key == SPAM_SEEN) 50_000 else 200
+
     /** How many tries a chat's spam check gets (spamTries in lib/spam.dart). */
     const val SPAM_TRIES = 3
 
