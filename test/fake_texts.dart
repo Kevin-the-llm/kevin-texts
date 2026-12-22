@@ -482,6 +482,15 @@ class FakeTexts implements TextsApi {
     return openGives;
   }
 
+  /// Each number the app gave the call app, and what the phone says.
+  final called = <String>[];
+  bool callAppOpens = true;
+  @override
+  Future<bool> openCallApp(String number) async {
+    called.add(number);
+    return callAppOpens;
+  }
+
   int waiting = 0;
   int fetches = 0;
   bool knowsOwnNumber = true;
