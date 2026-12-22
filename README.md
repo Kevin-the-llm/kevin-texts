@@ -34,6 +34,9 @@ for reading, changing and building the app and its servers.
 - **Group names.** In a group text, tap the three dots, then Group details,
   to give the group a name. It stays on this phone and only you see it. A
   group's notification has the group as its title and says who wrote.
+- **Calls.** In a plain text chat with one person, the phone button at the
+  top opens the phone's own call app with the number filled in. The call
+  starts when you tap call there.
 - **Archive.** Swipe a chat, or press and hold it and tap Archive. A new
   message that comes in brings it back for good (the app compares unread
   counts, not times: the phone moves a chat's time without a new message).
