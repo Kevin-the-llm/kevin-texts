@@ -224,7 +224,8 @@ class ChatListScreen extends StatefulWidget {
   State<ChatListScreen> createState() => _ChatListScreenState();
 }
 
-class _ChatListScreenState extends State<ChatListScreen> {
+class _ChatListScreenState extends State<ChatListScreen>
+    with WidgetsBindingObserver {
   List<ChatThread>? _threads;
   String? _error;
   String _query = '';
@@ -263,6 +264,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _changes = widget.api.changes.listen((_) => _load(), onError: (_) {});
     _launches = widget.api.launches.listen((_) => _launch());
     _secureChanges = widget.secure?.changes.listen(
@@ -277,6 +279,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _lookAgain?.cancel();
     _changes?.cancel();
     _launches?.cancel();
     _secureChanges?.cancel();
@@ -672,8 +676,31 @@ class _ChatListScreenState extends State<ChatListScreen> {
     _newSecure(private: pick == 'private');
   }
 
+  /// The app is in front, so the person can see the list.
+  bool _front = true;
+
+  /// The next look for a Kevin who is away.
+  Timer? _lookAgain;
+  static const _lookAgainAfter = Duration(seconds: 15);
+
+  /// The network can come back while the app is away, so look again.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final front = state == AppLifecycleState.resumed;
+    if (front == _front) return;
+    _front = front;
+    if (front) {
+      _findKevin();
+    } else {
+      _lookAgain?.cancel();
+    }
+  }
+
   /// Is Kevin in reach? Asked when the list opens, not for every new text.
+  /// While he is away, asked again and again, so the button is never wrong
+  /// for long after the network comes back.
   Future<void> _findKevin() async {
+    _lookAgain?.cancel();
     try {
       final off = await widget.api.setting(kevinOffSetting) == 'on';
       final buttons = parseKevinButtons(
@@ -694,7 +721,12 @@ class _ChatListScreenState extends State<ChatListScreen> {
     } catch (_) {
       state = KevinState.away;
     }
-    if (mounted) setState(() => _kevin = state);
+    if (!mounted) return;
+    setState(() => _kevin = state);
+    _lookAgain?.cancel();
+    if (_front && state == KevinState.away) {
+      _lookAgain = Timer(_lookAgainAfter, _findKevin);
+    }
   }
 
   Future<void> _openKevin() async {
