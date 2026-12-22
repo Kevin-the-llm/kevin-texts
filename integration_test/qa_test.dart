@@ -36,6 +36,17 @@ Future<void> _waitFor(
   }
 }
 
+/// Waits until [finder] finds nothing any more, and fails if it still does.
+Future<void> _waitUntilGone(WidgetTester tester, Finder finder) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 60));
+  while (finder.evaluate().isNotEmpty) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('Still on the screen after 60 seconds: $finder');
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+  }
+}
+
 Future<void> _tapWhenShown(WidgetTester tester, Finder finder) async {
   await _waitFor(tester, finder);
   await tester.ensureVisible(finder.first);
@@ -55,10 +66,7 @@ Future<void> _checkTexts(WidgetTester tester) async {
   await _waitFor(tester, find.textContaining(_scamText));
   await _tapWhenShown(tester, find.textContaining(_normalText));
   // In the chat, not the list: the list's search box is gone.
-  final searchBox = find.widgetWithText(TextField, 'Search chats');
-  while (searchBox.evaluate().isNotEmpty) {
-    await tester.pump(const Duration(milliseconds: 200));
-  }
+  await _waitUntilGone(tester, find.widgetWithText(TextField, 'Search chats'));
   await _waitFor(tester, find.textContaining(_normalText, findRichText: true));
   await _goBack(tester);
 }
