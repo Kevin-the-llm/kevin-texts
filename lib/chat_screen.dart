@@ -599,6 +599,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (mounted) Navigator.of(context).maybePop(true);
   }
 
+  /// The call button: only a plain chat with one number that can be called.
+  bool get _canCall =>
+      widget.kind == ChatKind.plain &&
+      widget.addresses.length == 1 &&
+      canBeCalled(widget.addresses.first);
+
+  Future<void> _call() async {
+    final opened = await widget.api.openCallApp(widget.addresses.first);
+    if (!opened) _say('No app on this phone can make a call.');
+  }
+
   /// "Mark as spam" in the menu: only a plain chat with one number.
   bool get _canMarkSpam =>
       widget.kind == ChatKind.plain && widget.addresses.length == 1;
@@ -944,6 +955,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               onPressed: _askKevin,
               icon: KevinScanMark(mark: _spamMark),
             ),
+          if (_canCall)
+            IconButton(
+              tooltip: 'Call',
+              onPressed: _call,
+              icon: const Icon(Icons.call_outlined),
+            ),
           if (_hasDetails)
             PopupMenuButton<String>(
               tooltip: 'More',
@@ -1242,6 +1259,15 @@ bool sameNumber(String a, String b) {
   if (x == y) return true;
   final (long, short) = x.length >= y.length ? (x, y) : (y, x);
   return short.length >= 7 && long.endsWith(short);
+}
+
+/// True if [address] is a phone number a person can call. Not an e-mail, a
+/// company name, or a short code of 5 or 6 digits: those only send texts.
+bool canBeCalled(String address) {
+  final onlyPhoneSigns = RegExp(r'^[0-9+() .-]+$').hasMatch(address);
+  if (!onlyPhoneSigns) return false;
+  final digits = address.replaceAll(RegExp(r'[^0-9]'), '');
+  return digits.length >= 7;
 }
 
 class _Bubble extends StatelessWidget {

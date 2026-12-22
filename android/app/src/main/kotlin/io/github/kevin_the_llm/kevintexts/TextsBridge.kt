@@ -266,6 +266,8 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             }
             "unlock" -> unlock(result)
             "openLink" -> result.success(openLink(call.argument<String>("url") ?: ""))
+            "openCallApp" ->
+                result.success(openCallApp(call.argument<String>("number") ?: ""))
             "setSecure" -> {
                 // A private chat is on the screen: screenshots and screen
                 // recordings of the app show black, and the recent-apps
@@ -519,6 +521,22 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         if (scheme != "http" && scheme != "https" && scheme != "geo") return false
         val intent = Intent(Intent.ACTION_VIEW, uri)
         if (scheme != "geo") intent.addCategory(Intent.CATEGORY_BROWSABLE)
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            false
+        }
+    }
+
+    /**
+     * Open the phone's own call app with [number] filled in. ACTION_DIAL
+     * needs no permission: the person starts the call there. False if the
+     * phone has no call app.
+     */
+    private fun openCallApp(number: String): Boolean {
+        if (number.isBlank()) return false
+        val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
         return try {
             activity.startActivity(intent)
             true

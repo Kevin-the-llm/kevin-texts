@@ -482,6 +482,10 @@ abstract interface class TextsApi {
   /// open it.
   Future<bool> openLink(String url);
 
+  /// Open the phone's own call app with [number] filled in. The person
+  /// starts the call there. False if the phone has no call app.
+  Future<bool> openCallApp(String number);
+
   /// The name the person gave a chat, or null. Groups and chats with one
   /// person alike.
   Future<String?> groupName(int threadId);
@@ -713,6 +717,18 @@ class Texts implements TextsApi {
     try {
       return await _methods.invokeMethod<bool>('openLink', {'url': url}) ??
           false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> openCallApp(String number) async {
+    try {
+      final opened = await _methods.invokeMethod<bool>('openCallApp', {
+        'number': number,
+      });
+      return opened ?? false;
     } catch (_) {
       return false;
     }
