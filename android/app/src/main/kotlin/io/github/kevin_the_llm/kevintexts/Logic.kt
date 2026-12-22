@@ -179,10 +179,10 @@ object Logic {
     /** The box takes 60 letters; one emoji can be many of these. */
     private const val GROUP_NAME_MAX = 240
 
-    /** A chat's title: the group's name, or the names of its people. The same
-     *  rule as ChatThread.title in lib/texts.dart. */
+    /** A chat's title: the name the person gave it, or the names of its
+     *  people. The same rule as ChatThread.title in lib/texts.dart. */
     fun chatTitle(groupName: String?, names: List<String>): String =
-        groupName?.takeIf { it.isNotBlank() && names.size > 1 } ?: names.joinToString(", ")
+        groupName?.takeIf { it.isNotBlank() } ?: names.joinToString(", ")
 
     /**
      * A key to match two ways of writing one phone number: its last 10

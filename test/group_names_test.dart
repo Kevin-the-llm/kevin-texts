@@ -142,24 +142,53 @@ void main() {
     expect(api.groupNames, {7: 'Soccer'});
   });
 
-  testWidgets('a chat with one person has no Group details', (tester) async {
-    final api = FakeTexts()..groupNames[7] = 'Old name';
-    await tester.pumpWidget(
-      app(
-        chat(
-          api,
-          title: 'Dana',
-          addresses: const ['+15550101'],
-          names: const ['Dana'],
-        ),
-      ),
-    );
+  ChatScreen oneOnOne(FakeTexts api) => chat(
+    api,
+    title: 'Dana',
+    addresses: const ['+15550101'],
+    names: const ['Dana'],
+  );
+
+  testWidgets('a chat with one person shows its name, and has no Group '
+      'details', (tester) async {
+    final api = FakeTexts()..groupNames[7] = 'Dana (work)';
+    await tester.pumpWidget(app(oneOnOne(api)));
     await tester.pumpAndSettle();
-    expect(find.text('Dana'), findsOneWidget);
-    expect(find.text('Old name'), findsNothing);
+    expect(find.text('Dana (work)'), findsOneWidget);
     await tester.tap(findTooltip('More'));
     await tester.pumpAndSettle();
     expect(find.text('Group details'), findsNothing);
+    expect(find.text('Rename chat'), findsOneWidget);
+  });
+
+  testWidgets('rename a chat with one person from the menu', (tester) async {
+    final api = FakeTexts();
+    await tester.pumpWidget(app(oneOnOne(api)));
+    await tester.pumpAndSettle();
+    await tester.tap(findTooltip('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename chat'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Only you see this name.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, ' Dana (work) ');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(api.groupNames, {7: 'Dana (work)'});
+    expect(find.text('Dana (work)'), findsOneWidget);
+  });
+
+  testWidgets('tapping the name of a chat with one person renames it; empty '
+      'shows the contact again', (tester) async {
+    final api = FakeTexts()..groupNames[7] = 'Dana (work)';
+    await tester.pumpWidget(app(oneOnOne(api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dana (work)'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '  ');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(api.groupNames, isEmpty);
+    expect(find.text('Dana'), findsOneWidget);
   });
 
   testWidgets('Group details has room with large letters and a small screen', (

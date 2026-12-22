@@ -398,7 +398,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         }
     }
 
-    /** Name a group chat (null: no name), everywhere its title shows. */
+    /** Name a chat (null: no name), everywhere its title shows. */
     private fun nameGroup(thread: Long, name: String?) {
         val app = activity.applicationContext
         val names = GroupNames(app)

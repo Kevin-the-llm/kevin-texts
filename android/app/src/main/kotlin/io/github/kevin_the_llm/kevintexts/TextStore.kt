@@ -45,7 +45,7 @@ data class ChatWho(
     /** The other people's phone numbers, and a name (or the number) for each. */
     val numbers: List<String>,
     val names: List<String>,
-    /** The name the person gave the group, if any. */
+    /** The name the person gave the chat, if any. A chat with one person can have one too. */
     val groupName: String?,
 ) {
     val group: Boolean get() = numbers.size > 1
@@ -77,7 +77,7 @@ class TextStore(private val context: Context) {
         val numbers = recipients(threadId)
         val contacts = Contacts(context)
         return ChatWho(threadId, numbers, numbers.map { contacts.nameFor(it) ?: it },
-            if (numbers.size > 1) GroupNames(context).of(threadId) else null)
+            GroupNames(context).of(threadId))
     }
 
     private fun rawRecipients(threadId: Long): List<String> {
@@ -591,7 +591,7 @@ class TextStore(private val context: Context) {
                     "count" to c.getInt(2),
                     "addresses" to addresses,
                     "names" to addresses.map { contacts.nameFor(it) ?: it },
-                    "groupName" to (if (addresses.size > 1) groupNames[id] else null),
+                    "groupName" to groupNames[id],
                     "snippet" to snippet,
                     "unread" to (unread[id] ?: 0),
                     "pinned" to pinned.contains(id),

@@ -86,7 +86,7 @@ class ChatThread {
   final int id;
   final DateTime date;
 
-  /// The name the person gave this group, if any. Only on this phone.
+  /// The name the person gave this chat, if any. Only on this phone.
   final String? groupName;
 
   /// The phone numbers in the chat. More than one for a group.
@@ -116,7 +116,8 @@ class ChatThread {
     groupName: groupName,
   );
 
-  /// The group's name, or the names of its people (Logic.chatTitle).
+  /// The name the person gave the chat, or the names of its people
+  /// (Logic.chatTitle).
   String get title =>
       groupName ?? (names.isEmpty ? 'No number' : names.join(', '));
 
@@ -481,10 +482,11 @@ abstract interface class TextsApi {
   /// open it.
   Future<bool> openLink(String url);
 
-  /// The name the person gave a group chat, or null.
+  /// The name the person gave a chat, or null. Groups and chats with one
+  /// person alike.
   Future<String?> groupName(int threadId);
 
-  /// Name a group chat, or take its name away (null). Only this phone knows
+  /// Name a chat, or take its name away (null). Only this phone knows
   /// the name. Gives the name as it was saved.
   Future<String?> setGroupName(int threadId, String? name);
 

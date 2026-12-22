@@ -247,12 +247,13 @@ class LogicTest {
         assertEquals(listOf(2L, 5L, 9L), Logic.reorderPins(listOf(5L, 2L, 9L), listOf(2L, 7L, 5L)))
     }
 
-    @Test fun aGroupShowsItsNameOrItsPeople() {
+    @Test fun aChatShowsItsNameOrItsPeople() {
         assertEquals("Family", Logic.chatTitle("Family", listOf("Mom", "Alex")))
         assertEquals("Mom, Alex", Logic.chatTitle(null, listOf("Mom", "Alex")))
         assertEquals("Mom, Alex", Logic.chatTitle("  ", listOf("Mom", "Alex")))
-        // One person is never a group, even with an old name saved.
-        assertEquals("Mom", Logic.chatTitle("Family", listOf("Mom")))
+        // A chat with one person can have a name of its own too.
+        assertEquals("Mom (work)", Logic.chatTitle("Mom (work)", listOf("Mom")))
+        assertEquals("Mom", Logic.chatTitle(null, listOf("Mom")))
         assertEquals("", Logic.chatTitle(null, emptyList()))
     }
 
