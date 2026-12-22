@@ -158,13 +158,16 @@ class Notifier(private val context: Context) {
         // Kevin's guess, and the person did not answer it yet.
         val maySpam = AppSettings(context).spamMark(threadId) == "spam"
         // The same as Google Messages: in a group the title is the group's
-        // name (or its people), and each text carries who wrote it.
-        val title = if (who.group) who.title else name
+        // name (or its people), and each text carries who wrote it. A chat
+        // with one person that the person named shows that name too.
+        val named = who.groupName != null
+        val title = if (who.group || named) who.title else name
         val people = LinkedHashMap<String, Person>()
         val style = NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
         if (who.group) style.setConversationTitle(title).setGroupConversation(true)
         // The phone shows "Possible spam: <name>".
         else if (maySpam) style.setConversationTitle("Possible spam")
+        else if (named) style.setConversationTitle(title)
         for (t in unread) {
             // One person can write from "+1 555..." and "555...": one face.
             val from = who.numbers.firstOrNull { Logic.sameNumber(it, t.address) } ?: t.address

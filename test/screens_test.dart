@@ -952,6 +952,26 @@ void main() {
     expect(api.openThread, 99);
   });
 
+  testWidgets('a named chat with one person does not rename that person in '
+      'a group', (tester) async {
+    final dana = ChatThread(
+      id: 1,
+      date: DateTime(2026, 11, 21, 16, 12),
+      addresses: const ['+15550101'],
+      names: const ['Dana'],
+      snippet: 'Hi',
+      unread: 0,
+      groupName: 'Dana (work)',
+    );
+    final api = FakeTexts()
+      ..threadList = [dana]
+      ..launch = const Launch(to: ['+15550101', '+15550102']);
+    await tester.pumpWidget(app(ChatListScreen(api: api, now: now)));
+    await tester.pumpAndSettle();
+    expect(find.text('Dana, +15550102'), findsOneWidget);
+    expect(find.textContaining('Dana (work)'), findsNothing);
+  });
+
   testWidgets('a widget whose chat is there opens it by its id', (
     tester,
   ) async {
