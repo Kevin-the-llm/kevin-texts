@@ -534,6 +534,41 @@ void main() {
     expect(findTooltip('Kevin (away from home)'), findsNothing);
   });
 
+  testWidgets('the Kevin button finds him again by itself', (tester) async {
+    final kevin = FakeKevin()..now = KevinState.away;
+    await tester.pumpWidget(
+      app(ChatListScreen(api: FakeTexts(), kevin: kevin, now: now)),
+    );
+    await tester.pumpAndSettle();
+    expect(findTooltip('Kevin (away from home)'), findsOneWidget);
+    // The network comes back while the person looks at the list.
+    kevin.now = KevinState.home;
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pumpAndSettle();
+    expect(findTooltip('Kevin'), findsOneWidget);
+  });
+
+  testWidgets('the Kevin button is right when the app comes to the front', (
+    tester,
+  ) async {
+    final kevin = FakeKevin();
+    await tester.pumpWidget(
+      app(ChatListScreen(api: FakeTexts(), kevin: kevin, now: now)),
+    );
+    await tester.pumpAndSettle();
+    for (final state in [KevinState.away, KevinState.home]) {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      kevin.now = state;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      final away = state == KevinState.away;
+      expect(
+        findTooltip('Kevin (away from home)'),
+        away ? findsOneWidget : findsNothing,
+      );
+    }
+  });
+
   testWidgets('the talk with Kevin sends the person\'s own words', (
     tester,
   ) async {

@@ -102,7 +102,8 @@ object Secure {
                 Vault(appContext).write(saved)
                 openEngine(appContext, saved)
                 saveEngine()
-                state = "away"
+                // The relay just answered the sign-in.
+                state = "home"
                 startListening()
                 SecureService.startIfSignedIn(appContext)
             } catch (e: Throwable) {
@@ -196,12 +197,16 @@ object Secure {
     /** One round: top up key packages, send what waits, fetch new mail. False to stop. */
     private suspend fun listenOnce(): Boolean {
         try {
-            gate.withLock {
-                topUpKeyPackages()
-                sendWaiting()
-            }
-            fetchAndOpen()
-            setState("home")
+            relayRound(
+                send = {
+                    gate.withLock {
+                        topUpKeyPackages()
+                        sendWaiting()
+                    }
+                },
+                answered = { setState("home") },
+                waitForMail = { fetchAndOpen() },
+            )
             return true
         } catch (e: RelayRefused) {
             if (e.status == 401) {
