@@ -245,6 +245,8 @@ class TextMessage {
     this.delivered = false,
     this.error = 0,
     this.parts = const [],
+    this.sentDate,
+    this.size = 0,
   });
 
   final int id, threadId;
@@ -268,6 +270,13 @@ class TextMessage {
   /// Why the phone did not send it ([whyNotSent]); 0 or -1 for no reason.
   final int error;
   final List<TextPart> parts;
+
+  /// When it left the sender's phone, if the phone knows. [date] is when it
+  /// came in here, or when the user wrote it.
+  final DateTime? sentDate;
+
+  /// A picture text's size in bytes; 0 if the phone does not know.
+  final int size;
 
   /// One name for this text in a list, different for a plain text and a
   /// picture text with the same [id].
@@ -294,6 +303,10 @@ class TextMessage {
         if (p is Map)
           TextPart(_int(p['id']), '${p['mime'] ?? ''}', '${p['name'] ?? ''}'),
     ],
+    sentDate: _int(m['sentDate']) > 0
+        ? DateTime.fromMillisecondsSinceEpoch(_int(m['sentDate']))
+        : null,
+    size: _int(m['size']),
   );
 }
 

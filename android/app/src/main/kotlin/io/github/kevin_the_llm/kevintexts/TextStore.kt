@@ -27,6 +27,10 @@ data class StoredText(
      * for a picture or group text only "no answer" (Logic.NO_ANSWER).
      */
     val error: Int = 0,
+    /** When it left the sender's phone, in ms; 0 if the phone does not know. */
+    val sentDate: Long = 0,
+    /** A picture text's size in bytes; 0 if the phone does not know. */
+    val size: Long = 0,
 ) {
     /** The words for a notification or the chat list. */
     fun preview(): String = when {
@@ -438,6 +442,7 @@ class TextStore(private val context: Context) {
             arrayOf(
                 Telephony.Mms._ID, Telephony.Mms.THREAD_ID, Telephony.Mms.DATE,
                 Telephony.Mms.MESSAGE_BOX, Telephony.Mms.READ, Telephony.Mms.MESSAGE_TYPE,
+                Telephony.Mms.DATE_SENT, Telephony.Mms.MESSAGE_SIZE,
             ),
             where, args,
             Telephony.Mms.DATE + " DESC, " + Telephony.Mms._ID + " DESC LIMIT " +
@@ -448,7 +453,9 @@ class TextStore(private val context: Context) {
                     id = c.getLong(0), threadId = c.getLong(1), address = "", body = "",
                     date = c.getLong(2) * 1000, type = Logic.smsTypeOfMmsBox(c.getInt(3)),
                     read = c.getInt(4) != 0, mms = true,
-                    waiting = c.getInt(5) == MMS_NOTE))
+                    waiting = c.getInt(5) == MMS_NOTE,
+                    // Like DATE, in seconds. An empty column reads as 0.
+                    sentDate = c.getLong(6) * 1000, size = c.getLong(7)))
             }
         }
         // A picture text has no code in the store: only "no answer" is known,
@@ -527,6 +534,7 @@ class TextStore(private val context: Context) {
                 Telephony.Sms._ID, Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS,
                 Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE,
                 Telephony.Sms.READ, Telephony.Sms.STATUS, Telephony.Sms.ERROR_CODE,
+                Telephony.Sms.DATE_SENT,
             ),
             where, args,
             Telephony.Sms.DATE + " DESC, " + Telephony.Sms._ID + " DESC LIMIT " + n,
@@ -535,7 +543,7 @@ class TextStore(private val context: Context) {
                 out.add(StoredText(
                     c.getLong(0), c.getLong(1), c.getString(2) ?: "", c.getString(3) ?: "",
                     c.getLong(4), c.getInt(5), c.getInt(6) != 0, status = c.getInt(7),
-                    error = c.getInt(8)))
+                    error = c.getInt(8), sentDate = c.getLong(9)))
             }
         }
         out.reverse()
@@ -686,6 +694,8 @@ class TextStore(private val context: Context) {
             "address" to t.address,
             "body" to t.body,
             "date" to t.date,
+            "sentDate" to t.sentDate,
+            "size" to t.size,
             "mine" to (t.type != Telephony.Sms.MESSAGE_TYPE_INBOX),
             "state" to when (t.type) {
                 Telephony.Sms.MESSAGE_TYPE_FAILED -> "failed"

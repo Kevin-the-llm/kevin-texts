@@ -19,6 +19,7 @@ class LinkText extends StatefulWidget {
     required this.linkColor,
     required this.onLink,
     this.selectable = false,
+    this.onDetails,
   });
   final String text;
   final TextStyle style;
@@ -27,6 +28,9 @@ class LinkText extends StatefulWidget {
 
   /// Words the person can select (secure chats), not only copy.
   final bool selectable;
+
+  /// "Details" in the bar over selected words. Null: no such button.
+  final VoidCallback? onDetails;
 
   @override
   State<LinkText> createState() => _LinkTextState();
@@ -95,6 +99,26 @@ class _LinkTextState extends State<LinkText> {
     return TextSpan(style: widget.style, children: pieces);
   }
 
+  /// The Copy / Select all bar, with "Details" first so that it does not end
+  /// up behind the bar's "more" button.
+  Widget _selectionBar(BuildContext context, SelectableRegionState region) {
+    final onDetails = widget.onDetails;
+    return AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: region.contextMenuAnchors,
+      buttonItems: [
+        if (onDetails != null)
+          ContextMenuButtonItem(
+            label: 'Details',
+            onPressed: () {
+              region.clearSelection();
+              onDetails();
+            },
+          ),
+        ...region.contextMenuButtonItems,
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!widget.selectable) return Text.rich(_words);
@@ -108,6 +132,7 @@ class _LinkTextState extends State<LinkText> {
       },
       child: SelectionArea(
         key: _area,
+        contextMenuBuilder: _selectionBar,
         onSelectionChanged: (content) {
           final selected = content != null && content.plainText.isNotEmpty;
           if (selected != _selected) setState(() => _selected = selected);

@@ -10,6 +10,7 @@ import 'kevin_ask.dart';
 import 'kevin_bar.dart';
 import 'link_views.dart';
 import 'look.dart';
+import 'message_details.dart';
 import 'parts.dart';
 import 'reaction_fix.dart';
 import 'reactions.dart';
@@ -338,9 +339,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Press and hold a text: react with an emoji, or copy its words.
-  Future<void> _hold(TextMessage t) async {
-    if (t.body.trim().isEmpty) return;
+  /// Press and hold a text: react with an emoji, copy its words, or see its
+  /// details. [marks] are the reactions on it.
+  Future<void> _hold(TextMessage t, List<ReactionMark> marks) async {
+    final hasWords = t.body.trim().isNotEmpty;
     final k = KevinColors.of(context);
     final pick = await showModalBottomSheet<String>(
       context: context,
@@ -349,52 +351,65 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
-              // One row, as in Google Messages.
-              child: Row(
-                children: [
-                  for (final e in reactionEmoji)
-                    Expanded(
-                      child: IconButton(
-                        tooltip: 'React with $e',
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minHeight: 52),
-                        onPressed: () => Navigator.of(context).pop(e),
-                        icon: FittedBox(
-                          child: Text(e, style: const TextStyle(fontSize: 28)),
+        // A phone on its side has no room for all of it at once.
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hasWords) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
+                  // One row, as in Google Messages.
+                  child: Row(
+                    children: [
+                      for (final e in reactionEmoji)
+                        Expanded(
+                          child: IconButton(
+                            tooltip: 'React with $e',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minHeight: 52),
+                            onPressed: () => Navigator.of(context).pop(e),
+                            icon: FittedBox(
+                              child: Text(
+                                e,
+                                style: const TextStyle(fontSize: 28),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            if (_canSend)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text(
-                  'A reaction goes out as a short text. Google Messages and '
-                  'iPhones show it as an emoji on this text.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: k.soft),
+                    ],
+                  ),
                 ),
-              ),
-            ListTile(
-              leading: Icon(Icons.copy, color: k.ink),
-              title: const Text('Copy text'),
-              onTap: () => Navigator.of(context).pop('copy'),
-            ),
-            if (looksLikeReaction(t.body))
+                if (_canSend)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Text(
+                      'A reaction goes out as a short text. Google Messages '
+                      'and iPhones show it as an emoji on this text.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: k.soft),
+                    ),
+                  ),
+                ListTile(
+                  leading: Icon(Icons.copy, color: k.ink),
+                  title: const Text('Copy text'),
+                  onTap: () => Navigator.of(context).pop('copy'),
+                ),
+              ],
+              if (looksLikeReaction(t.body))
+                ListTile(
+                  leading: Icon(Icons.add_reaction_outlined, color: k.chipInk),
+                  title: const Text('This is a reaction'),
+                  subtitle: const Text('Show it as an emoji on its text'),
+                  onTap: () => Navigator.of(context).pop('fix'),
+                ),
               ListTile(
-                leading: Icon(Icons.add_reaction_outlined, color: k.chipInk),
-                title: const Text('This is a reaction'),
-                subtitle: const Text('Show it as an emoji on its text'),
-                onTap: () => Navigator.of(context).pop('fix'),
+                leading: Icon(Icons.info_outline, color: k.ink),
+                title: const Text('Details'),
+                onTap: () => Navigator.of(context).pop('details'),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -405,6 +420,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       return;
     }
     if (pick == 'fix') return _fix(t);
+    if (pick == 'details') return _showDetails(t, marks);
     if (!_canSend) return;
     final words = reactionText(pick, t.body);
     // A reaction quotes the text's words: if they came from a private chat,
@@ -421,6 +437,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // Not sent: take back only this link.
     if (!await _deliver(words)) _saveLink(key, null);
   }
+
+  Future<void> _showDetails(TextMessage t, List<ReactionMark> marks) =>
+      showMessageDetails(
+        context,
+        textDetails(
+          t,
+          people: widget.addresses,
+          personOf: (number) => personWithNumber(_nameFor(number), number),
+          reactions: marks,
+          now: (widget.now ?? DateTime.now)(),
+        ),
+      );
 
   /// "This is a reaction": the fix screen, then pick its text.
   Future<void> _fix(TextMessage t) async {
@@ -867,14 +895,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// In a group, the name of the person who wrote a text.
   String? _writer(TextMessage t) {
     if (!_group || t.mine || t.address.isEmpty) return null;
+    return _nameFor(t.address);
+  }
+
+  /// The name of the person in this chat with [number], or the number.
+  String _nameFor(String number) {
     for (
       var i = 0;
       i < widget.addresses.length && i < widget.names.length;
       i++
     ) {
-      if (sameNumber(widget.addresses[i], t.address)) return widget.names[i];
+      if (sameNumber(widget.addresses[i], number)) return widget.names[i];
     }
-    return t.address;
+    return number;
   }
 
   @override
@@ -1077,8 +1110,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           text: t,
                           marks: marks[t.key] ?? const [],
                           delivered: t.key == lastDelivered,
-                          onHold: () =>
-                              _fixing != null ? _pickTarget(t) : _hold(t),
+                          onHold: () => _fixing != null
+                              ? _pickTarget(t)
+                              : _hold(t, marks[t.key] ?? const []),
                           onTap: _fixing == null ? null : () => _pickTarget(t),
                           writer: _writer(t),
                           // A line with the time after a gap of an hour.
@@ -1353,7 +1387,7 @@ class _Bubble extends StatelessWidget {
   /// The emoji reactions on this text.
   final List<ReactionMark> marks;
 
-  /// Press and hold: react with an emoji, or copy the words.
+  /// Press and hold: react with an emoji, copy the words, or see details.
   final VoidCallback? onHold;
   final String? writer, header;
   final VoidCallback onRetry;
