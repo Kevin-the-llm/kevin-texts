@@ -27,6 +27,7 @@ class FakeKevin implements Kevin {
   String answer = '1. Yes, I have them!\n2. Not yet.\n3. Which seats?';
   Object? fail;
   Object? failSay;
+  Object? failTalk;
   List<KevinMessage> history = [];
 
   @override
@@ -78,7 +79,10 @@ class FakeKevin implements Kevin {
   }
 
   @override
-  Future<List<KevinMessage>> talk() async => history;
+  Future<List<KevinMessage>> talk() async {
+    if (failTalk != null) throw failTalk!;
+    return history;
+  }
 
   @override
   Future<List<KevinMessage>> say(String words) async {
@@ -693,6 +697,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(boxText(tester), '');
     expect(find.text('Open the garage'), findsOneWidget);
+  });
+
+  testWidgets('the talk with Kevin: a question stays out of the box when the '
+      'talk does not load', (tester) async {
+    final kevin = FakeKevin()..failSay = NotHome();
+    await tester.pumpWidget(app(KevinChatScreen(kevin: kevin)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Open the garage');
+    await tester.pumpAndSettle();
+    await tester.tap(findTooltip('Send to Kevin'));
+    await tester.pumpAndSettle();
+    // Kevin may have it, but his server can't show the talk now.
+    kevin.failTalk = KevinError(500, 'Kevin has a problem.');
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kevin has a problem.'), findsOneWidget);
+    expect(boxText(tester), '');
   });
 
   testWidgets('the talk with Kevin: a model that gave up says so', (

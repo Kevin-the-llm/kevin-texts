@@ -331,7 +331,10 @@ class _KevinChatScreenState extends State<KevinChatScreen> {
     setState(() => _state = state);
     if (state != KevinState.home) return;
     await _run(() async => _talk = await widget.kevin.talk());
-    if (mounted && _state == KevinState.home) _giveBackUnsent();
+    // With an error note, the talk is an old one: it can't tell if Kevin
+    // got the question. Keep the question until the talk loads.
+    final talkLoaded = _state == KevinState.home && _note == null;
+    if (mounted && talkLoaded) _giveBackUnsent();
   }
 
   /// A question that did not reach Kevin (no network, or signed out).
@@ -381,6 +384,7 @@ class _KevinChatScreenState extends State<KevinChatScreen> {
       _waitingFor = words;
       _note = null;
       _modelFailed = false;
+      _unsent = null;
       _box.clear();
     });
     await _run(() async => _talk = await widget.kevin.say(words));
