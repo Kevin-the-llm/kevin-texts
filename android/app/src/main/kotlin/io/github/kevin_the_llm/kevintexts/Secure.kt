@@ -747,6 +747,39 @@ object Secure {
         return people
     }
 
+    /**
+     * The server's builder and how it is doing, or null when the server has
+     * none for this person. The people search leaves it out, so its name is kept here.
+     */
+    fun builder(): Map<String, Any?>? {
+        val currentRelay = relay ?: throw SecureError("Sign in to secure chat first.")
+        val builder = try { currentRelay.builder() } catch (e: Exception) { throw plain(e) } ?: return null
+        val currentStore = store
+        if (currentStore != null && currentStore.nameOf(builder.account) != builder.name) {
+            currentStore.rememberName(builder.account, builder.name)
+            currentStore.save()
+        }
+        return mapOf("account" to builder.account, "status" to builder.status)
+    }
+
+    /** Take a chat and its messages off this phone. The others keep theirs. */
+    suspend fun forget(chatId: String) {
+        gate.withLock {
+            val currentEngine = engine ?: throw SecureError("Sign in to secure chat first.")
+            try {
+                currentEngine.forgetChat(chatId)
+            } catch (e: Exception) {
+                throw plain(e)
+            }
+            saveEngine()
+            store?.forget(chatId)
+            store?.save()
+        }
+        app?.let { Notifier(it).cancelSecure(chatId) }
+        synchronized(told) { told.remove(chatId) }
+        watch.changed("rooms")
+    }
+
     private fun plain(e: Throwable): SecureError = when {
         e is SecureError -> e
         e is RelayRefused && e.status == 401 -> SecureError("Sign in to Kevin again, then try again.")

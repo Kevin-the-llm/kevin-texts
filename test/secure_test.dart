@@ -108,6 +108,25 @@ class FakeSecure implements SecureApi {
     return '!new';
   }
 
+  /// The server's builder. [builderFails]: the server can't be reached.
+  ServerBuilder? serverBuilder;
+  bool builderFails = false;
+  @override
+  Future<ServerBuilder?> builder() async {
+    if (builderFails) throw SecureProblem('The home server is not in reach.');
+    return serverBuilder;
+  }
+
+  final forgotten = <String>[];
+  @override
+  Future<void> forget(String chatId) async {
+    forgotten.add(chatId);
+    list = [
+      for (final chat in list)
+        if (chat.id != chatId) chat,
+    ];
+  }
+
   String digits = '11111222223333344444555556666677777888889999900000aaaaabbbbb'
       .replaceAll(RegExp('[a-z]'), '0');
   String? scanned;

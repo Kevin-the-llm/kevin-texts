@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'builder.dart';
 import 'group_details.dart';
 import 'kevin.dart';
 import 'kevin_api.dart';
@@ -672,6 +673,26 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     go();
   }
 
+  /// The line under the title: secure or private.
+  Widget _kindLine(KevinColors k) => Row(
+    children: [
+      Icon(Icons.lock, size: 13, color: _private ? k.peach : k.coralDeep),
+      const SizedBox(width: 4),
+      Expanded(
+        child: Text(
+          _private ? 'Private chat. Kevin is off.' : 'Secure chat',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: _private ? k.peach : k.coralDeep,
+          ),
+        ),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final k = KevinColors.of(context);
@@ -769,7 +790,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
             tooltip: 'Chat settings',
             onSelected: _onMenu,
             itemBuilder: (_) => [
-              if (!_private)
+              if (!_private && !chat.isBuilder)
                 CheckedPopupMenuItem(
                   value: 'kevin',
                   checked: _kevinOn,
@@ -806,30 +827,10 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.lock,
-                          size: 13,
-                          color: _private ? k.peach : k.coralDeep,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            _private
-                                ? 'Private chat. Kevin is off.'
-                                : 'Secure chat',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: _private ? k.peach : k.coralDeep,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    if (chat.isBuilder)
+                      BuilderLight(api: widget.api)
+                    else
+                      _kindLine(k),
                   ],
                 ),
               ),

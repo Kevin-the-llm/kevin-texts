@@ -24,6 +24,37 @@ enum SecureState {
   starting,
 }
 
+/// The account of the server's builder. The relay lets nobody else have it.
+const builderAccount = 'builder:agent';
+
+/// How the builder is doing.
+enum BuilderStatus {
+  /// It answers on the graphics card.
+  gpu,
+
+  /// It answers on the processor, which is slower: someone uses Kevin.
+  cpu,
+
+  /// It is not running.
+  off,
+}
+
+/// The agent that looks after the server, when the server has one for you.
+class ServerBuilder {
+  const ServerBuilder(this.account, this.status);
+  final String account;
+  final BuilderStatus status;
+
+  static ServerBuilder fromMap(Map<Object?, Object?> m) => ServerBuilder(
+    '${m['account'] ?? ''}',
+    switch (m['status']) {
+      'gpu' => BuilderStatus.gpu,
+      'cpu' => BuilderStatus.cpu,
+      _ => BuilderStatus.off,
+    },
+  );
+}
+
 /// One secure chat in the list.
 class SecureChat {
   const SecureChat({
@@ -65,6 +96,9 @@ class SecureChat {
     final at = members.indexOf(account);
     return at >= 0 && at < names.length ? names[at] : account;
   }
+
+  /// The chat with the server's builder.
+  bool get isBuilder => members.length == 1 && members.first == builderAccount;
 
   ChatKind get kind => private ? ChatKind.private : ChatKind.secure;
   String get people => names.isEmpty ? 'Only you' : names.join(', ');
@@ -216,6 +250,13 @@ abstract interface class SecureApi {
   /// the chat is locked. Gives its id.
   Future<String> create(List<String> users, {String? name, bool private});
 
+  /// Take a chat and its messages off this phone.
+  Future<void> forget(String chatId);
+
+  /// The server's builder and how it is doing, or null when the server has
+  /// none for this person. Throws when the server can't be reached.
+  Future<ServerBuilder?> builder();
+
   /// Turn "Ask Kevin" on or off in a chat, for everyone in it.
   Future<void> setKevin(String chatId, bool on);
 
@@ -356,6 +397,15 @@ class SecureChannel implements SecureApi {
         'private': private,
       }) ??
       (throw SecureProblem('The chat was not made. Try again.'));
+
+  @override
+  Future<void> forget(String chatId) => _do('forget', {'room': chatId});
+
+  @override
+  Future<ServerBuilder?> builder() async {
+    final m = await _do<Map<Object?, Object?>>('builder');
+    return m == null ? null : ServerBuilder.fromMap(m);
+  }
 
   @override
   Future<List<Person>> people(String term) async => [

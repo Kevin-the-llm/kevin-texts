@@ -41,11 +41,12 @@ class RelayClient:
         encoded = [base64.b64encode(package).decode() for package in packages]
         self._call("POST", "/api/key-packages", {"packages": encoded})
 
-    def send(self, chat_id, account, sealed):
-        """Pass a sealed message to one person."""
+    def send(self, chat_id, account, sealed, ephemeral=False):
+        """Pass a sealed message to one person. The relay drops an ephemeral one
+        that is not read within a minute."""
         self._call("POST", "/api/messages", {
             "kind": "message", "group": chat_id, "to": [account],
-            "body": base64.b64encode(sealed).decode(),
+            "body": base64.b64encode(sealed).decode(), "ephemeral": ephemeral,
         })
 
     def fetch(self, after_id, wait_seconds):
