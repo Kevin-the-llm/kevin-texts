@@ -18,26 +18,37 @@ import 'spam.dart';
 import 'texts.dart';
 import 'when.dart';
 
-/// The rows of the chat list: pinned text chats first, then text chats and
-/// secure chats together, newest first. [query] also filters the secure ones.
+/// The rows of the chat list: pinned chats first, then the rest, newest
+/// first. Text chats and secure chats are together in both parts. [query]
+/// also filters the secure ones.
 List<Object> chatRows(
   List<ChatThread> texts,
   List<SecureChat> secure,
   String query,
 ) {
   final q = query.trim().toLowerCase();
-  final rest = <Object>[
-    for (final t in texts)
-      if (!t.pinned) t,
+  final all = <Object>[
+    ...texts,
     for (final c in secure)
       if (q.isEmpty ||
           c.title.toLowerCase().contains(q) ||
           c.snippet.toLowerCase().contains(q))
         c,
   ];
+  final rest = [
+    for (final chat in all)
+      if (!isPinned(chat)) chat,
+  ];
   rest.sort(newestFirst);
-  return [...pinsInOrder(texts), ...rest];
+  return [...pinsInOrder(all), ...rest];
 }
+
+/// The person pinned [chat], a text chat or a secure chat.
+bool isPinned(Object chat) =>
+    chat is SecureChat ? chat.pinned : (chat as ChatThread).pinned;
+
+int _pinRankOf(Object chat) =>
+    chat is SecureChat ? chat.pinRank : (chat as ChatThread).pinRank;
 
 /// Newest chat first. The phone keeps a text chat's time in whole seconds,
 /// so two chats can have the same time: then the newer chat (higher id)
@@ -51,23 +62,23 @@ int newestFirst(Object a, Object b) {
 
 /// The pinned chats in [all], in the person's order. Two with the same
 /// place keep the order they had in [all].
-List<ChatThread> pinsInOrder(List<ChatThread> all) {
+List<T> pinsInOrder<T extends Object>(List<T> all) {
   final pins = [
-    for (final t in all)
-      if (t.pinned) t,
+    for (final chat in all)
+      if (isPinned(chat)) chat,
   ];
-  final at = {for (var i = 0; i < pins.length; i++) pins[i].id: i};
+  final at = {for (var i = 0; i < pins.length; i++) archiveKey(pins[i]): i};
   pins.sort((a, b) {
-    final c = a.pinRank.compareTo(b.pinRank);
-    return c != 0 ? c : at[a.id]!.compareTo(at[b.id]!);
+    final c = _pinRankOf(a).compareTo(_pinRankOf(b));
+    return c != 0 ? c : at[archiveKey(a)]!.compareTo(at[archiveKey(b)]!);
   });
   return pins;
 }
 
-/// The pinned chats' numbers after the person drags the pin at [from] to
+/// The pinned chats' keys after the person drags the pin at [from] to
 /// [to] (both are places among the pins; [to] counts the list without the
 /// dragged one). A [to] past the last pin means the last place.
-List<int> movePin(List<int> pins, int from, int to) {
+List<String> movePin(List<String> pins, int from, int to) {
   if (from < 0 || from >= pins.length) return pins;
   final out = [...pins];
   final id = out.removeAt(from);
@@ -75,15 +86,29 @@ List<int> movePin(List<int> pins, int from, int to) {
   return out;
 }
 
-/// [all] with the pins in [order] (their numbers, top first).
-List<ChatThread> withPinOrder(List<ChatThread> all, List<int> order) =>
-    pinnedFirst([
-      for (final t in all)
-        order.contains(t.id) ? t.copyWith(pinRank: order.indexOf(t.id)) : t,
-    ]);
+/// The text chats [all] with the pins that [order] says (keys, top first).
+List<ChatThread> withPinOrder(List<ChatThread> all, List<String> order) => [
+  for (final t in all)
+    t.copyWith(
+      pinned: order.contains(archiveKey(t)),
+      pinRank: order.indexOf(archiveKey(t)),
+    ),
+];
 
-/// The archive key of a chat in the list: `t:` and the chat number for a
-/// text chat, `s:` and the room id for a secure chat.
+/// The same for the secure chats [all].
+List<SecureChat> secureWithPinOrder(
+  List<SecureChat> all,
+  List<String> order,
+) => [
+  for (final c in all)
+    c.copyWith(
+      pinned: order.contains(archiveKey(c)),
+      pinRank: order.indexOf(archiveKey(c)),
+    ),
+];
+
+/// The key of a chat in the archive and among the pins: `t:` and the chat
+/// number for a text chat, `s:` and the room id for a secure chat.
 String archiveKey(Object chat) =>
     chat is SecureChat ? 's:${chat.id}' : 't:${(chat as ChatThread).id}';
 
@@ -219,6 +244,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   /// The archive (see isArchived), and the folder the screen shows.
   Map<String, int> _archive = const {};
+
+  /// The pinned chats' keys (see archiveKey), top first.
+  List<String> _pinOrder = const [];
   _Folder _folder = _Folder.chats;
 
   /// The row a drag started on, so a hold with no move opens the menu.
@@ -228,7 +256,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   /// Chats that were pinned when they were archived. They are pinned
   /// again when they come back (Undo, or Unarchive).
-  final _wasPinned = <String, List<int>>{};
+  final _wasPinned = <String, List<String>>{};
   StreamSubscription<String>? _secureChanges;
   StreamSubscription<void>? _changes, _launches;
 
@@ -270,6 +298,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
     try {
       final archive = await widget.api.archived();
       if (mounted) setState(() => _archive = archive);
+    } catch (_) {}
+    try {
+      final pinOrder = await widget.api.pins();
+      if (mounted) setState(() => _pinOrder = pinOrder);
     } catch (_) {}
     try {
       final first = await widget.api.threads(limit: _firstLook);
@@ -721,18 +753,18 @@ class _ChatListScreenState extends State<ChatListScreen> {
       await widget.api.setArchived(key, on ? value : null);
       if (!on && chat is ChatThread) await _notSpamAnyMore(chat);
       if (asSpam && chat is ChatThread) await _spamAgain(chat);
-      if (on && chat is ChatThread && chat.pinned) {
-        final order = [for (final t in pinsInOrder(_threads ?? [])) t.id];
-        await widget.api.setPinned(chat.id, false);
+      if (on && isPinned(chat)) {
+        final order = _pinOrder;
+        await widget.api.setPinned(key, false);
         unpinned = true;
         _wasPinned[key] = order;
       }
       final order = on ? null : _wasPinned.remove(key);
-      if (chat is ChatThread && order != null) await _pinAt(chat.id, order);
+      if (order != null) await _pinAt(key, order);
     } catch (_) {
       final order = unpinned ? _wasPinned.remove(key) : null;
-      if (chat is ChatThread && order != null) {
-        _pinAt(chat.id, order).catchError((_) {});
+      if (order != null) {
+        _pinAt(key, order).catchError((_) {});
       }
       if (!mounted) return;
       setState(() {
@@ -770,7 +802,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
     _load();
   }
 
-  /// Press and hold a secure chat: archive it, or bring it back.
+  /// Press and hold a secure chat: pin it, archive it, or bring it back.
   Future<void> _secureMenu(SecureChat c) async {
     final k = KevinColors.of(context);
     final archived = isArchived(_archive, c);
@@ -797,6 +829,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
                 ),
               ),
             ),
+            // An archived chat is not pinned (it would stay hidden here).
+            if (_folder == _Folder.chats) _PinTile(pinned: c.pinned),
             ListTile(
               leading: Icon(
                 archived ? Icons.unarchive_outlined : Icons.archive_outlined,
@@ -810,24 +844,28 @@ class _ChatListScreenState extends State<ChatListScreen> {
       ),
     );
     if (!mounted || pick == null) return;
-    _setArchived(c, !archived);
+    if (pick == 'archive') return _setArchived(c, !archived);
+    try {
+      await widget.api.setPinned(archiveKey(c), !c.pinned);
+    } catch (_) {
+      _say('That did not work. Try again.');
+    }
+    _load();
   }
 
-  /// Pin [thread] again in its old place: [order] is the pins as they were
-  /// when it was unpinned. (A plain pin goes to the bottom.)
-  Future<void> _pinAt(int thread, List<int> order) async {
-    await widget.api.setPinned(thread, true);
+  /// Pin the chat [key] again in its old place: [order] is the pins as they
+  /// were when it was unpinned. (A plain pin goes to the bottom.)
+  Future<void> _pinAt(String key, List<String> order) async {
+    await widget.api.setPinned(key, true);
     await widget.api.setPinOrder(order);
   }
 
   /// The person dragged the pin at [from] to [to]. A pin stays among the
   /// pins: a drop below them puts it last. The list moves at once; the new
   /// order is saved on the phone.
-  Future<void> _movePin(List<ChatThread> pins, int from, int to) async {
-    final order = movePin([for (final t in pins) t.id], from, to);
-    final all = _threads;
-    if (all == null) return;
-    setState(() => _threads = withPinOrder(all, order));
+  Future<void> _movePin(List<Object> pins, int from, int to) async {
+    final order = movePin([for (final c in pins) archiveKey(c)], from, to);
+    setState(() => _pinOrder = order);
     try {
       await widget.api.setPinOrder(order);
     } catch (_) {
@@ -873,15 +911,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                 onTap: () => Navigator.of(context).pop('not spam'),
               ),
             // An archived chat is not pinned (it would stay hidden here).
-            if (_folder == _Folder.chats)
-              ListTile(
-                leading: Icon(
-                  t.pinned ? Icons.push_pin_outlined : Icons.push_pin,
-                  color: k.ink,
-                ),
-                title: Text(t.pinned ? 'Unpin' : 'Pin to the top'),
-                onTap: () => Navigator.of(context).pop('pin'),
-              ),
+            if (_folder == _Folder.chats) _PinTile(pinned: t.pinned),
             if (_folder != _Folder.spam)
               ListTile(
                 leading: Icon(
@@ -907,7 +937,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
     if (pick == 'not spam') return _notSpam(t);
     try {
       if (pick == 'pin') {
-        await widget.api.setPinned(t.id, !t.pinned);
+        await widget.api.setPinned(archiveKey(t), !t.pinned);
       } else if (await _sure(t)) {
         await widget.api.deleteThread(t.id);
       }
@@ -1294,7 +1324,13 @@ class _ChatListScreenState extends State<ChatListScreen> {
     final k = KevinColors.of(context);
     final all = _threads;
     final shown = all == null ? null : filterThreads(all, _query);
-    final every = shown == null ? null : chatRows(shown, _secureChats, _query);
+    final every = shown == null
+        ? null
+        : chatRows(
+            withPinOrder(shown, _pinOrder),
+            secureWithPinOrder(_secureChats, _pinOrder),
+            _query,
+          );
     final rows = every == null
         ? null
         : [
@@ -1305,11 +1341,8 @@ class _ChatListScreenState extends State<ChatListScreen> {
     // some of them. Archived chats are never pinned.
     final pins =
         rows == null || _folder != _Folder.chats || _query.trim().isNotEmpty
-        ? const <ChatThread>[]
-        : rows
-              .takeWhile((c) => c is ChatThread && c.pinned)
-              .cast<ChatThread>()
-              .toList();
+        ? const <Object>[]
+        : rows.takeWhile(isPinned).toList();
     final archivedCount = _folder != _Folder.chats || every == null
         ? 0
         : every.where((c) => _folderOf(c) == _Folder.archived).length;
@@ -1333,6 +1366,34 @@ class _ChatListScreenState extends State<ChatListScreen> {
         secondaryBackground: side(Alignment.centerRight),
         onDismissed: (_) => _setArchived(chat, !back),
         child: row,
+      );
+    }
+
+    // [holdDrags]: the row is in the part of the list that can be dragged.
+    Widget chatRow(Object chat, {bool holdDrags = false}) {
+      if (chat is SecureChat) {
+        return swipe(
+          chat,
+          _SecureRow(
+            chat: chat,
+            now: now,
+            onTap: () => _openSecure(chat),
+            onHold: () => _secureMenu(chat),
+            holdDrags: holdDrags,
+          ),
+        );
+      }
+      final t = chat as ChatThread;
+      return swipe(
+        t,
+        _Row(
+          thread: t,
+          now: now,
+          onTap: () => _open(t.id, t.title, t.addresses, names: t.names),
+          onHold: () => _menu(t),
+          holdDrags: holdDrags,
+          spam: _isSpam(t),
+        ),
       );
     }
 
@@ -1489,32 +1550,22 @@ class _ChatListScreenState extends State<ChatListScreen> {
                                 if (from != null &&
                                     from < pins.length &&
                                     !_wentFar) {
-                                  _menu(pins[from]);
+                                  final chat = pins[from];
+                                  if (chat is SecureChat) {
+                                    _secureMenu(chat);
+                                  } else {
+                                    _menu(chat as ChatThread);
+                                  }
                                 }
                               },
                               onReorderItem: (from, to) =>
                                   _movePin(pins, from, to),
                               itemBuilder: (_, i) {
-                                final t = pins[i];
+                                final chat = pins[i];
                                 return ReorderableDelayedDragStartListener(
-                                  key: ValueKey('drag ${archiveKey(t)}'),
+                                  key: ValueKey('drag ${archiveKey(chat)}'),
                                   index: i,
-                                  child: swipe(
-                                    t,
-                                    _Row(
-                                      thread: t,
-                                      now: now,
-                                      onTap: () => _open(
-                                        t.id,
-                                        t.title,
-                                        t.addresses,
-                                        names: t.names,
-                                      ),
-                                      onHold: () => _menu(t),
-                                      holdDrags: true,
-                                      spam: _isSpam(t),
-                                    ),
-                                  ),
+                                  child: chatRow(chat, holdDrags: true),
                                 );
                               },
                             ),
@@ -1564,34 +1615,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                                       ),
                                     );
                                   }
-                                  final row = rows[i];
-                                  if (row is SecureChat) {
-                                    return swipe(
-                                      row,
-                                      _SecureRow(
-                                        chat: row,
-                                        now: now,
-                                        onTap: () => _openSecure(row),
-                                        onHold: () => _secureMenu(row),
-                                      ),
-                                    );
-                                  }
-                                  final t = row as ChatThread;
-                                  return swipe(
-                                    t,
-                                    _Row(
-                                      thread: t,
-                                      now: now,
-                                      onTap: () => _open(
-                                        t.id,
-                                        t.title,
-                                        t.addresses,
-                                        names: t.names,
-                                      ),
-                                      onHold: () => _menu(t),
-                                      spam: _isSpam(t),
-                                    ),
-                                  );
+                                  return chatRow(rows[i]);
                                 },
                               ),
                             ),
@@ -1742,18 +1766,7 @@ class _Row extends StatelessWidget {
                           ),
                         ),
                         if (spam) const _SpamBadge(),
-                        if (thread.pinned)
-                          Padding(
-                            padding: const EdgeInsets.only(left: 6),
-                            child: Transform.rotate(
-                              angle: 0.6,
-                              child: Icon(
-                                Icons.push_pin,
-                                size: 18,
-                                color: k.coralDeep,
-                              ),
-                            ),
-                          ),
+                        if (thread.pinned) const _PinMark(),
                       ],
                     ),
                     Text(
@@ -1820,6 +1833,40 @@ class _Row extends StatelessWidget {
   }
 }
 
+/// "Pin to the top" or "Unpin" in a chat's press and hold menu.
+class _PinTile extends StatelessWidget {
+  const _PinTile({required this.pinned});
+  final bool pinned;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: Icon(
+      pinned ? Icons.push_pin_outlined : Icons.push_pin,
+      color: KevinColors.of(context).ink,
+    ),
+    title: Text(pinned ? 'Unpin' : 'Pin to the top'),
+    onTap: () => Navigator.of(context).pop('pin'),
+  );
+}
+
+/// The small tilted pin next to a pinned chat's name.
+class _PinMark extends StatelessWidget {
+  const _PinMark();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 6),
+    child: Transform.rotate(
+      angle: 0.6,
+      child: Icon(
+        Icons.push_pin,
+        size: 18,
+        color: KevinColors.of(context).coralDeep,
+      ),
+    ),
+  );
+}
+
 /// The orange "Spam" badge next to a chat's name.
 class _SpamBadge extends StatelessWidget {
   const _SpamBadge();
@@ -1850,13 +1897,17 @@ class _SecureRow extends StatelessWidget {
     required this.now,
     required this.onTap,
     required this.onHold,
+    this.holdDrags = false,
   });
   final SecureChat chat;
   final DateTime now;
   final VoidCallback onTap;
 
-  /// Press and hold: the menu with Archive.
+  /// Press and hold: the menu with Pin and Archive.
   final VoidCallback onHold;
+
+  /// A pinned row that can be dragged (see _Row.holdDrags).
+  final bool holdDrags;
 
   @override
   Widget build(BuildContext context) {
@@ -1869,14 +1920,15 @@ class _SecureRow extends StatelessWidget {
       button: true,
       label:
           '${chat.title}. ${chat.private ? 'Private chat' : 'Secure chat'}. '
+          '${chat.pinned ? 'Pinned. ' : ''}'
           '${unread ? '${chat.unread} new. ' : ''}${chat.snippet}. $when',
       excludeSemantics: true,
       onTap: onTap,
       onLongPress: onHold,
-      onLongPressHint: 'archive',
+      onLongPressHint: 'pin or archive',
       child: InkWell(
         onTap: onTap,
-        onLongPress: onHold,
+        onLongPress: holdDrags ? null : onHold,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           child: Row(
@@ -1940,6 +1992,7 @@ class _SecureRow extends StatelessWidget {
                           )
                         else
                           Icon(Icons.lock, size: 14, color: k.coralDeep),
+                        if (chat.pinned) const _PinMark(),
                       ],
                     ),
                     Text(

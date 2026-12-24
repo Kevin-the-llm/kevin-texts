@@ -232,7 +232,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             "deleteThread" -> {
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()
                 background(result) {
-                    Pins(activity).setPinned(thread, false)
+                    Pins(activity).setPinned(Logic.textKey(thread), false)
                     // Before the texts go: the widget's title comes from
                     // the chat's people.
                     nameGroup(thread, null)
@@ -367,9 +367,10 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 Archive(activity).change(key, date)
                 result.success(null)
             }
+            "pins" -> result.success(Pins(activity).order())
             "setPinned" -> {
-                val thread = (call.argument<Number>("thread") ?: -1).toLong()
-                Pins(activity).setPinned(thread, call.argument<Boolean>("on") ?: false)
+                val key = call.argument<String>("key") ?: ""
+                Pins(activity).setPinned(key, call.argument<Boolean>("on") ?: false)
                 // The chat list reads the chats again.
                 tell.run()
                 result.success(null)
@@ -389,9 +390,8 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 }
             }
             "setPinOrder" -> {
-                val ids = (call.argument<List<Any?>>("threads") ?: emptyList())
-                    .mapNotNull { (it as? Number)?.toLong() }
-                Pins(activity).setOrder(ids)
+                val keys = (call.argument<List<Any?>>("keys") ?: emptyList()).filterIsInstance<String>()
+                Pins(activity).setOrder(keys)
                 tell.run()
                 result.success(null)
             }

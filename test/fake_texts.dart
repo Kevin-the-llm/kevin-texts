@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:kevintexts/chat_list.dart';
 import 'package:kevintexts/kevin.dart' show Kevin;
 import 'package:kevintexts/spam.dart'
     show RescanResult, SpamScan, rescanWords, spamTries;
@@ -386,29 +387,48 @@ class FakeTexts implements TextsApi {
     return name;
   }
 
+  /// The pinned secure chats: key to place. A text chat's pin is in
+  /// [threadList].
+  final securePins = <String, int>{};
+
+  /// [setPinned] throws.
+  bool pinFails = false;
+
   @override
-  Future<void> setPinned(int threadId, bool on) async {
-    final bottom = threadList
-        .where((t) => t.pinned)
-        .fold(-1, (m, t) => t.pinRank > m ? t.pinRank : m);
-    threadList = [
+  Future<List<String>> pins() async {
+    final places = {
       for (final t in threadList)
-        t.id != threadId ? t : t.copyWith(pinned: on, pinRank: bottom + 1),
-    ];
+        if (t.pinned) 't:${t.id}': t.pinRank,
+      ...securePins,
+    };
+    return places.keys.toList()
+      ..sort((a, b) => places[a]!.compareTo(places[b]!));
+  }
+
+  @override
+  Future<void> setPinned(String key, bool on) async {
+    if (pinFails) throw Exception('pin failed');
+    final order = await pins();
+    order.remove(key);
+    if (on) order.add(key);
+    _savePins(order);
   }
 
   /// The last order [setPinOrder] was given.
-  List<int>? pinOrder;
+  List<String>? pinOrder;
 
   @override
-  Future<void> setPinOrder(List<int> threadIds) async {
-    pinOrder = threadIds;
-    threadList = [
-      for (final t in threadList)
-        threadIds.contains(t.id)
-            ? t.copyWith(pinRank: threadIds.indexOf(t.id))
-            : t,
-    ];
+  Future<void> setPinOrder(List<String> keys) async {
+    pinOrder = keys;
+    _savePins(keys);
+  }
+
+  void _savePins(List<String> order) {
+    threadList = withPinOrder(threadList, order);
+    securePins.clear();
+    for (final key in order) {
+      if (key.startsWith('s:')) securePins[key] = order.indexOf(key);
+    }
   }
 
   @override

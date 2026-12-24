@@ -132,9 +132,9 @@ class _CallsSeen extends FakeTexts {
   }
 
   @override
-  Future<void> setPinned(int threadId, bool on) {
+  Future<void> setPinned(String key, bool on) {
     calls.add('setPinned');
-    return super.setPinned(threadId, on);
+    return super.setPinned(key, on);
   }
 
   @override

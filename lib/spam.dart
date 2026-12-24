@@ -73,7 +73,7 @@ Future<void> putInSpam(TextsApi api, int threadId) async {
   await api.logSpam(threadId, 'person said spam');
   await api.setSetting(spamKey(threadId), 'confirmed');
   await api.setArchived('t:$threadId', spamArchived);
-  await api.setPinned(threadId, false);
+  await api.setPinned('t:$threadId', false);
 }
 
 /// Whether a chat with spam mark [mark] belongs in "Spam & blocked": spam
@@ -655,7 +655,7 @@ class SpamScan {
       final saved = await api.answerSpam(threadId, ticket, mark);
       if (saved == 'confirmed' && mark == 'confirmed') {
         await api.setArchived('t:$threadId', spamArchived);
-        await api.setPinned(threadId, false);
+        await api.setPinned('t:$threadId', false);
       }
       return SpamResult(true, saved, askedNow: true);
     } catch (error) {

@@ -550,7 +550,6 @@ class TextStore(private val context: Context) {
     fun threads(limit: Int? = null): List<Map<String, Any?>> {
         val unread = unreadCounts()
         val pinOrder = Pins(context).order()
-        val pinned = pinOrder.toSet()
         val contacts = Contacts(context)
         contacts.load()
         // One question for every number, not one for each person in each chat.
@@ -572,8 +571,10 @@ class TextStore(private val context: Context) {
             while (c.moveToNext()) {
                 if (c.getInt(2) <= 0) continue
                 val id = c.getLong(0)
+                val pinRank = pinOrder.indexOf(Logic.textKey(id))
+                val pinned = pinRank >= 0
                 // Walking the rows is cheap; the work for each row is not.
-                if (limit != null && newest >= limit && !pinned.contains(id)) continue
+                if (limit != null && newest >= limit && !pinned) continue
                 newest++
                 val date = c.getLong(1)
                 val addresses = others(Logic.recipientIds(c.getString(3)).mapNotNull { numbers[it] })
@@ -594,8 +595,8 @@ class TextStore(private val context: Context) {
                     "groupName" to groupNames[id],
                     "snippet" to snippet,
                     "unread" to (unread[id] ?: 0),
-                    "pinned" to pinned.contains(id),
-                    "pinRank" to pinOrder.indexOf(id),
+                    "pinned" to pinned,
+                    "pinRank" to pinRank,
                 ))
             }
         }

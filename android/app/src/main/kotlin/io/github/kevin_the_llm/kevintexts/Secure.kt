@@ -136,6 +136,7 @@ object Secure {
         Vault(context).write(null)
         SealedFile(context, "mls").write(null)
         SecureChats(context).wipe()
+        Pins(context).dropSecure()
         // A new login may be another relay, or a fresh inbox numbered from 1.
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("after").apply()
         synchronized(told) { told.clear() }
@@ -775,7 +776,10 @@ object Secure {
             store?.forget(chatId)
             store?.save()
         }
-        app?.let { Notifier(it).cancelSecure(chatId) }
+        app?.let {
+            Notifier(it).cancelSecure(chatId)
+            Pins(it).setPinned(Logic.secureKey(chatId), false)
+        }
         synchronized(told) { told.remove(chatId) }
         watch.changed("rooms")
     }

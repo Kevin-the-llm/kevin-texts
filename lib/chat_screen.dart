@@ -658,7 +658,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       // it has no unread texts.
       await widget.api.setArchived('t:${widget.threadId}', 0);
       archived = true;
-      await widget.api.setPinned(widget.threadId, false);
+      await widget.api.setPinned('t:${widget.threadId}', false);
     } catch (_) {}
     _say(
       archived

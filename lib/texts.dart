@@ -494,12 +494,16 @@ abstract interface class TextsApi {
   /// the name. Gives the name as it was saved.
   Future<String?> setGroupName(int threadId, String? name);
 
-  /// Keep a chat at the top of the list, or let it go.
-  Future<void> setPinned(int threadId, bool on);
+  /// The pinned chats' keys (see archiveKey), top first. Text chats and
+  /// secure chats share one order.
+  Future<List<String>> pins();
+
+  /// Keep the chat [key] at the top of the list, or let it go.
+  Future<void> setPinned(String key, bool on);
 
   /// Put the pinned chats in this order, top first. A new pin goes to the
   /// bottom of the pins.
-  Future<void> setPinOrder(List<int> threadIds);
+  Future<void> setPinOrder(List<String> keys);
 
   /// True only if the app may read the contacts and [number] is in none of
   /// them. False when in doubt.
@@ -905,12 +909,16 @@ class Texts implements TextsApi {
       .invokeMethod<String>('setGroupName', {'thread': threadId, 'name': name});
 
   @override
-  Future<void> setPinned(int threadId, bool on) =>
-      _methods.invokeMethod<void>('setPinned', {'thread': threadId, 'on': on});
+  Future<List<String>> pins() async =>
+      await _methods.invokeListMethod<String>('pins') ?? const [];
 
   @override
-  Future<void> setPinOrder(List<int> threadIds) =>
-      _methods.invokeMethod<void>('setPinOrder', {'threads': threadIds});
+  Future<void> setPinned(String key, bool on) =>
+      _methods.invokeMethod<void>('setPinned', {'key': key, 'on': on});
+
+  @override
+  Future<void> setPinOrder(List<String> keys) =>
+      _methods.invokeMethod<void>('setPinOrder', {'keys': keys});
 
   @override
   Future<void> deleteMessage(int id, {bool mms = false}) =>

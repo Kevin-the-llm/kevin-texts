@@ -471,27 +471,49 @@ object Logic {
         (threadId and 0x3fffffffL).toInt()
 
     /**
-     * The pinned chats in the person's order, from the saved list
-     * ([saved]: chat numbers with commas). Before the order was kept, pins
-     * were a set ([legacy]): those keep a steady order, lowest number first.
+     * The pinned chats' keys in the person's order, from the saved list
+     * ([saved]: keys with commas). Before the order was kept, pins were a
+     * set ([legacy]): those keep a steady order, lowest number first.
      */
-    fun pinOrder(saved: String?, legacy: Set<String>?): List<Long> =
-        if (saved != null) saved.split(',').mapNotNull { it.trim().toLongOrNull() }.distinct()
-        else (legacy ?: emptySet()).mapNotNull { it.toLongOrNull() }.distinct().sorted()
+    fun pinOrder(saved: String?, legacy: Set<String>?): List<String> {
+        if (saved != null) return saved.split(',').mapNotNull { pinKey(it.trim()) }.distinct()
+        val threads = (legacy ?: emptySet()).mapNotNull { it.toLongOrNull() }
+        return threads.distinct().sorted().map { textKey(it) }
+    }
+
+    /** The key of a text chat among the pins and in the archive. */
+    fun textKey(thread: Long): String = "t:$thread"
+
+    /** The key of a secure chat among the pins and in the archive. */
+    fun secureKey(chatId: String): String = "s:$chatId"
 
     /**
-     * Pin or unpin [thread] in [order]. A new pin goes to the bottom of the
+     * [saved] as a key of a pinned chat, or null if it is none. Before
+     * secure chats could be pinned, a pin was only a text chat's number.
+     */
+    fun pinKey(saved: String): String? {
+        val oldNumber = saved.toLongOrNull()
+        if (oldNumber != null) return textKey(oldNumber)
+        // A comma would split the key in two in the saved list.
+        if (saved.contains(',')) return null
+        if (archivedThread(saved) != null) return saved
+        if (saved.startsWith("s:") && saved.length > 2) return saved
+        return null
+    }
+
+    /**
+     * Pin or unpin the chat [key] in [order]. A new pin goes to the bottom of the
      * pins, so the order the person made does not change.
      */
-    fun pinChange(order: List<Long>, thread: Long, on: Boolean): List<Long> =
-        if (on) (if (thread in order) order else order + thread) else order - thread
+    fun pinChange(order: List<String>, key: String, on: Boolean): List<String> =
+        if (on) (if (key in order) order else order + key) else order - key
 
     /**
      * The new order of the pins: [wanted] first, but only chats that are
      * still pinned; a pin that [wanted] does not name keeps its place at the
      * end. So a pin made while the person was dragging is not lost.
      */
-    fun reorderPins(order: List<Long>, wanted: List<Long>): List<Long> {
+    fun reorderPins(order: List<String>, wanted: List<String>): List<String> {
         val now = order.toSet()
         val first = wanted.filter { it in now }.distinct()
         return first + order.filter { it !in first }
