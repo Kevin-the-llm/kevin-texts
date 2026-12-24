@@ -27,6 +27,7 @@ class FakeKevin implements Kevin {
   String answer = '1. Yes, I have them!\n2. Not yet.\n3. Which seats?';
   Object? fail;
   Object? failSay;
+  Object? failTalk;
   List<KevinMessage> history = [];
 
   @override
@@ -78,7 +79,10 @@ class FakeKevin implements Kevin {
   }
 
   @override
-  Future<List<KevinMessage>> talk() async => history;
+  Future<List<KevinMessage>> talk() async {
+    if (failTalk != null) throw failTalk!;
+    return history;
+  }
 
   @override
   Future<List<KevinMessage>> say(String words) async {
@@ -655,6 +659,60 @@ void main() {
     await tester.tap(findTooltip('Send to Kevin'));
     await tester.pumpAndSettle();
     expect(find.textContaining('He may have got your words'), findsOneWidget);
+    expect(boxText(tester), '');
+  });
+
+  testWidgets('the talk with Kevin: a question asked with no network waits '
+      'in the box', (tester) async {
+    final kevin = FakeKevin();
+    await tester.pumpWidget(app(KevinChatScreen(kevin: kevin)));
+    await tester.pumpAndSettle();
+    kevin.now = KevinState.away;
+    await tester.enterText(find.byType(TextField), 'What is for dinner?');
+    await tester.pumpAndSettle();
+    await tester.tap(findTooltip('Send to Kevin'));
+    await tester.pumpAndSettle();
+    expect(find.text('Try again'), findsOneWidget);
+    kevin.now = KevinState.home;
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(boxText(tester), 'What is for dinner?');
+    // Only the person sends it.
+    expect(kevin.said, isEmpty);
+  });
+
+  testWidgets('the talk with Kevin: a question he got is not in the box again', (
+    tester,
+  ) async {
+    final kevin = FakeKevin()..failSay = NotHome();
+    await tester.pumpWidget(app(KevinChatScreen(kevin: kevin)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Open the garage');
+    await tester.pumpAndSettle();
+    await tester.tap(findTooltip('Send to Kevin'));
+    await tester.pumpAndSettle();
+    // Kevin got the question; only the way back was cut.
+    kevin.history = const [KevinMessage('u1', true, 'Open the garage')];
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(boxText(tester), '');
+    expect(find.text('Open the garage'), findsOneWidget);
+  });
+
+  testWidgets('the talk with Kevin: a question stays out of the box when the '
+      'talk does not load', (tester) async {
+    final kevin = FakeKevin()..failSay = NotHome();
+    await tester.pumpWidget(app(KevinChatScreen(kevin: kevin)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Open the garage');
+    await tester.pumpAndSettle();
+    await tester.tap(findTooltip('Send to Kevin'));
+    await tester.pumpAndSettle();
+    // Kevin may have it, but his server can't show the talk now.
+    kevin.failTalk = KevinError(500, 'Kevin has a problem.');
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kevin has a problem.'), findsOneWidget);
     expect(boxText(tester), '');
   });
 
