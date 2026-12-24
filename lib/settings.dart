@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 
+import 'builder.dart';
 import 'kevin.dart';
 import 'kevin_screens.dart';
 import 'look.dart';
@@ -650,6 +651,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     : 'Kevin\'s server gives it when you turn secure chat on.',
               ),
             ),
+            BuilderSwitch(api: widget.secure!, secureOn: secureIn),
             _switch(
               secureReceiptsSetting,
               'Read marks and typing dots',

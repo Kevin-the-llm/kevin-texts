@@ -13,6 +13,9 @@ class RelayRefused(val status: Int, message: String) : Exception(message)
 
 class RelayMe(val keyPackagesLeft: Int, val tokenEndsAt: Long)
 
+/** The server's builder. [status] is "gpu", "cpu" or "off". */
+class RelayBuilder(val account: String, val name: String, val status: String)
+
 /** One sealed message waiting at the relay for this phone. */
 class RelayMessage(val id: Long, val sender: String, val chatId: String, val kind: String, val body: ByteArray)
 
@@ -41,6 +44,16 @@ class Relay(context: Context, private val server: String, private val token: Str
     fun me(): RelayMe {
         val answer = call("GET", "/api/me", null)
         return RelayMe(answer.getInt("key_packages"), answer.optLong("expires_at", 0L))
+    }
+
+    /** The server's builder, or null when it has none for this person. */
+    fun builder(): RelayBuilder? {
+        val builder = call("GET", "/api/me", null).optJSONObject("builder") ?: return null
+        return RelayBuilder(
+            account = builder.getString("account"),
+            name = builder.getString("name"),
+            status = builder.optString("status", "off"),
+        )
     }
 
     fun uploadKeyPackages(packages: List<ByteArray>) {

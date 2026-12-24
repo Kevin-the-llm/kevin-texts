@@ -32,7 +32,8 @@ class FakeSecure implements SecureApi {
   @override
   Stream<String> get changes => _changes.stream;
   @override
-  Stream<(String, List<String>)> get typing => const Stream.empty();
+  Stream<(String, List<String>)> get typing => typingNotes.stream;
+  final typingNotes = StreamController<(String, List<String>)>.broadcast();
   @override
   Future<SecureState> state() async => now;
   @override
@@ -106,6 +107,25 @@ class FakeSecure implements SecureApi {
   }) async {
     made.add((users, name, private));
     return '!new';
+  }
+
+  /// The server's builder. [builderFails]: the server can't be reached.
+  ServerBuilder? serverBuilder;
+  bool builderFails = false;
+  @override
+  Future<ServerBuilder?> builder() async {
+    if (builderFails) throw SecureProblem('The home server is not in reach.');
+    return serverBuilder;
+  }
+
+  final forgotten = <String>[];
+  @override
+  Future<void> forget(String chatId) async {
+    forgotten.add(chatId);
+    list = [
+      for (final chat in list)
+        if (chat.id != chatId) chat,
+    ];
   }
 
   String digits = '11111222223333344444555556666677777888889999900000aaaaabbbbb'
