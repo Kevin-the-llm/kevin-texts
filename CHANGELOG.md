@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.3.0...v0.4.0) (2026-12-24)
+
+
+### Features
+
+* connect a server's repair agent to secure chat ([#39](https://github.com/Kevin-the-llm/kevin-texts/issues/39)) ([bef254a](https://github.com/Kevin-the-llm/kevin-texts/commit/bef254a256ac9ba91599fe6cebe1eb8e26548776))
+
 ## [0.3.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.2.10...v0.3.0) (2026-12-24)
 
 
