@@ -532,6 +532,7 @@ class Builder(RelayTest):
         super().setUp()
         self.change_setting("SECRET", self.SECRET)
         self.change_setting("PEOPLE", frozenset({ALEX}))
+        self.change_setting("_last_status", ("off", 0.0))
 
     def change_setting(self, name, value):
         """Set one of the builder's settings for this test only."""
@@ -560,7 +561,29 @@ class Builder(RelayTest):
         self.assertIsNone(self.builder_shown_to("token-alex"))
         self.sign_in_builder()
         self.assertEqual(self.builder_shown_to("token-alex"),
-                         {"account": builder.ACCOUNT, "name": "Builder"})
+                         {"account": builder.ACCOUNT, "name": "Builder", "status": "off"})
+
+    def say_status(self, token, status):
+        """The relay's answer to a status."""
+        answer_status, _ = self.call("POST", "/api/builder/status", token, {"status": status})
+        return answer_status
+
+    def test_its_status_reaches_its_people(self):
+        self.sign_in_builder()
+        for status in ("gpu", "cpu", "off"):
+            self.assertEqual(self.say_status(self.SECRET, status), 200)
+            self.assertEqual(self.builder_shown_to("token-alex")["status"], status)
+
+    def test_a_silent_builder_is_off(self):
+        self.sign_in_builder()
+        self.say_status(self.SECRET, "gpu")
+        self.change_setting("STATUS_SECONDS", -1)
+        self.assertEqual(self.builder_shown_to("token-alex")["status"], "off")
+
+    def test_only_the_builder_sets_a_known_status(self):
+        self.sign_in_builder()
+        self.assertEqual(self.say_status("token-alex", "gpu"), 403)
+        self.assertEqual(self.say_status(self.SECRET, "purple"), 400)
 
     def test_nobody_else_sees_it(self):
         self.sign_in_builder()
