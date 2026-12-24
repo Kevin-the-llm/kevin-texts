@@ -177,6 +177,12 @@ class Talking(BridgeTest):
         event = self.events()[0]
         self.assertEqual((event["kind"], event["account"], event["text"]), ("text", ALEX, "Why?"))
 
+    def test_the_app_shows_that_the_builder_is_on_it(self):
+        chat_id = self.start_confirmed_chat()
+        self.alex.send(chat_id, {"type": "text", "id": "1", "body": "Why?"})
+        self.builder.listen_once(0)
+        self.assertEqual(self.alex.read(), [{"type": "typing", "on": True}])
+
     def test_read_events_go_away(self):
         chat_id = self.start_confirmed_chat()
         self.alex.send(chat_id, {"type": "text", "id": "1", "body": "Hello"})

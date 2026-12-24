@@ -108,6 +108,10 @@ the same one Fossify Messages uses.
   chat with it. It can't start a chat itself. `builder-bridge` connects your
   own agent: the top of `bridge.py` lists what the agent can ask it. There is
   no ready-made agent here yet.
+  In the app, turn on **Builder chat** in Settings. The switch is gray while
+  your server has no builder for you. In the chat, a light says how the builder
+  is doing: green on the graphics card, yellow on the slower processor, red when
+  it is not running.
 - **Questions from the builder:** a repair can wait for a tap on Yes or No.
   A tap counts only from a phone whose safety number you confirmed on the
   server, with the number from the chat's menu:

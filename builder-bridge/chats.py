@@ -102,6 +102,7 @@ class BuilderChats:
         self.last_heard = time.time()
         if not messages:
             return
+        # Messages to send back once everything is saved: (chat_id, account, body).
         replies = []
         with self.lock:
             for message in messages:
@@ -112,9 +113,9 @@ class BuilderChats:
         self.relay.done(messages[-1]["id"])
         with self.news:
             self.news.notify_all()
-        for chat_id, account, text in replies:
+        for chat_id, account, body in replies:
             with self.lock:
-                self._send(chat_id, account, text_message(text))
+                self._send(chat_id, account, body)
 
     def _top_up_key_packages(self):
         """Keep enough key packages at the relay that people can start a chat."""
@@ -127,7 +128,7 @@ class BuilderChats:
         self.relay.upload_key_packages(packages)
 
     def _read(self, message):
-        """Open one relay message. Gives replies to send, as (chat_id, account, text)."""
+        """Open one relay message. Gives replies to send, as (chat_id, account, body)."""
         try:
             opened = self.engine.open_message(message["body"])
         except secure_mls.MlsProblem as problem:
@@ -151,7 +152,7 @@ class BuilderChats:
         self.store.add_chat(chat_id, sender)
         if self._may_talk(chat_id, sender):
             return []
-        return [(chat_id, sender, NOT_CONFIRMED)]
+        return [(chat_id, sender, text_message(NOT_CONFIRMED))]
 
     def _read_text(self, opened, relay_sender):
         """Queue what a person wrote or answered, for the agent."""
@@ -162,6 +163,9 @@ class BuilderChats:
         body = read_body(opened.body)
         if body.get("type") == "text" and isinstance(body.get("body"), str):
             self.store.add_text_event(account, body["body"])
+            # The agent can take a while, so the app shows that it is on it. The
+            # app takes the note away when the reply comes.
+            return [(opened.chat_id, account, {"type": "typing", "on": True})]
         if body.get("type") == "answer":
             return self._read_answer(opened.chat_id, account, body)
         return []
@@ -173,9 +177,9 @@ class BuilderChats:
         if not isinstance(question_id, str) or not isinstance(said_yes, bool):
             return []
         if not self._is_confirmed(chat_id, account):
-            return [(chat_id, account, NOT_CONFIRMED)]
+            return [(chat_id, account, text_message(NOT_CONFIRMED))]
         if not self.store.answer_question(question_id, account, said_yes):
-            return [(chat_id, account, QUESTION_ENDED)]
+            return [(chat_id, account, text_message(QUESTION_ENDED))]
         self.store.add_answer_event(account, question_id, said_yes)
         return []
 
@@ -217,11 +221,11 @@ class BuilderChats:
         return chats
 
     def _send(self, chat_id, account, body):
-        """Seal and send one message."""
+        """Seal and send one message. A typing note is worth nothing a minute later."""
         sealed = self.engine.seal(chat_id, json.dumps(body).encode())
         # Saved before it leaves: a sealing key must never be used twice.
         self._save()
-        self.relay.send(chat_id, account, sealed)
+        self.relay.send(chat_id, account, sealed, ephemeral=body["type"] == "typing")
 
     def _send_to_everyone(self, body, is_allowed):
         """Send to each person's newest allowed chat. Gives the accounts it reached."""
