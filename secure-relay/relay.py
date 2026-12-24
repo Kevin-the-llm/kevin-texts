@@ -8,12 +8,15 @@ read them, and it never holds a key that could.
 A phone signs in with its Kevin login (see login.py) and gets a relay token
 of its own, so it keeps working in the background after Kevin's short login
 runs out. The token works for 30 days; the phone renews it with a fresh Kevin
-login before then. Every other door needs that relay token. The doors:
+login before then. Every other door needs that relay token. The server's
+builder, if there is one, signs in with its own secret (see builder.py).
+The doors:
 
   GET  /healthz                    is the relay up
   POST /api/devices                (Kevin login) sign this phone in: {"token"}
   POST /api/devices/sign-out       this phone's token stops working
-  GET  /api/me                     who am I, key packages left, when my token ends
+  GET  /api/me                     who am I, key packages left, when my token ends,
+                                   and the builder, if I may chat with it
   POST /api/key-packages           {"packages": [b64, ...]} store mine
   POST /api/key-packages/claim     {"account": "x"} take one of theirs, once;
                                    429 after too many in an hour
@@ -33,6 +36,7 @@ import threading
 import time
 import urllib.parse
 
+import builder
 import login
 import mailbox
 
@@ -183,11 +187,45 @@ def store_key_packages(account, body):
     return 200, {"key_packages": waiting}
 
 
+def may_claim_from(claimer, account):
+    """False when the builder is on one side and the claim is not allowed.
+
+    Only its own people may add the builder to a chat, and the builder never
+    adds anyone: it waits until a person starts the chat."""
+    if claimer == builder.ACCOUNT:
+        return False
+    if account == builder.ACCOUNT:
+        return builder.may_chat(mailbox.email_of(claimer))
+    return True
+
+
+def builder_for(account):
+    """The builder as this person's phone shows it, or None.
+
+    None too while the builder is not signed in, because nobody would answer."""
+    if not builder.may_chat(mailbox.email_of(account)):
+        return None
+    if not mailbox.has_device(builder.ACCOUNT):
+        return None
+    return {"account": builder.ACCOUNT, "name": builder.NAME}
+
+
+def people_answer(term, asking_account):
+    """The JSON shape of a people search. The builder is not a person."""
+    people = []
+    for person in mailbox.find_people(term, asking_account):
+        if person["account"] != builder.ACCOUNT:
+            people.append(person)
+    return {"people": people}
+
+
 def claim_key_package(claimer, body):
     """Give out one key package of another person, so they can be added to a chat."""
     account = body.get("account")
     if not isinstance(account, str) or not account:
         raise BadRequest("account is missing")
+    if not may_claim_from(claimer, account):
+        return 403, {"error": "you can't start a chat with this account"}
     try:
         package = mailbox.take_key_package(claimer, account)
     except mailbox.TooManyClaims:
@@ -285,8 +323,11 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
         return who
 
     def sign_in_device(self):
-        """Swap a Kevin login for this phone's own relay token."""
-        who = login.who_is(self.bearer_token())
+        """Swap a Kevin login, or the builder's secret, for a relay token."""
+        if builder.is_secret(self.bearer_token()):
+            who = (builder.ACCOUNT, builder.NAME)
+        else:
+            who = login.who_is(self.bearer_token())
         if who is None:
             self.send_json(401, {"error": "sign in to Kevin again"})
             return
@@ -332,10 +373,11 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
                     "name": name,
                     "key_packages": waiting,
                     "expires_at": expires_at,
+                    "builder": builder_for(account),
                 })
             elif path == "/api/people":
                 term = query.get("term", [""])[0]
-                self.send_json(200, {"people": mailbox.find_people(term, account)})
+                self.send_json(200, people_answer(term, account))
             elif path == "/api/messages":
                 after_id = read_number(query, "after", 0)
                 wait_seconds = read_number(query, "wait", 0)
@@ -393,7 +435,11 @@ def drop_account(account):
 
 def main():
     """Start the relay."""
+    builder.check_settings()
     mailbox.init()
+    if not builder.is_on():
+        # Its last relay token would otherwise work for up to 30 more days.
+        mailbox.drop_account_devices(builder.ACCOUNT)
     threading.Thread(target=clean_up_forever, daemon=True).start()
     server = http.server.ThreadingHTTPServer((HOST, PORT), RelayHandler)
     server.daemon_threads = True

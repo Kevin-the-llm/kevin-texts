@@ -168,6 +168,25 @@ def is_person(account):
     return row is not None
 
 
+def email_of(account):
+    """The email this account belongs to, or "" if it is not known."""
+    with _lock, connect() as connection:
+        row = connection.execute("SELECT email FROM people WHERE account = ?", (account,)).fetchone()
+    if row is None or row["email"] is None:
+        return ""
+    return row["email"]
+
+
+def has_device(account):
+    """True when this account is signed in with a token that still works."""
+    oldest_allowed = time.time() - DEVICE_LIFETIME_SECONDS
+    with _lock, connect() as connection:
+        row = connection.execute(
+            "SELECT 1 FROM devices WHERE account = ? AND added_at >= ?", (account, oldest_allowed)
+        ).fetchone()
+    return row is not None
+
+
 def _hash_token(token):
     """The token as stored: a leaked database gives no usable token."""
     return hashlib.sha256(token.encode()).hexdigest()

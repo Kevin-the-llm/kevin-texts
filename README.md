@@ -101,6 +101,11 @@ the same one Fossify Messages uses.
   `jane@example.com` and `jane@other.example` are two people. The relay
   trusts the chat server for that address, so keep sign-up closed there or
   make sure it checks email addresses.
+- **The builder:** a server can have an agent that looks after it. It joins
+  secure chat with its own secret (`RELAY_BUILDER_SECRET`), not a Kevin
+  login. Only the people in `RELAY_BUILDER_PEOPLE` see it and can start a
+  chat with it. It can't start a chat itself. This repository has no such
+  agent yet, only the way in for one.
 - **Moving from 0.1.x:** accounts used to be the part before the `@`. People
   who already use secure chat keep that short account, because their chats
   are sealed to it. Set `RELAY_OLD_ACCOUNT_DOMAINS` to your mail domain:
@@ -185,6 +190,9 @@ Every setting is an environment variable.
 | secure-relay | `RELAY_HOST`, `RELAY_PORT` | Listen address and port (`0.0.0.0`, `9800` in the image) |
 | secure-relay | `RELAY_DB` | The relay's SQLite file, default `/data/relay.db` |
 | secure-relay | `RELAY_OLD_ACCOUNT_DOMAINS` | Only for a relay that had accounts before 0.2.0: the mail domains, comma-separated, whose people keep their short account. Empty: no short account is handed to anyone |
+| secure-relay | `RELAY_BUILDER_SECRET` | Optional: turns the builder on. The secret it signs in with, at least 32 characters |
+| secure-relay | `RELAY_BUILDER_PEOPLE` | Emails of the people who may chat with the builder, comma-separated. Empty: nobody |
+| secure-relay | `RELAY_BUILDER_NAME` | The builder's name in the app, default `Builder` |
 | link-peek | `CHAT_URL` | LibreChat, to check Kevin logins |
 | link-peek | `PORT` | Default `9910` |
 | group-text-mcp | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
