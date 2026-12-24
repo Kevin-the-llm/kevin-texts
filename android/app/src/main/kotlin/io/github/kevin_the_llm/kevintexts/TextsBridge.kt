@@ -238,7 +238,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     nameGroup(thread, null)
                     ChatShortcuts(activity.applicationContext).remove(thread)
                     ReactionLinks(activity).clear(thread)
-                    Drafts(activity).set("t:$thread", null)
+                    Drafts(activity).forget("t:$thread")
                     TextStore(activity).deleteThread(thread)
                     Notifier(activity).cancel(thread)
                     ChatShortcuts(activity.applicationContext).showRecent()

@@ -306,7 +306,7 @@ object Secure {
             is Opened.Changed -> opened.chatId
             is Opened.Removed -> {
                 store?.forget(opened.chatId)
-                app?.let { Drafts(it).set("s:" + opened.chatId, null) }
+                app?.let { Drafts(it).forget("s:" + opened.chatId) }
                 opened.chatId
             }
             is Opened.Ignored -> null
@@ -779,7 +779,7 @@ object Secure {
             store?.save()
         }
         app?.let {
-            Drafts(it).set("s:$chatId", null)
+            Drafts(it).forget("s:$chatId")
             Notifier(it).cancelSecure(chatId)
             Pins(it).setPinned(Logic.secureKey(chatId), false)
         }

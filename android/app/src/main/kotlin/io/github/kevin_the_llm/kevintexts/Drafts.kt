@@ -1,6 +1,7 @@
 package io.github.kevin_the_llm.kevintexts
 
 import android.content.Context
+import android.util.Log
 import org.json.JSONObject
 
 /**
@@ -24,14 +25,29 @@ class Drafts(context: Context) {
         }
     }
 
+    /** The chat is gone, so its words go too. */
+    fun forget(chatKey: String) = cleanUp { set(chatKey, null) }
+
     /** The person signed out of secure chat: nothing of it stays here. */
-    fun forgetSecure() {
+    fun forgetSecure() = cleanUp {
         synchronized(lock) {
             val drafts = read()
             for (chatKey in drafts.keys().asSequence().toList()) {
                 if (chatKey.startsWith("s:")) drafts.remove(chatKey)
             }
             write(drafts)
+        }
+    }
+
+    /**
+     * The callers save messages or delete a chat. A full disk or a key store
+     * problem here must not stop them halfway.
+     */
+    private fun cleanUp(job: () -> Unit) {
+        try {
+            job()
+        } catch (e: Exception) {
+            Log.w(Sender.TAG, "unsent words not cleared: " + e.javaClass.simpleName)
         }
     }
 
