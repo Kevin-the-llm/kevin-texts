@@ -615,7 +615,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       widget.kind == ChatKind.plain && widget.addresses.length == 1;
 
   /// The person says this chat is spam: the number goes on the phone's block
-  /// list and the chat goes to the archive. Nothing goes to Kevin.
+  /// list and the chat goes to Spam & blocked. Nothing goes to Kevin.
   Future<void> _markSpam() async {
     final number = widget.addresses.first;
     final yes = await showDialog<bool>(
@@ -624,7 +624,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         icon: const Icon(Icons.report_outlined),
         title: const Text('Mark as spam?'),
         content: Text(
-          'This blocks $number and moves the chat to the archive. '
+          'This blocks $number and moves the chat to Spam & blocked. '
           'You can unblock the number in Settings.',
         ),
         actions: [

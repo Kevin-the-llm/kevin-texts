@@ -936,6 +936,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mark as spam'));
     await tester.pumpAndSettle();
+    // It says where the chat goes: its own folder, not the archive.
+    expect(
+      find.textContaining('moves the chat to Spam & blocked.'),
+      findsOneWidget,
+    );
     // It asks first. Cancel changes nothing.
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
