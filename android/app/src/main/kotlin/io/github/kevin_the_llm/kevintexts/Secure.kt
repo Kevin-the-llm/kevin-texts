@@ -138,6 +138,7 @@ object Secure {
         SealedFile(context, "mls").write(null)
         SecureChats(context).wipe()
         Pins(context).dropSecure()
+        Drafts(context).forgetSecure()
         // A new login may be another relay, or a fresh inbox numbered from 1.
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("after").apply()
         synchronized(told) { told.clear() }
@@ -310,6 +311,7 @@ object Secure {
             is Opened.Changed -> opened.chatId
             is Opened.Removed -> {
                 store?.forget(opened.chatId)
+                app?.let { Drafts(it).forget("s:" + opened.chatId) }
                 opened.chatId
             }
             is Opened.Ignored -> null
@@ -782,6 +784,7 @@ object Secure {
             store?.save()
         }
         app?.let {
+            Drafts(it).forget("s:$chatId")
             Notifier(it).cancelSecure(chatId)
             Pins(it).setPinned(Logic.secureKey(chatId), false)
         }

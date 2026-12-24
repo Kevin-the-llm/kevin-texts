@@ -201,6 +201,21 @@ class FakeTexts implements TextsApi {
     }
   }
 
+  /// The typed words the phone keeps, by chat.
+  final drafts = <String, String>{};
+
+  @override
+  Future<String?> draft(String chatKey) async => drafts[chatKey];
+
+  @override
+  Future<void> setDraft(String chatKey, String? words) async {
+    if (words == null) {
+      drafts.remove(chatKey);
+    } else {
+      drafts[chatKey] = words;
+    }
+  }
+
   @override
   Future<int?> claimSpam(int threadId) async {
     if (!await spamOpen(threadId)) return null;

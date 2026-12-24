@@ -542,6 +542,11 @@ abstract interface class TextsApi {
   Future<String?> setting(String key);
   Future<void> setSetting(String key, String? value);
 
+  /// The words typed in a chat and not sent yet, or null. [chatKey]:
+  /// `t:<thread>` or `s:<secure chat>`. The phone keeps them sealed.
+  Future<String?> draft(String chatKey);
+  Future<void> setDraft(String chatKey, String? words);
+
   /// Mark chat [threadId] as sent to Kevin for a spam check ("asked"), as
   /// one more try, only if [spamOpen]. Gives the try's ticket, or null:
   /// another check has it, or had it.
@@ -887,6 +892,14 @@ class Texts implements TextsApi {
   Future<bool> resetSpam(int threadId) async =>
       await _methods.invokeMethod<bool>('resetSpam', {'thread': threadId}) ??
       false;
+
+  @override
+  Future<String?> draft(String chatKey) =>
+      _methods.invokeMethod<String>('draft', {'chat': chatKey});
+
+  @override
+  Future<void> setDraft(String chatKey, String? words) => _methods
+      .invokeMethod<void>('setDraft', {'chat': chatKey, 'words': words});
 
   @override
   Future<Map<int, String>> spamMarks() async {
