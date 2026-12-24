@@ -30,8 +30,9 @@ for reading, changing and building the app and its servers.
   secure chats.
 - **Private chat.** A secure chat where Kevin is off, for good. While it is
   open, screenshots and screen recordings of the app show black.
-- **Pins and a widget.** Press and hold a chat to pin it to the top. A 1×1
-  home screen widget opens one chat.
+- **Pins and a widget.** Press and hold a chat to pin it to the top. Secure
+  and private chats can be pinned too, in one order with the text chats. A
+  1×1 home screen widget opens one chat.
 - **Group names.** In a group text, tap the three dots, then Group details,
   to give the group a name. It stays on this phone and only you see it. A
   group's notification has the group as its title and says who wrote.

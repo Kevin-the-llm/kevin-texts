@@ -338,7 +338,8 @@ class BackgroundTexts(private val context: Context, messenger: BinaryMessenger) 
             }
             "resetSpam" -> result.success(AppSettings(context).resetSpam(thread))
             "setPinned" -> {
-                Pins(context).setPinned(thread, call.argument<Boolean>("on") ?: false)
+                val key = call.argument<String>("key") ?: ""
+                Pins(context).setPinned(key, call.argument<Boolean>("on") ?: false)
                 result.success(null)
             }
             else -> result.notImplemented()

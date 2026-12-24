@@ -27,23 +27,30 @@ import android.widget.TextView
 class Pins(context: Context) {
     private val prefs = context.getSharedPreferences("kevintexts", Context.MODE_PRIVATE)
 
-    /** The pinned chats, in the order the person put them. */
-    fun order(): List<Long> = synchronized(lock) {
+    /**
+     * The pinned chats' keys, in the order the person put them. The keys are
+     * the archive's: "t:<thread id>" for a text chat, "s:<room id>" for a
+     * secure chat.
+     */
+    fun order(): List<String> = synchronized(lock) {
         Logic.pinOrder(prefs.getString(ORDER, null), prefs.getStringSet(PINNED, null))
     }
 
-    fun pinned(): Set<Long> = order().toSet()
-
-    fun setPinned(threadId: Long, on: Boolean) = synchronized(lock) {
-        save(Logic.pinChange(order(), threadId, on))
+    fun setPinned(key: String, on: Boolean) = synchronized(lock) {
+        if (Logic.pinKey(key) == key) save(Logic.pinChange(order(), key, on))
     }
 
-    /** Put the pins in the order of [wanted] (chat numbers, top first). */
-    fun setOrder(wanted: List<Long>) = synchronized(lock) {
+    /** Unpin every secure chat: they are gone from this phone. */
+    fun dropSecure() = synchronized(lock) {
+        save(order().filter { Logic.archivedThread(it) != null })
+    }
+
+    /** Put the pins in the order of [wanted] (keys, top first). */
+    fun setOrder(wanted: List<String>) = synchronized(lock) {
         save(Logic.reorderPins(order(), wanted))
     }
 
-    private fun save(order: List<Long>) {
+    private fun save(order: List<String>) {
         prefs.edit().putString(ORDER, order.joinToString(",")).remove(PINNED).apply()
     }
 

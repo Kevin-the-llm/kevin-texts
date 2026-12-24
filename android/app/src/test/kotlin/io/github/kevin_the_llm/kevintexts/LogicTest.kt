@@ -233,23 +233,38 @@ class LogicTest {
     }
 
     @Test fun oldPinsGetASteadyOrder() {
-        assertEquals(listOf(3L, 12L, 40L), Logic.pinOrder(null, setOf("40", "3", "12", "x")))
-        assertEquals(emptyList<Long>(), Logic.pinOrder(null, null))
+        assertEquals(listOf("t:3", "t:12", "t:40"), Logic.pinOrder(null, setOf("40", "3", "12", "x")))
+        assertEquals(emptyList<String>(), Logic.pinOrder(null, null))
         // The saved order wins over the old set, and keeps the person's order.
-        assertEquals(listOf(40L, 3L), Logic.pinOrder("40,3,40,", setOf("1")))
-        assertEquals(emptyList<Long>(), Logic.pinOrder("", setOf("1")))
+        assertEquals(listOf("t:40", "t:3"), Logic.pinOrder("40,3,40,", setOf("1")))
+        assertEquals(emptyList<String>(), Logic.pinOrder("", setOf("1")))
+    }
+
+    @Test fun textAndSecurePinsShareOneOrder() {
+        assertEquals(listOf("t:5", "s:ab12", "t:2"), Logic.pinOrder("t:5,s:ab12,t:2", null))
+        // Pins an older version saved, with a secure chat pinned after them.
+        assertEquals(listOf("t:5", "t:2", "s:ab12"), Logic.pinOrder("5,2,s:ab12", null))
+        assertEquals(emptyList<String>(), Logic.pinOrder("t:,s:,x,t:y", null))
+    }
+
+    @Test fun aPinKeyIsATextChatOrASecureChat() {
+        assertEquals("t:12", Logic.pinKey(Logic.textKey(12)))
+        assertEquals("s:ab12", Logic.pinKey(Logic.secureKey("ab12")))
+        assertEquals(null, Logic.pinKey("s:a,b"))
+        assertEquals(null, Logic.pinKey(""))
     }
 
     @Test fun aNewPinGoesToTheBottom() {
-        assertEquals(listOf(5L, 2L, 9L), Logic.pinChange(listOf(5L, 2L), 9L, true))
-        assertEquals(listOf(5L, 2L), Logic.pinChange(listOf(5L, 2L), 5L, true))
-        assertEquals(listOf(2L), Logic.pinChange(listOf(5L, 2L), 5L, false))
+        assertEquals(listOf("t:5", "t:2", "s:9"), Logic.pinChange(listOf("t:5", "t:2"), "s:9", true))
+        assertEquals(listOf("t:5", "t:2"), Logic.pinChange(listOf("t:5", "t:2"), "t:5", true))
+        assertEquals(listOf("t:2"), Logic.pinChange(listOf("t:5", "t:2"), "t:5", false))
     }
 
     @Test fun reorderKeepsOnlyPinsAndLosesNone() {
-        assertEquals(listOf(2L, 9L, 5L), Logic.reorderPins(listOf(5L, 2L, 9L), listOf(2L, 9L, 5L)))
+        val pins = listOf("t:5", "s:2", "t:9")
+        assertEquals(listOf("s:2", "t:9", "t:5"), Logic.reorderPins(pins, listOf("s:2", "t:9", "t:5")))
         // 7 is not pinned now; 9 was pinned while the person dragged.
-        assertEquals(listOf(2L, 5L, 9L), Logic.reorderPins(listOf(5L, 2L, 9L), listOf(2L, 7L, 5L)))
+        assertEquals(listOf("s:2", "t:5", "t:9"), Logic.reorderPins(pins, listOf("s:2", "t:7", "t:5")))
     }
 
     @Test fun aChatShowsItsNameOrItsPeople() {

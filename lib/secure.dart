@@ -68,6 +68,8 @@ class SecureChat {
     required this.private,
     this.kevinOn = false,
     this.changedKeys = const [],
+    this.pinned = false,
+    this.pinRank = 0,
   });
   final String id;
 
@@ -90,6 +92,28 @@ class SecureChat {
   /// Account ids of the people here whose security key is not the one this
   /// phone knows them by: a new phone, or someone in the middle.
   final List<String> changedKeys;
+
+  /// The person pinned it to the top of the list. The chat list fills in
+  /// this and [pinRank], from the same pins as the text chats.
+  final bool pinned;
+
+  /// Where it is among the pinned chats: 0 is the top.
+  final int pinRank;
+
+  SecureChat copyWith({bool? pinned, int? pinRank}) => SecureChat(
+    id: id,
+    members: members,
+    names: names,
+    name: name,
+    date: date,
+    snippet: snippet,
+    unread: unread,
+    private: private,
+    kevinOn: kevinOn,
+    changedKeys: changedKeys,
+    pinned: pinned ?? this.pinned,
+    pinRank: pinRank ?? this.pinRank,
+  );
 
   /// The name shown for an account id of this chat.
   String nameOf(String account) {
