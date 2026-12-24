@@ -474,6 +474,23 @@ object Secure {
     private fun isPrivate(chatId: String): Boolean =
         try { engine?.chat(chatId)?.settings?.private ?: true } catch (e: Exception) { true }
 
+    /**
+     * The chats with [words] in any message. Never a private chat: finding
+     * one would tell what is in it while it is locked.
+     */
+    fun chatsWithWords(words: String): List<String> {
+        val currentEngine = engine ?: return emptyList()
+        val currentStore = store ?: return emptyList()
+        if (words.isEmpty()) return emptyList()
+        val found = ArrayList<String>()
+        for (chatId in currentEngine.chatIds()) {
+            if (isPrivate(chatId)) continue
+            val messages = currentStore.messages(chatId)
+            if (messages.any { it.body.contains(words, ignoreCase = true) }) found.add(chatId)
+        }
+        return found
+    }
+
     private fun nameOf(account: String): String = store?.nameOf(account) ?: account
 
     private fun peopleIn(chatId: String): String {

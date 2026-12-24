@@ -255,6 +255,9 @@ abstract interface class SecureApi {
   Future<void> renew(String kevinToken);
   Future<void> signOut();
   Future<List<SecureChat>> chats();
+
+  /// The chats with [words] in any message. Never a private chat.
+  Future<Set<String>> chatsWithWords(String words);
   Future<List<SecureMessage>> messages(String chatId);
   Future<void> send(String chatId, String body);
 
@@ -372,6 +375,12 @@ class SecureChannel implements SecureApi {
     for (final m in await _do<List<Object?>>('chats') ?? const [])
       if (m is Map) SecureChat.fromMap(m),
   ];
+
+  @override
+  Future<Set<String>> chatsWithWords(String words) async {
+    final found = await _do<List<Object?>>('chatsWithWords', {'words': words});
+    return {...?found?.whereType<String>()};
+  }
 
   @override
   Future<void> setKevin(String chatId, bool on) =>

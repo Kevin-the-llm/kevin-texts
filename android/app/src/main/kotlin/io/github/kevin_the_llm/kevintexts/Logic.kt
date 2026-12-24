@@ -218,6 +218,24 @@ object Logic {
     fun cleanChatName(name: String): String =
         name.replace(Regex("[\\p{Cc}\\p{Cf}]"), " ").trim().take(60)
 
+    /**
+     * The store's LIKE pattern for texts with [words] in them (escape sign:
+     * backslash). The store ignores big and small letters only for a-z, so
+     * any other letter matches every sign: check the texts it finds again.
+     */
+    fun likePattern(words: String): String {
+        val pattern = StringBuilder("%")
+        for (code in words.codePoints().toArray()) {
+            val sign = String(Character.toChars(code))
+            when {
+                code > 127 -> pattern.append('_')
+                sign == "%" || sign == "_" || sign == "\\" -> pattern.append('\\').append(sign)
+                else -> pattern.append(sign)
+            }
+        }
+        return pattern.append('%').toString()
+    }
+
     /** The words under a secure chat in the list. The list is not hidden
      *  from screen recorders, so a private chat shows none. */
     fun secureSnippet(private: Boolean, snippet: String): String = if (private) "" else snippet

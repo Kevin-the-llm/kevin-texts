@@ -74,6 +74,14 @@ class FakeSecure implements SecureApi {
   Future<void> signOut() async => now = SecureState.signedOut;
   @override
   Future<List<SecureChat>> chats() async => list;
+
+  /// Every chat with the words, also a private one: the screen must not
+  /// show that one even if the phone gave it.
+  @override
+  Future<Set<String>> chatsWithWords(String words) async => {
+    for (final chat in all.entries)
+      if (chat.value.any((message) => message.body.contains(words))) chat.key,
+  };
   @override
   Future<List<SecureMessage>> messages(String chatId) async {
     asked.add(chatId);
@@ -1173,5 +1181,26 @@ void main() {
     expect(api.made.single.$1, ['@robin:example.com']);
     expect(api.made.single.$2, 'Birthday plans');
     expect(api.made.single.$3, true);
+  });
+
+  testWidgets('the search finds an older secure message, but never a private '
+      'chat', (tester) async {
+    final secret = chatOf(private: true);
+    final open = chatOf();
+    final api = FakeSecure()
+      ..list = [secret, open]
+      ..all = {
+        secret.id: [message('1', 'The surprise is at noon')],
+        open.id: [message('2', 'Lunch at noon'), message('3', 'OK')],
+      };
+    await tester.pumpWidget(
+      app(ChatListScreen(api: FakeTexts(), secure: api, now: now)),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'noon');
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('s:${open.id} false')), findsOneWidget);
+    expect(find.byKey(ValueKey('s:${secret.id} false')), findsNothing);
   });
 }
