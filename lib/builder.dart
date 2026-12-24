@@ -26,8 +26,11 @@ Color builderStatusColor(BuilderStatus status) => switch (status) {
 /// The builder's light and its words. It asks the server again every few
 /// seconds while the app is in front.
 class BuilderLight extends StatefulWidget {
-  const BuilderLight({super.key, required this.api});
+  const BuilderLight({super.key, required this.api, this.onStatus});
   final SecureApi api;
+
+  /// Called with each answer, for a screen that shows more than the light.
+  final ValueChanged<BuilderStatus>? onStatus;
 
   @override
   State<BuilderLight> createState() => _BuilderLightState();
@@ -73,7 +76,9 @@ class _BuilderLightState extends State<BuilderLight>
     } catch (_) {
       status = BuilderStatus.off;
     }
-    if (mounted) setState(() => _status = status);
+    if (!mounted) return;
+    setState(() => _status = status);
+    widget.onStatus?.call(status);
   }
 
   @override

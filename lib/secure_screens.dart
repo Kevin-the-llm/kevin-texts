@@ -327,6 +327,9 @@ class _SecureChatScreenState extends State<SecureChatScreen>
   List<SecureMessage>? _messages;
   SecureState _state = SecureState.home;
   List<String> _typing = const [];
+
+  /// A builder that stopped can't take its own typing note away.
+  bool _builderIsOff = false;
   bool _iType = false;
   StreamSubscription<String>? _changes;
   StreamSubscription<(String, List<String>)>? _typingSub;
@@ -828,7 +831,12 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                       ),
                     ),
                     if (chat.isBuilder)
-                      BuilderLight(api: widget.api)
+                      BuilderLight(
+                        api: widget.api,
+                        onStatus: (status) => setState(
+                          () => _builderIsOff = status == BuilderStatus.off,
+                        ),
+                      )
                     else
                       _kindLine(k),
                   ],
@@ -872,7 +880,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                       reverse: true,
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                       children: [
-                        if (_typing.isNotEmpty)
+                        if (_typing.isNotEmpty && !_builderIsOff)
                           Padding(
                             padding: const EdgeInsets.only(top: 6),
                             child: Text(

@@ -43,6 +43,8 @@ class BuilderChats:
         self.people = people
         self.engine = None
         self.last_heard = 0.0
+        # Chats that show the builder as typing: chat id -> account.
+        self.typing_in = {}
         # The engine, the store and what is sent change together, one caller at a time.
         self.lock = threading.Lock()
         self.news = threading.Condition()
@@ -165,6 +167,7 @@ class BuilderChats:
             self.store.add_text_event(account, body["body"])
             # The agent can take a while, so the app shows that it is on it. The
             # app takes the note away when the reply comes.
+            self.typing_in[opened.chat_id] = account
             return [(opened.chat_id, account, {"type": "typing", "on": True})]
         if body.get("type") == "answer":
             return self._read_answer(opened.chat_id, account, body)
@@ -237,6 +240,7 @@ class BuilderChats:
         for chat_id, account in chats:
             try:
                 self._send(chat_id, account, body)
+                self.typing_in.pop(chat_id, None)
                 reached.append(account)
             except (RelayRefused, OSError) as problem:
                 last_problem = problem
@@ -283,6 +287,17 @@ class BuilderChats:
         with self.lock:
             self.store.drop_events(up_to_id)
             self.store.save()
+            if not self.store.events_after(0):
+                self._stop_typing()
+
+    def _stop_typing(self):
+        """Take the typing note away where the agent chose not to answer."""
+        for chat_id, account in self.typing_in.items():
+            try:
+                self._send(chat_id, account, {"type": "typing", "on": False})
+            except (RelayRefused, OSError) as problem:
+                log.warning("could not take a typing note away: %s", type(problem).__name__)
+        self.typing_in.clear()
 
     def confirm_phone(self, account, digits):
         """Let the phone with this safety number answer. False if no chat has it."""

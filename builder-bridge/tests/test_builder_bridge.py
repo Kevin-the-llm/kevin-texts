@@ -183,6 +183,22 @@ class Talking(BridgeTest):
         self.builder.listen_once(0)
         self.assertEqual(self.alex.read(), [{"type": "typing", "on": True}])
 
+    def test_the_typing_note_goes_when_the_agent_does_not_answer(self):
+        chat_id = self.start_confirmed_chat()
+        self.alex.send(chat_id, {"type": "text", "id": "1", "body": "Thanks."})
+        event = self.events()[0]
+        self.alex.read()
+        self.call("POST", "/v1/events/done", {"up_to": event["id"]})
+        self.assertEqual(self.alex.read(), [{"type": "typing", "on": False}])
+
+    def test_an_answer_needs_no_second_typing_note(self):
+        chat_id = self.start_confirmed_chat()
+        self.alex.send(chat_id, {"type": "text", "id": "1", "body": "Why?"})
+        event = self.events()[0]
+        self.call("POST", "/v1/messages", {"text": "Because."})
+        self.call("POST", "/v1/events/done", {"up_to": event["id"]})
+        self.assertEqual([body["type"] for body in self.alex.read()], ["typing", "text"])
+
     def test_read_events_go_away(self):
         chat_id = self.start_confirmed_chat()
         self.alex.send(chat_id, {"type": "text", "id": "1", "body": "Hello"})

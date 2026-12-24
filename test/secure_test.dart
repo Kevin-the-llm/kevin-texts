@@ -32,7 +32,8 @@ class FakeSecure implements SecureApi {
   @override
   Stream<String> get changes => _changes.stream;
   @override
-  Stream<(String, List<String>)> get typing => const Stream.empty();
+  Stream<(String, List<String>)> get typing => typingNotes.stream;
+  final typingNotes = StreamController<(String, List<String>)>.broadcast();
   @override
   Future<SecureState> state() async => now;
   @override

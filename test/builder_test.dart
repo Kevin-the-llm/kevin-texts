@@ -24,7 +24,9 @@ ServerBuilder builderThatIs(BuilderStatus status) =>
     ServerBuilder(builderAccount, status);
 
 Widget settingsRow(FakeSecure api, {bool secureOn = true}) => app(
-  Scaffold(body: BuilderSwitch(api: api, secureOn: secureOn)),
+  Scaffold(
+    body: BuilderSwitch(api: api, secureOn: secureOn),
+  ),
 );
 
 Color lightColor(WidgetTester tester) {
@@ -67,6 +69,29 @@ void main() {
     await tester.pump();
     expect(find.text('Not running'), findsOneWidget);
     expect(lightColor(tester), builderStatusColor(BuilderStatus.off));
+  });
+
+  testWidgets('a builder that stopped is not typing any more', (tester) async {
+    final api = FakeSecure()..serverBuilder = builderThatIs(BuilderStatus.cpu);
+    await tester.pumpWidget(
+      app(
+        SecureChatScreen(
+          api: api,
+          texts: FakeTexts(),
+          chat: builderChat,
+          now: now,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    api.typingNotes.add(('!builder', [builderAccount]));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('is typing'), findsOneWidget);
+
+    api.serverBuilder = builderThatIs(BuilderStatus.off);
+    await tester.pump(builderLookEvery);
+    await tester.pump();
+    expect(find.textContaining('is typing'), findsNothing);
   });
 
   testWidgets('a server out of reach shows the red light', (tester) async {
