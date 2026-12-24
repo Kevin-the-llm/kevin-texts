@@ -161,4 +161,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Ann'), findsOneWidget);
   });
+
+  testWidgets('a search with no match says so in Archived too', (tester) async {
+    final api = FakeTexts()
+      ..threadList = [thread(1, 'Ann', 'hi'), thread(2, 'Bob', 'old news')]
+      ..archive['t:2'] = 0;
+    await tester.pumpWidget(app(ChatListScreen(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archived (1)'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'zebra');
+    await tester.pumpAndSettle();
+    expect(find.text('No chat has those words.'), findsOneWidget);
+    expect(find.text('No archived chats.'), findsNothing);
+  });
+
+  testWidgets('a main list with only spam says where the chats are', (
+    tester,
+  ) async {
+    final api = FakeTexts()
+      ..threadList = [thread(1, '+15550101', 'You won')]
+      ..archive['t:1'] = 0
+      ..settings['spam.1'] = 'blocked';
+    await tester.pumpWidget(app(ChatListScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.text('No chat has those words.'), findsNothing);
+    expect(
+      find.text(
+        'No chats here. The others are in Spam & blocked, in Settings.',
+      ),
+      findsOneWidget,
+    );
+  });
 }
