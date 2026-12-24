@@ -55,6 +55,10 @@ for reading, changing and building the app and its servers.
   read: press and hold it, tap "This is a reaction", and pick its text.
   "Copy the shape" there copies its pattern with every letter as x and
   every digit as 0, so it can be shared with no words in it.
+- **Message details.** Press and hold a message and tap Details to see who
+  sent it, when it was sent and received, its type, how the sending went,
+  what is attached and who reacted. In a secure chat, Details is in the bar
+  with Copy.
 - **Settings.** The gear at the top: Kevin on or off, Kevin's login and
   address, which Kevin buttons show, spam protection, default texting app,
   words in notifications, delivery reports (plain texts), your

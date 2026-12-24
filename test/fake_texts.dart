@@ -568,7 +568,13 @@ TextMessage text(
   int error = 0,
   List<TextPart> parts = const [],
   String address = '+15550107',
+  DateTime? sentDate,
+  int size = 0,
+  bool delivered = false,
 }) => TextMessage(
+  sentDate: sentDate,
+  size: size,
+  delivered: delivered,
   mms: mms,
   waiting: waiting,
   error: error,

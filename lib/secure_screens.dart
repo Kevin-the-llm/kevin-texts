@@ -12,6 +12,7 @@ import 'kevin_ask.dart';
 import 'kevin_bar.dart';
 import 'link_views.dart';
 import 'look.dart';
+import 'message_details.dart';
 import 'parts.dart';
 import 'safety_screen.dart';
 import 'secure.dart';
@@ -676,6 +677,23 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     go();
   }
 
+  /// Home is not in reach and [message] has not left the phone.
+  bool _waitsForHome(SecureMessage message) =>
+      _state == SecureState.away &&
+      message.mine &&
+      message.local &&
+      message.state != SecureSend.done;
+
+  Future<void> _showDetails(SecureMessage message) => showMessageDetails(
+    context,
+    secureDetails(
+      message,
+      chat: chat,
+      waiting: _waitsForHome(message),
+      now: _now(),
+    ),
+  );
+
   /// The line under the title: secure or private.
   Widget _kindLine(KevinColors k) => Row(
     children: [
@@ -911,11 +929,8 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                                 : null,
                             mineColor: mineColor,
                             onMine: onMine,
-                            waiting:
-                                away &&
-                                messages[i].mine &&
-                                messages[i].local &&
-                                messages[i].state != SecureSend.done,
+                            waiting: _waitsForHome(messages[i]),
+                            onDetails: () => _showDetails(messages[i]),
                             onPlainText: widget.onPlainText == null
                                 ? null
                                 : () => _asPlainText(messages[i]),
@@ -1103,6 +1118,7 @@ class _SecureBubble extends StatelessWidget {
     required this.mineColor,
     required this.onMine,
     required this.waiting,
+    required this.onDetails,
     required this.onPlainText,
     required this.texts,
     required this.kevin,
@@ -1119,6 +1135,10 @@ class _SecureBubble extends StatelessWidget {
 
   /// Home is not in reach and this message has not left the phone.
   final bool waiting;
+
+  /// Press and hold: on the words from the bar with Copy, on the rest of the
+  /// bubble at once.
+  final VoidCallback onDetails;
   final VoidCallback? onPlainText;
 
   /// The words, with links to tap (the words can still be selected).
@@ -1135,6 +1155,7 @@ class _SecureBubble extends StatelessWidget {
       style: style,
       linkColor: message.mine ? ink : k.chipInk,
       selectable: true,
+      onDetails: onDetails,
       onLink: (url) => askToOpenLink(context, texts, url),
     );
   }
@@ -1190,24 +1211,27 @@ class _SecureBubble extends StatelessWidget {
               ),
             ),
           ),
-        Container(
-          margin: const EdgeInsets.only(bottom: 4),
-          constraints: BoxConstraints(maxWidth: width),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: mine ? (waiting || failed ? k.card : mineColor) : k.card,
-            border: Border.all(
-              color: mine ? mineColor : k.edge,
-              width: waiting || failed ? 2 : 1,
+        GestureDetector(
+          onLongPress: onDetails,
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 4),
+            constraints: BoxConstraints(maxWidth: width),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: mine ? (waiting || failed ? k.card : mineColor) : k.card,
+              border: Border.all(
+                color: mine ? mineColor : k.edge,
+                width: waiting || failed ? 2 : 1,
+              ),
+              borderRadius: BorderRadius.only(
+                topLeft: round,
+                topRight: round,
+                bottomLeft: mine ? round : tight,
+                bottomRight: mine ? tight : round,
+              ),
             ),
-            borderRadius: BorderRadius.only(
-              topLeft: round,
-              topRight: round,
-              bottomLeft: mine ? round : tight,
-              bottomRight: mine ? tight : round,
-            ),
+            child: _words(context, k, ink),
           ),
-          child: _words(context, k, ink),
         ),
         if (mapLink != null)
           MapCard(
