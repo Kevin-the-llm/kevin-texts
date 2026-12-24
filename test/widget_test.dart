@@ -3,6 +3,10 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevintexts/look.dart';
+import 'package:kevintexts/settings.dart';
+
+import 'fake_texts.dart';
+import 'kevin_screens_test.dart' show FakeKevin;
 
 void main() {
   test('both themes carry Kevin\'s colours and font', () {
@@ -14,13 +18,75 @@ void main() {
     expect(KevinColors.light.coralDeep, const Color(0xFFB5401F));
   });
 
-  test('text on the main colour is easy to read in both themes', () {
-    double contrast(Color a, Color b) {
-      final la = a.computeLuminance(), lb = b.computeLuminance();
-      final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
-      return (hi + 0.05) / (lo + 0.05);
-    }
+  double contrast(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
+    return (hi + 0.05) / (lo + 0.05);
+  }
 
+  for (final brightness in Brightness.values) {
+    testWidgets('red words in Settings are easy to read, ${brightness.name}', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: kevinTheme(brightness),
+          home: SettingsScreen(
+            api: FakeTexts(),
+            kevin: FakeKevin(),
+            onOwnNumber: () async {},
+            onArchived: () {},
+            onSpam: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final screen = kevinTheme(brightness).colorScheme.surface;
+      // A heading, and the words of two text buttons.
+      for (final words in ['Texts', 'Sign out', 'Change']) {
+        await tester.scrollUntilVisible(
+          find.text(words),
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
+        final shown = tester.widget<RichText>(
+          find.descendant(
+            of: find.text(words).first,
+            matching: find.byType(RichText),
+          ),
+        );
+        expect(
+          contrast(shown.text.style!.color!, screen),
+          greaterThanOrEqualTo(4.5),
+          reason: words,
+        );
+      }
+    });
+
+    testWidgets('a filled button is easy to read, ${brightness.name}', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: kevinTheme(brightness),
+          home: FilledButton(onPressed: () {}, child: const Text('Unblock')),
+        ),
+      );
+      final fill = tester.widget<Material>(
+        find.descendant(
+          of: find.byType(FilledButton),
+          matching: find.byType(Material),
+        ),
+      );
+      final words = tester.widget<RichText>(find.byType(RichText));
+      expect(
+        contrast(fill.color!, words.text.style!.color!),
+        greaterThanOrEqualTo(4.5),
+      );
+    });
+  }
+
+  test('text on the main colour is easy to read in both themes', () {
     for (final b in Brightness.values) {
       final s = kevinTheme(b).colorScheme;
       expect(

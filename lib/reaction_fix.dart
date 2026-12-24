@@ -37,7 +37,7 @@ class _ReactionFixScreenState extends State<ReactionFixScreen> {
       style: TextStyle(
         fontSize: 13,
         fontWeight: FontWeight.w800,
-        color: k.coralDeep,
+        color: k.coralText,
       ),
     );
     final choices = {...reactionEmoji, _emoji}.toList();

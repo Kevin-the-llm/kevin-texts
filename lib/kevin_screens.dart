@@ -175,7 +175,7 @@ class _KevinSignInState extends State<KevinSignIn> {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: k.coralDeep, width: 2),
+        borderSide: BorderSide(color: k.coralText, width: 2),
       ),
     );
     return Scaffold(
@@ -592,7 +592,7 @@ class _KevinChatScreenState extends State<KevinChatScreen> {
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(24),
                             borderSide: BorderSide(
-                              color: k.coralDeep,
+                              color: k.coralText,
                               width: 2,
                             ),
                           ),

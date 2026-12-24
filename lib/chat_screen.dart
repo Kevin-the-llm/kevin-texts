@@ -1255,7 +1255,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(24),
                             borderSide: BorderSide(
-                              color: k.coralDeep,
+                              color: k.coralText,
                               width: 2,
                             ),
                           ),
@@ -1511,7 +1511,7 @@ class _Bubble extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: mine ? k.peach : k.card,
                       border: Border.all(
-                        color: failed ? k.coralDeep : (mine ? k.peach : k.edge),
+                        color: failed ? k.coralText : (mine ? k.peach : k.edge),
                         width: failed ? 2 : 1,
                       ),
                       borderRadius: shape,

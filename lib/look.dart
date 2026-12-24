@@ -30,6 +30,7 @@ class KevinColors extends ThemeExtension<KevinColors> {
     required this.soft,
     required this.coral,
     required this.coralDeep,
+    required this.coralText,
     required this.chip,
     required this.chipInk,
   });
@@ -38,6 +39,10 @@ class KevinColors extends ThemeExtension<KevinColors> {
   /// edge / peachEdge: the line under a card, on bg and on peach.
   final Color bg, peach, card, edge, peachEdge, ink, soft;
   final Color coral, coralDeep, chip, chipInk;
+
+  /// Coral for words, icons and thin lines on bg, card and peach. coralDeep
+  /// is only for a fill with white on it: it is too dark to read on dark.
+  final Color coralText;
 
   static const light = KevinColors(
     bg: Color(0xFFFFF6EC),
@@ -49,6 +54,7 @@ class KevinColors extends ThemeExtension<KevinColors> {
     soft: Color(0xFF7A5A4C),
     coral: Color(0xFFF0603F),
     coralDeep: Color(0xFFB5401F),
+    coralText: Color(0xFFB5401F),
     chip: Color(0xFFFFF1E6),
     chipInk: Color(0xFF8A3B22),
   );
@@ -62,6 +68,7 @@ class KevinColors extends ThemeExtension<KevinColors> {
     soft: Color(0xFFC9AC9E),
     coral: Color(0xFFF0603F),
     coralDeep: Color(0xFF9E3518),
+    coralText: Color(0xFFFF9A7D),
     chip: Color(0xFF46322B),
     chipInk: Color(0xFFFFC9B3),
   );
@@ -86,16 +93,22 @@ ThemeData kevinTheme(Brightness brightness) {
         surface: k.bg,
         onSurface: k.ink,
         onSurfaceVariant: k.soft,
-        // White text on coralDeep is easy to read in both themes. Without
-        // onPrimary the dark theme puts dark text on this dark colour.
-        primary: k.coralDeep,
-        onPrimary: Colors.white,
+        // The words of a text button are in primary, on the screen's colour.
+        primary: k.coralText,
+        onPrimary: brightness == Brightness.dark ? k.bg : Colors.white,
       );
   return ThemeData(
     colorScheme: scheme,
     useMaterial3: true,
     fontFamily: 'Nunito',
     scaffoldBackgroundColor: k.bg,
+    // White text on coralDeep is easy to read in both themes.
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: k.coralDeep,
+        foregroundColor: Colors.white,
+      ),
+    ),
     extensions: [k],
   );
 }

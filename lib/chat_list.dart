@@ -650,7 +650,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
               onTap: () => Navigator.of(context).pop('text'),
             ),
             ListTile(
-              leading: Icon(Icons.lock_outline, color: k.coralDeep),
+              leading: Icon(Icons.lock_outline, color: k.coralText),
               title: const Text('Secure chat'),
               subtitle: const Text(
                 'To people with this app. Kevin can help if you turn it on.',
@@ -1485,7 +1485,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(99),
-                      borderSide: BorderSide(color: k.coralDeep, width: 2),
+                      borderSide: BorderSide(color: k.coralText, width: 2),
                     ),
                   ),
                 ),
@@ -1863,7 +1863,7 @@ class _PinMark extends StatelessWidget {
       child: Icon(
         Icons.push_pin,
         size: 18,
-        color: KevinColors.of(context).coralDeep,
+        color: KevinColors.of(context).coralText,
       ),
     ),
   );
@@ -1993,7 +1993,7 @@ class _SecureRow extends StatelessWidget {
                             ),
                           )
                         else
-                          Icon(Icons.lock, size: 14, color: k.coralDeep),
+                          Icon(Icons.lock, size: 14, color: k.coralText),
                         if (chat.pinned) const _PinMark(),
                       ],
                     ),

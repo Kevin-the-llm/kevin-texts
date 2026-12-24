@@ -325,7 +325,7 @@ class _KevinBarState extends State<KevinBar> {
                                   width: 6,
                                   height: 6,
                                   decoration: BoxDecoration(
-                                    color: k.coralDeep,
+                                    color: k.coralText,
                                     shape: BoxShape.circle,
                                   ),
                                 ),
@@ -518,7 +518,7 @@ class _WriteSheetState extends State<_WriteSheet> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide(color: k.coralDeep, width: 2),
+                    borderSide: BorderSide(color: k.coralText, width: 2),
                   ),
                 ),
               ),
