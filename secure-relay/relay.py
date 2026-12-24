@@ -16,7 +16,9 @@ The doors:
   POST /api/devices                (Kevin login) sign this phone in: {"token"}
   POST /api/devices/sign-out       this phone's token stops working
   GET  /api/me                     who am I, key packages left, when my token ends,
-                                   and the builder, if I may chat with it
+                                   and the builder with its status, if I may
+                                   chat with it
+  POST /api/builder/status         (the builder only) {"status": "gpu"}
   POST /api/key-packages           {"packages": [b64, ...]} store mine
   POST /api/key-packages/claim     {"account": "x"} take one of theirs, once;
                                    429 after too many in an hour
@@ -207,7 +209,18 @@ def builder_for(account):
         return None
     if not mailbox.has_device(builder.ACCOUNT):
         return None
-    return {"account": builder.ACCOUNT, "name": builder.NAME}
+    return {"account": builder.ACCOUNT, "name": builder.NAME, "status": builder.status_now()}
+
+
+def note_builder_status(account, body):
+    """The builder says how it is doing."""
+    if account != builder.ACCOUNT:
+        return 403, {"error": "only the builder has a status"}
+    status = body.get("status")
+    if status not in builder.STATUSES:
+        raise BadRequest("status must be one of: " + ", ".join(builder.STATUSES))
+    builder.set_status(status)
+    return 200, {}
 
 
 def people_answer(term, asking_account):
@@ -412,6 +425,8 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
                 status, answer = send(account, body)
             elif path == "/api/messages/done":
                 status, answer = mark_delivered(account, body)
+            elif path == "/api/builder/status":
+                status, answer = note_builder_status(account, body)
             else:
                 status, answer = 404, {"error": "no such door"}
         except BadRequest as problem:

@@ -14,6 +14,7 @@ for reading, changing and building the app and its servers.
 | `lib/`, `android/`, `packages/`, `native/` | The Flutter app, its Android side, its encrypted storage plugin and the Rust MLS engine for secure chat |
 | `secure-relay/` | The secure chat relay: passes sealed messages between phones and can't read them |
 | `link-peek/` | Finds the place behind a short Google Maps link, so a text can show a place card. The phone never asks Google |
+| `builder-bridge/` | Optional: connects a server's repair agent (the builder) to secure chat |
 | `group-text-mcp/` | Optional: lets the chat search one SMS group text, from a phone's "SMS Backup & Restore" files |
 
 ## What it does
@@ -104,8 +105,14 @@ the same one Fossify Messages uses.
 - **The builder:** a server can have an agent that looks after it. It joins
   secure chat with its own secret (`RELAY_BUILDER_SECRET`), not a Kevin
   login. Only the people in `RELAY_BUILDER_PEOPLE` see it and can start a
-  chat with it. It can't start a chat itself. This repository has no such
-  agent yet, only the way in for one.
+  chat with it. It can't start a chat itself. `builder-bridge` connects your
+  own agent: the top of `bridge.py` lists what the agent can ask it. There is
+  no ready-made agent here yet.
+- **Questions from the builder:** a repair can wait for a tap on Yes or No.
+  A tap counts only from a phone whose safety number you confirmed on the
+  server, with the number from the chat's menu:
+  `python bridge.py confirm you@example.com "12345 67890 ..."`, run inside
+  the bridge's container. Plain talk needs no confirming on your first phone.
 - **Moving from 0.1.x:** accounts used to be the part before the `@`. People
   who already use secure chat keep that short account, because their chats
   are sealed to it. Set `RELAY_OLD_ACCOUNT_DOMAINS` to your mail domain:
@@ -193,6 +200,12 @@ Every setting is an environment variable.
 | secure-relay | `RELAY_BUILDER_SECRET` | Optional: turns the builder on. The secret it signs in with, at least 32 characters |
 | secure-relay | `RELAY_BUILDER_PEOPLE` | Emails of the people who may chat with the builder, comma-separated. Empty: nobody |
 | secure-relay | `RELAY_BUILDER_NAME` | The builder's name in the app, default `Builder` |
+| builder-bridge | `RELAY_URL` | The secure relay's address |
+| builder-bridge | `RELAY_BUILDER_SECRET` | The same secret as the relay's |
+| builder-bridge | `BUILDER_PEOPLE` | Secure chat accounts the builder talks to, comma-separated. An account is a whole email, or the short name of someone who joined before 0.2.0 |
+| builder-bridge | `BRIDGE_AGENT_SECRET` | The secret your agent calls the bridge with, at least 32 characters |
+| builder-bridge | `BRIDGE_DB` | The bridge's SQLite file, default `/data/bridge.db`. It holds the builder's keys |
+| builder-bridge | `BRIDGE_HOST`, `BRIDGE_PORT` | Listen address and port (`0.0.0.0`, `9810` in the image) |
 | link-peek | `CHAT_URL` | LibreChat, to check Kevin logins |
 | link-peek | `PORT` | Default `9910` |
 | group-text-mcp | `MCP_TRUSTED_SECRET` | The shared secret from the chat server |
@@ -211,15 +224,15 @@ You need Flutter 3.50 (`tool/install_flutter.sh` prints its folder), Java
 
     scripts/validate.sh                       # analyzer, Dart tests, Android lock check
     flutter build apk --debug && (cd android && ./gradlew :app:testDebugUnitTest)
-    scripts/test-servers.sh                   # the three servers (needs Docker)
+    scripts/test-servers.sh                   # the servers (needs Docker)
 
 After changing what the Rust exports, run
 `scripts/make-secure-mls-bindings.sh` and commit the new Kotlin bindings.
 
 ## Images and releases
 
-`scripts/build-images.sh VERSION` builds `secure-relay`, `link-peek` and
-`group-text-mcp`.
+`scripts/build-images.sh VERSION` builds `secure-relay`, `link-peek`,
+`group-text-mcp` and `builder-bridge`.
 
 Releases are automatic. PR titles are Conventional Commits, and release-please
 keeps a release PR open that bumps `VERSION` and writes `CHANGELOG.md`

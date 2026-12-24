@@ -7,11 +7,18 @@ listed in RELAY_BUILDER_PEOPLE can see it or start a chat with it.
 import hmac
 import os
 import re
+import time
 
 # No Kevin login can give this account: it is not an email address, and the
 # short accounts from before 0.2.0 have no colon.
 ACCOUNT = "builder:agent"
 MIN_SECRET_LENGTH = 32
+
+# How the builder is doing: answering on the graphics card, answering more
+# slowly on the processor, or not running.
+STATUSES = ("gpu", "cpu", "off")
+# The builder says it again every few seconds. Silence means it stopped.
+STATUS_SECONDS = 45
 
 SECRET = os.environ.get("RELAY_BUILDER_SECRET", "").strip()
 NAME = os.environ.get("RELAY_BUILDER_NAME", "").strip() or "Builder"
@@ -23,6 +30,24 @@ def emails_from(text):
 
 
 PEOPLE = emails_from(os.environ.get("RELAY_BUILDER_PEOPLE", ""))
+
+
+# The last status and when it came, replaced as one value so readers never see a mix.
+_last_status = ("off", 0.0)
+
+
+def set_status(status):
+    """Note what the builder says about itself."""
+    global _last_status
+    _last_status = (status, time.monotonic())
+
+
+def status_now():
+    """One of STATUSES. "off" when the builder has been silent too long."""
+    status, said_at = _last_status
+    if time.monotonic() - said_at > STATUS_SECONDS:
+        return "off"
+    return status
 
 
 def is_on():

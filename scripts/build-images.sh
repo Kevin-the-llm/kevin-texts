@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 version="$1"
 push_flag="$2"
 registry="ghcr.io/kevin-the-llm"
-services="secure-relay link-peek group-text-mcp"
+services="secure-relay link-peek group-text-mcp builder-bridge"
 
 if [ -z "$version" ]; then
     echo "usage: $0 VERSION [--push]"
@@ -25,6 +25,15 @@ record_digest() {
     echo "${1%:*}@$digest" >> pushed-images.txt
 }
 
+# The folder an image is built from. The bridge also needs native/secure_mls.
+build_context() {
+    if [ "$1" = "builder-bridge" ]; then
+        echo "."
+    else
+        echo "$1"
+    fi
+}
+
 if [ "$push_flag" = "--push" ]; then
     rm -f pushed-images.txt
 fi
@@ -36,7 +45,8 @@ for service in $services; do
     docker build --pull --tag "$image" \
         --label "org.opencontainers.image.source=https://github.com/kevin-the-llm/kevin-texts" \
         --label "org.opencontainers.image.licenses=Apache-2.0" \
-        "$service"
+        --file "$service/Dockerfile" \
+        "$(build_context "$service")"
     if [ "$push_flag" = "--push" ]; then
         docker push "$image"
         record_digest "$image"
