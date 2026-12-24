@@ -185,6 +185,13 @@ class FakeTexts implements TextsApi {
   Future<void> unblock(String number) async {
     if (failUnblock) throw Exception('no unblock');
     blockList.remove(number);
+    // The phone forgets the "blocked" marks of the number (Blocked.kt).
+    for (final chat in threadList) {
+      final mark = 'spam.${chat.id}';
+      if (chat.addresses.contains(number) && settings[mark] == 'blocked') {
+        settings.remove(mark);
+      }
+    }
   }
 
   /// How many reads of a setting fail first (the phone gave an error).

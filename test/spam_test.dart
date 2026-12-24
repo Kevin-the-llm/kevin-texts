@@ -231,6 +231,13 @@ Set<String> backgroundCalls() {
   return names;
 }
 
+/// A phone that can't read its chats.
+class NoChatList extends FakeTexts {
+  @override
+  Future<List<ChatThread>> threads({int? limit}) async =>
+      throw Exception('no chats');
+}
+
 void main() {
   setUp(SpamScan.reset);
 
@@ -644,6 +651,42 @@ void main() {
     );
     expect(find.text('Not spam'), findsNothing);
     expect(find.text('Who is this?'), findsOneWidget);
+  });
+
+  testWidgets('Blocked numbers: Unblock brings the chat back to the main '
+      'list', (tester) async {
+    final api = FakeTexts()
+      ..threadList = [
+        thread(2, '+15550102', 'Hello again', addresses: ['+15550102']),
+        thread(3, 'Bob', 'old news'),
+      ]
+      ..archive.addAll({'t:2': 0, 't:3': 0})
+      ..blockList.add('+15550102')
+      ..settings['spam.2'] = 'blocked';
+    await tester.pumpWidget(app(ChatListScreen(api: api, now: now)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Blocked numbers'), 200);
+    await tester.tap(find.text('Blocked numbers'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Unblock'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Unblock'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('+15550102'), findsOneWidget);
+    // A chat the person archived stays there.
+    expect(api.archive, {'t:3': 0});
+  });
+
+  test('Unblock works also when the chats can\'t be read', () async {
+    final api = NoChatList()..blockList.add('+15550102');
+    await unblockNumber(api, '+15550102');
+    expect(api.blockList, isEmpty);
   });
 
   testWidgets('spam folder: when unblocking fails, the chat stays in Spam '

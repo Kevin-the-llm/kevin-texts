@@ -757,7 +757,7 @@ class _BlockedScreenState extends State<BlockedScreen> {
     );
     if (sure != true) return;
     try {
-      await widget.api.unblock(number);
+      await unblockNumber(widget.api, number);
     } catch (_) {
       _say('That did not work. Try again.');
     }
