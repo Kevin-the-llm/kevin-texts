@@ -2,8 +2,9 @@ name: Release
 
 # Publishes a release when VERSION on main names one that does not exist yet
 # (release-please bumps VERSION, see release-please.yml):
-# ghcr.io/kevin-the-llm/<service>:<version> for secure-relay, link-peek,
-# group-text-mcp and builder-bridge, and a GitHub release v<version> with a signed APK.
+# ghcr.io/kevin-the-llm/<service>:<version> for secure-relay, link-peek and
+# group-text-mcp, secure-relay:builder-bridge-<version> for builder-bridge,
+# and a GitHub release v<version> with a signed APK.
 # The release makes the tag. No "latest" tag is pushed. The images and the
 # APK get signed SLSA build provenance before the release is made.
 on:

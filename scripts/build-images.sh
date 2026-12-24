@@ -34,12 +34,22 @@ build_context() {
     fi
 }
 
+# The name and tag an image gets. The bridge is a tag in the relay's package:
+# the registry refused the release workflow a new package of its own.
+image_name() {
+    if [ "$1" = "builder-bridge" ]; then
+        echo "$registry/secure-relay:builder-bridge-$version"
+    else
+        echo "$registry/$1:$version"
+    fi
+}
+
 if [ "$push_flag" = "--push" ]; then
     rm -f pushed-images.txt
 fi
 
 for service in $services; do
-    image="$registry/$service:$version"
+    image=$(image_name "$service")
     echo "Building $image"
     # The source label links the package to this repo on GitHub.
     docker build --pull --tag "$image" \

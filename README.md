@@ -248,7 +248,8 @@ from them:
   and make no release.
 
 When that PR merges, the release workflow tests, publishes
-`ghcr.io/kevin-the-llm/<service>:<version>`, and creates the GitHub release `v<version>` with a signed APK on it, and a
+`ghcr.io/kevin-the-llm/<service>:<version>` (the bridge is
+`ghcr.io/kevin-the-llm/secure-relay:builder-bridge-<version>`), and creates the GitHub release `v<version>` with a signed APK on it, and a
 signed app bundle (`.aab`) for Google Play.
 
 Both are signed with the release key in four repository secrets:
