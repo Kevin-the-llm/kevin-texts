@@ -154,16 +154,26 @@ Future<bool> takeOutOfSpam(TextsApi api, int threadId, String number) async {
   return blocked;
 }
 
-/// "Unblock" in Settings: the chats that "Mark as spam" put away with
-/// [number] go back to the main list.
-Future<void> unblockNumber(TextsApi api, String number) async {
+/// The chats with [number] that "Mark as spam" put away.
+Future<List<int>> _chatsBlockedWith(TextsApi api, String number) async {
   final marks = await api.spamMarks();
-  final chats = [
+  return [
     for (final chat in await api.threads())
       if (marks[chat.id] == 'blocked' &&
           chat.addresses.any((address) => sameNumber(address, number)))
         chat.id,
   ];
+}
+
+/// "Unblock" in Settings: the chats that "Mark as spam" put away with
+/// [number] go back to the main list.
+Future<void> unblockNumber(TextsApi api, String number) async {
+  var chats = const <int>[];
+  try {
+    chats = await _chatsBlockedWith(api, number);
+  } catch (_) {
+    // The number is still unblocked. Its chat then stays in the archive.
+  }
   // The phone clears the chats' "blocked" marks here (Blocked.kt).
   await api.unblock(number);
   for (final chat in chats) {

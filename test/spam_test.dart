@@ -231,6 +231,13 @@ Set<String> backgroundCalls() {
   return names;
 }
 
+/// A phone that can't read its chats.
+class NoChatList extends FakeTexts {
+  @override
+  Future<List<ChatThread>> threads({int? limit}) async =>
+      throw Exception('no chats');
+}
+
 void main() {
   setUp(SpamScan.reset);
 
@@ -674,6 +681,12 @@ void main() {
     expect(find.text('+15550102'), findsOneWidget);
     // A chat the person archived stays there.
     expect(api.archive, {'t:3': 0});
+  });
+
+  test('Unblock works also when the chats can\'t be read', () async {
+    final api = NoChatList()..blockList.add('+15550102');
+    await unblockNumber(api, '+15550102');
+    expect(api.blockList, isEmpty);
   });
 
   testWidgets('spam folder: when unblocking fails, the chat stays in Spam '
