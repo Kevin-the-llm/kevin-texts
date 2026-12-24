@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.5.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.4.0...v0.5.0) (2026-12-24)
+
+
+### Features
+
+* pin secure and private chats ([318d138](https://github.com/Kevin-the-llm/kevin-texts/commit/318d1384e4a842a243b3d8b195d053b37e22a0f7))
+* Pin secure and private chats ([#43](https://github.com/Kevin-the-llm/kevin-texts/issues/43)) ([318d138](https://github.com/Kevin-the-llm/kevin-texts/commit/318d1384e4a842a243b3d8b195d053b37e22a0f7))
+* press and hold a message to see its details ([beb6ebb](https://github.com/Kevin-the-llm/kevin-texts/commit/beb6ebbc9869f7d529473132f15e4babcadd5271))
+* Press and hold a message to see its details ([#44](https://github.com/Kevin-the-llm/kevin-texts/issues/44)) ([beb6ebb](https://github.com/Kevin-the-llm/kevin-texts/commit/beb6ebbc9869f7d529473132f15e4babcadd5271))
+* Search finds words in older texts, not only in the last one ([#31](https://github.com/Kevin-the-llm/kevin-texts/issues/31)) ([d140a3e](https://github.com/Kevin-the-llm/kevin-texts/commit/d140a3e5590ec7c088c76068e830e9febc28f5fd))
+* Words you typed but did not send are kept in the chat ([#30](https://github.com/Kevin-the-llm/kevin-texts/issues/30)) ([ba1909b](https://github.com/Kevin-the-llm/kevin-texts/commit/ba1909bd6e7a13de1f29d7cddab744b6caa93922))
+
+
+### Bug Fixes
+
+* A question to Kevin is no longer lost when there is no network ([#29](https://github.com/Kevin-the-llm/kevin-texts/issues/29)) ([4f0c934](https://github.com/Kevin-the-llm/kevin-texts/commit/4f0c934d23fbb78607968facec69a946c537396d))
+* An unblocked chat goes back to your main list ([#32](https://github.com/Kevin-the-llm/kevin-texts/issues/32)) ([0f9a2c8](https://github.com/Kevin-the-llm/kevin-texts/commit/0f9a2c88e4f288bdd56e65163500bdbba2e75d2f))
+* Empty chat lists say the right thing ([#35](https://github.com/Kevin-the-llm/kevin-texts/issues/35)) ([fbaedf0](https://github.com/Kevin-the-llm/kevin-texts/commit/fbaedf0ffa6562b68b89c414334104d4f4f3aed1))
+* Red words are easy to read in the dark look ([#33](https://github.com/Kevin-the-llm/kevin-texts/issues/33)) ([21073af](https://github.com/Kevin-the-llm/kevin-texts/commit/21073afe0b0835b7f4af2ee20963106b6a16549a))
+* The "Mark as spam?" question says where the chat goes ([#34](https://github.com/Kevin-the-llm/kevin-texts/issues/34)) ([35b0d9a](https://github.com/Kevin-the-llm/kevin-texts/commit/35b0d9afb5977acf08ea4668725a6ede43919a7e))
+* The app no longer says you are away when you are home ([#28](https://github.com/Kevin-the-llm/kevin-texts/issues/28)) ([50e07d1](https://github.com/Kevin-the-llm/kevin-texts/commit/50e07d1df921bdae9df2eaac2d1d1ce8efb68f97))
+* The demo says it can't check your chats for spam ([#36](https://github.com/Kevin-the-llm/kevin-texts/issues/36)) ([ccfb658](https://github.com/Kevin-the-llm/kevin-texts/commit/ccfb658a67ec3710d5073712eb0ce19b3ecaca8a))
+
 ## [0.4.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.3.0...v0.4.0) (2026-12-24)
 
 
