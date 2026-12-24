@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.2.10...v0.3.0) (2026-12-24)
+
+
+### Features
+
+* let a server's builder sign in to secure chat ([#37](https://github.com/Kevin-the-llm/kevin-texts/issues/37)) ([20cddfd](https://github.com/Kevin-the-llm/kevin-texts/commit/20cddfd791b75c980d3d3ac68cdda977f8aceb00))
+
 ## 0.2.10 (2026-12-22)
 
 * A Call button at the top of one-on-one text chats
