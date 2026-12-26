@@ -784,6 +784,7 @@ class _ChatListScreenState extends State<ChatListScreen>
     if (kevin == null) return;
     KevinState state;
     try {
+      if (_front) await kevin.borrowLogin();
       state = await kevin.state();
     } catch (_) {
       state = KevinState.away;

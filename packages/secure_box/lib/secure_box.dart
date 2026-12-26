@@ -28,4 +28,16 @@ class SecureBox {
   Future<void> deleteAll() {
     return _channel.invokeMethod<void>('deleteAll');
   }
+
+  /// Runs [work] while no other part of the app runs its own: the app, the
+  /// spam check, the rescan and the lending of the login each have their own
+  /// Flutter engine. Never call it inside [work], which would wait for itself.
+  Future<T> alone<T>(Future<T> Function() work) async {
+    await _channel.invokeMethod<void>('takeTurn');
+    try {
+      return await work();
+    } finally {
+      await _channel.invokeMethod<void>('endTurn');
+    }
+  }
 }

@@ -88,6 +88,7 @@ class FakeServer {
       return answer(200, {'token': token}, newRefresh: refresh);
     }
     if (!signedIn) return answer(401, {'message': 'no'});
+    if (path == '/api/user') return answer(200, {});
     if (path == '/api/config') {
       return answer(200, {
         'modelSpecs': {
@@ -175,6 +176,16 @@ class MapMemory implements KevinMemory {
   Future<void> write(String key, String? value) async {
     beforeWrite?.call(key, value);
     value == null ? map.remove(key) : map[key] = value;
+  }
+
+  /// The last turn that somebody took.
+  Future<void> _lastTurn = Future.value();
+
+  @override
+  Future<T> alone<T>(Future<T> Function() work) {
+    final turn = _lastTurn.then((_) => work());
+    _lastTurn = turn.then((_) {}, onError: (_) {});
+    return turn;
   }
 }
 

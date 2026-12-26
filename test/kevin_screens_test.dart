@@ -50,8 +50,25 @@ class FakeKevin implements Kevin {
     now = KevinState.home;
   }
 
+  /// What the other Kevin apps on the phone say.
+  BorrowResult borrowResult = BorrowResult.nothing;
+  int waitingChanges = 0;
+  bool allAppsAnswer = true;
+
   @override
-  Future<void> signOut() async => now = KevinState.signedOut;
+  Future<BorrowResult> borrowLogin() async {
+    if (borrowResult == BorrowResult.borrowed) now = KevinState.home;
+    return borrowResult;
+  }
+
+  @override
+  Future<int> countOtherWaitingChanges() async => waitingChanges;
+
+  @override
+  Future<bool> signOut() async {
+    now = KevinState.signedOut;
+    return allAppsAnswer;
+  }
 
   @override
   Future<String> loginToken() async {
@@ -606,6 +623,9 @@ void main() {
     await tester.tap(findTooltip('More'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign out of Kevin'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('the other Kevin apps'), findsOneWidget);
+    await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     expect(kevin.now, KevinState.signedOut);
     expect(find.text('Sign in to talk to Kevin.'), findsOneWidget);

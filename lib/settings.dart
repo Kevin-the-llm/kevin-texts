@@ -57,6 +57,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// Secure chat is being turned on now: the switch waits.
   bool _secureTurningOn = false;
+
+  /// Signing out waits for the other Kevin apps: the button waits.
+  bool _isSigningOut = false;
+  late final AppLifecycleListener _lifecycle;
   TextsStatus? _status;
   List<String>? _blocked;
   bool _looked = false;
@@ -79,12 +83,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    // Another Kevin app can sign this one out while it is away.
+    _lifecycle = AppLifecycleListener(onResume: _look);
     _look();
     _readRescan(first: true);
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _rescanWatch?.cancel();
     super.dispose();
   }
@@ -334,19 +341,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (await signInToKevin(context, widget.kevin!, server: server)) _look();
   }
 
+  VoidCallback? _loginButtonAction(bool isSignedIn) {
+    if (_isSigningOut) return null;
+    return isSignedIn ? _kevinSignOut : _kevinSignIn;
+  }
+
   Future<void> _kevinSignOut() async {
-    if (!await _sure(
-      'Sign out of Kevin?',
-      'The Kevin buttons and spam protection stop until you sign in again.',
-      'Sign out',
-    )) {
-      return;
-    }
-    try {
-      await widget.kevin!.signOut();
-    } catch (_) {
-      _say('That did not work. Try again.');
-    }
+    setState(() => _isSigningOut = true);
+    await signOutOfKevin(context, widget.kevin!);
+    if (!mounted) return;
+    setState(() => _isSigningOut = false);
     _look();
   }
 
@@ -485,7 +489,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               trailing: _kevin == null
                   ? null
                   : TextButton(
-                      onPressed: kevinIn ? _kevinSignOut : _kevinSignIn,
+                      onPressed: _loginButtonAction(kevinIn),
                       child: Text(kevinIn ? 'Sign out' : 'Sign in'),
                     ),
             ),

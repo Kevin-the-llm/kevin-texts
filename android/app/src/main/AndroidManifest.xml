@@ -116,6 +116,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/video_paths"/>
         </provider>
+        <!-- Shares the Kevin login with the other Kevin apps. It answers only
+             apps signed with the same key. -->
+        <provider
+            android:name=".TextsLoginProvider"
+            android:authorities="${applicationId}.login"
+            android:exported="true"/>
         <!-- The four doors below make the app able to be the phone's texting
              app (Receivers.kt). Each one can be opened only by the phone
              itself: the permission on it is one that no normal app holds. -->

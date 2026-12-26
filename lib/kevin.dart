@@ -7,6 +7,8 @@
 // turns it on.
 import 'dart:async';
 
+import 'package:kevin_shared_login/kevin_shared_login.dart';
+
 import 'kevin_api.dart';
 import 'links.dart';
 import 'texts.dart';
@@ -400,13 +402,35 @@ Future<String> askWithLimit(Kevin kevin, String prompt) => kevin
           throw KevinError(504, 'Kevin did not answer. Try again.'),
     );
 
+/// What came of asking the other Kevin apps on the phone for a login.
+enum BorrowResult {
+  borrowed,
+
+  /// No other app has a login that this app can use, or this app has its own.
+  nothing,
+
+  /// Another app has one, but Kevin's server can't be reached to use it.
+  notHome,
+}
+
 /// What the screens need from Kevin. Tests use a fake one.
 abstract interface class Kevin {
   Future<KevinState> state();
 
   /// Throws [KevinError] with words for the person.
   Future<void> signIn(String server, String email, String password);
-  Future<void> signOut();
+
+  /// Signs in with the login of another Kevin app, if there is one. Call it
+  /// only while the person looks at this app: in the background it could find
+  /// a login that is just being signed out.
+  Future<BorrowResult> borrowLogin();
+
+  /// How many changes the other Kevin apps would lose by a sign-out now.
+  Future<int> countOtherWaitingChanges();
+
+  /// Signs out this app and the other Kevin apps on the phone. False when
+  /// another app did not answer, and may still be signed in.
+  Future<bool> signOut();
 
   /// The address of Kevin's server, or null if none is saved.
   Future<String?> server();
@@ -442,20 +466,36 @@ abstract interface class Kevin {
 abstract interface class KevinMemory {
   Future<String?> read(String key);
   Future<void> write(String key, String? value);
+
+  /// Runs [work] while no other engine of the app runs its own.
+  Future<T> alone<T>(Future<T> Function() work);
 }
 
 /// The real Kevin: the home server.
 class HomeKevin implements Kevin {
   HomeKevin(
     this.memory, {
-    KevinApi Function(String base, String? cookie, void Function(String?) keep)?
+    this.otherApps,
+    this.trustPhoneCas,
+    KevinApi Function(
+      String base,
+      String? cookie,
+      FutureOr<void> Function(String?) keep,
+    )?
     connect,
   }) : _connect =
            connect ??
            ((base, cookie, keep) =>
                KevinApi(base, refreshCookie: cookie, onRefreshCookie: keep));
   final KevinMemory memory;
-  final KevinApi Function(String, String?, void Function(String?)) _connect;
+
+  /// The other Kevin apps on the phone. Null: this app shares no login.
+  final SharedLogin? otherApps;
+
+  /// Trusts the CA certificates installed on the phone from now on.
+  final Future<void> Function()? trustPhoneCas;
+  final KevinApi Function(String, String?, FutureOr<void> Function(String?))
+  _connect;
   KevinApi? _api;
 
   /// The sign-in [_api] belongs to (the saved [_login] when it was opened).
@@ -472,6 +512,20 @@ class HomeKevin implements Kevin {
   /// The [_login] value after a sign-out: no engine saves a login key then.
   static const _signedOut = 'signed-out';
 
+  /// How a [_login] value starts when the login is another Kevin app's. That
+  /// app's own id for its sign-in follows.
+  static const _borrowed = 'borrowed:';
+
+  /// The id to lend for a sign-in from before [_login] was saved.
+  static const _firstLoginId = 'first-sign-in';
+
+  /// Another Kevin app that signs out this one waits 20 seconds at most.
+  static const _longestGoodbye = Duration(seconds: 10);
+
+  /// True while the person signs out. Another app can still have a login then,
+  /// which must not come back.
+  bool _isSigningOut = false;
+
   /// The connection for the login saved now. Two engines share one saved
   /// login (the app and spamMain): a sign-out or a new sign-in in the other
   /// one counts here too, so the saved login is read each time.
@@ -479,23 +533,64 @@ class HomeKevin implements Kevin {
     final server = await memory.read(_server);
     final cookie = await memory.read(_cookie);
     final login = await memory.read(_login);
-    if (server == null || cookie == null || login == _signedOut) {
-      return _api = null;
-    }
+    if (server == null || login == _signedOut) return _api = null;
+    final isBorrowed = login != null && login.startsWith(_borrowed);
+    if (cookie == null && !isBorrowed) return _api = null;
     final api = _api;
     if (api != null && _apiLogin == login && api.base == server) return api;
     _apiLogin = login;
-    return _api = _connectWith(server, cookie, login);
+    if (isBorrowed) return _api = _connectBorrowed(server, login);
+    return _api = _connectWith(server, cookie!, login);
+  }
+
+  /// A connection with another Kevin app's login. Only that app renews, so
+  /// this one asks it for each new token.
+  KevinApi _connectBorrowed(String server, String login) {
+    final api = _connect(server, null, (_) {});
+    api.borrowToken = (refusedToken) => _borrowToken(login, refusedToken);
+    return api;
+  }
+
+  /// A token from the app that lent [login]. Throws [SignedOut] when that
+  /// login has ended.
+  Future<String> _borrowToken(String login, String? refusedToken) async {
+    final answer = await otherApps?.borrow(refusedToken: refusedToken);
+    if (answer?.status == BorrowStatus.notHome ||
+        answer?.status == BorrowStatus.tryAgain) {
+      throw NotHome();
+    }
+    final lent = answer?.login;
+    // Another login can be another person, who must not see this talk.
+    if (lent == null || '$_borrowed${lent.loginId}' != login) {
+      await _forgetBorrowed(login);
+      throw SignedOut();
+    }
+    return lent.accessToken;
+  }
+
+  /// Ends [login] here, unless the person signed in again meanwhile.
+  Future<void> _forgetBorrowed(String login) async {
+    if (await memory.read(_login) != login) return;
+    await memory.write(_login, _signedOut);
+    await memory.write(_talk, null);
   }
 
   /// A connection that saves each new login key it gets.
   KevinApi _connectWith(String server, String cookie, String? login) {
     var used = cookie;
-    return _connect(server, cookie, (next) {
+    final api = _connect(server, cookie, (next) {
       final before = used;
       if (next != null) used = next;
-      _saving = _keep(before, next, login, server);
+      return _saving = _keep(before, next, login, server);
     });
+    api.runAlone = memory.alone;
+    api.savedCookie = () async {
+      if (await memory.read(_login) != login) return null;
+      final saved = await memory.read(_cookie);
+      if (saved != null) used = saved;
+      return saved;
+    };
+    return api;
   }
 
   /// Save a new login key of the sign-in [login] on [server]. After a
@@ -525,9 +620,13 @@ class HomeKevin implements Kevin {
   }
 
   /// End the login key [key] on [server], with a connection that saves
-  /// nothing.
-  Future<void> _endOnServer(String server, String key) =>
-      _connect(server, key, (_) {}).logout();
+  /// nothing. It takes no turn (KevinMemory.alone): a renewal can call this
+  /// in its own turn, and would wait for itself.
+  Future<void> _endOnServer(String server, String key) => _connect(
+    server,
+    key,
+    (_) {},
+  ).logout().timeout(_longestGoodbye, onTimeout: () {});
 
   Future<KevinApi> _need() async => await _open() ?? (throw SignedOut());
 
@@ -562,7 +661,75 @@ class HomeKevin implements Kevin {
   }
 
   @override
-  Future<void> signOut() async {
+  Future<BorrowResult> borrowLogin() async {
+    final others = otherApps;
+    if (others == null || !await _mayBorrow()) return BorrowResult.nothing;
+    final answer = await others.borrow();
+    if (answer.status == BorrowStatus.notHome) return BorrowResult.notHome;
+    final lent = answer.login;
+    if (lent == null || !goodServerAddress(lent.kevinAddress)) {
+      return BorrowResult.nothing;
+    }
+    // The person said yes to these certificates in the other app.
+    if (lent.trustsPhoneCas) await trustPhoneCas?.call();
+    // The person may have signed in or out while the other app answered.
+    if (!await _mayBorrow()) return BorrowResult.nothing;
+    final server = lent.kevinAddress.trim().replaceAll(RegExp(r'/+$'), '');
+    await memory.write(_talk, null);
+    await memory.write(_server, server);
+    await memory.write(_login, '$_borrowed${lent.loginId}');
+    return BorrowResult.borrowed;
+  }
+
+  Future<bool> _mayBorrow() async => !_isSigningOut && await _open() == null;
+
+  /// Lends this app's own login to another Kevin app. A borrowed one is not
+  /// lent on: the app that it comes from answers for itself.
+  Future<BorrowAnswer> lend(
+    String? refusedToken, {
+    required bool trustsPhoneCas,
+  }) async {
+    final api = await _open();
+    final loginId = _apiLogin ?? _firstLoginId;
+    if (api == null || api.refreshCookie == null) {
+      return const BorrowAnswer.signedOut();
+    }
+    try {
+      return BorrowAnswer.lent(
+        LentLogin(
+          accessToken: await api.tokenToLend(refusedToken),
+          kevinAddress: api.base,
+          trustsPhoneCas: trustsPhoneCas,
+          loginId: loginId,
+          pictureKey: api.refreshCookie?.replaceFirst('refreshToken=', ''),
+        ),
+      );
+    } on SignedOut {
+      _api = null;
+      return const BorrowAnswer.signedOut();
+    } on KevinError {
+      return const BorrowAnswer.notHome();
+    }
+  }
+
+  @override
+  Future<int> countOtherWaitingChanges() async =>
+      await otherApps?.countOtherWaitingChanges() ?? 0;
+
+  @override
+  Future<bool> signOut() async {
+    _isSigningOut = true;
+    try {
+      await signOutHere();
+      final stillSignedIn = await otherApps?.signOutOthers() ?? const [];
+      return stillSignedIn.isEmpty;
+    } finally {
+      _isSigningOut = false;
+    }
+  }
+
+  /// Signs out this app only. Secure chat has a login of its own, which stays.
+  Future<void> signOutHere() async {
     // First: from now on, no engine saves a renewed login key (see _keep).
     await memory.write(_login, _signedOut);
     _api = null;

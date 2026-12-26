@@ -33,6 +33,9 @@ class SecureMemory implements KevinMemory {
     }
   }
 
+  @override
+  Future<T> alone<T>(Future<T> Function() work) => _box.alone(work);
+
   static Future<void> _moveOnce() {
     _moving ??= _moveOldValues();
     return _moving!;
