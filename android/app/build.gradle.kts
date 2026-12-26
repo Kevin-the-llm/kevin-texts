@@ -124,9 +124,9 @@ dependencies {
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     // A video made small enough for a picture text, on the phone (Videos.kt).
     // Google's media library, Apache-2.0.
-    implementation("androidx.media3:media3-transformer:1.11.1")
-    implementation("androidx.media3:media3-effect:1.11.1")
-    implementation("androidx.media3:media3-common:1.11.1")
+    implementation("androidx.media3:media3-transformer:1.11.2")
+    implementation("androidx.media3:media3-effect:1.11.2")
+    implementation("androidx.media3:media3-common:1.11.2")
     // media3 pulls in guava 33.3.1, which has a known hole
     // (GHSA-xxph-c9ww-hj94). 33.7.2 is the fixed one, same calls.
     implementation("com.google.guava:guava:33.7.2-android")
