@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.7.0...v0.8.0) (2026-12-26)
+
+
+### Features
+
+* Send a debug log with none of your messages ([#51](https://github.com/Kevin-the-llm/kevin-texts/issues/51)) ([cd01ae7](https://github.com/Kevin-the-llm/kevin-texts/commit/cd01ae77501714fa67a894a9d458aa875549ef61))
+
 ## [0.7.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.6.0...v0.7.0) (2026-12-26)
 
 
