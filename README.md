@@ -25,6 +25,11 @@ for reading, changing and building the app and its servers.
   tap a Kevin button. No server yet? **Try the demo** on Kevin's sign-in
   screen gives Kevin made-up answers that never leave the phone. Google
   Play's reviewers use it too. Sign out of Kevin in Settings to leave it.
+- **One login for the Kevin apps.** When another Kevin app on the phone is
+  signed in, such as Kevin Email, Kevin Texts uses that login and there is
+  nothing to type. Signing out of Kevin signs out all of them
+  ([kevin-shared-login](https://github.com/kevin-the-llm/kevin-shared-login)).
+  Secure chat has a login of its own, so it stays on.
 - **Secure chat.** When both people have this app, the chat goes through your
   server's relay and only the phones can read it. One person can have many
   secure chats.

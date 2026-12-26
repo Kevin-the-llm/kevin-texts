@@ -37,7 +37,14 @@ class DemoKevin implements Kevin {
   Future<void> signIn(String server, String email, String password) async {}
 
   @override
-  Future<void> signOut() async {}
+  Future<BorrowResult> borrowLogin({bool personAsked = false}) async =>
+      BorrowResult.nothing;
+
+  @override
+  Future<int> countOtherWaitingChanges() async => 0;
+
+  @override
+  Future<bool> signOut() async => true;
 
   @override
   Future<String?> server() async => 'demo';
@@ -104,13 +111,21 @@ class KevinWithDemo implements Kevin {
     return home.signIn(server, email, password);
   }
 
+  /// The demo must not turn into somebody's real Kevin.
   @override
-  Future<void> signOut() async {
+  Future<BorrowResult> borrowLogin({bool personAsked = false}) =>
+      _current.borrowLogin(personAsked: personAsked);
+
+  @override
+  Future<int> countOtherWaitingChanges() => _current.countOtherWaitingChanges();
+
+  @override
+  Future<bool> signOut() async {
     if (inDemo) {
       _demo = null;
-      return;
+      return true;
     }
-    await home.signOut();
+    return home.signOut();
   }
 
   @override

@@ -30,13 +30,24 @@ public final class SecureBoxPlugin implements FlutterPlugin, MethodChannel.Metho
 
     @Override
     public void onDetachedFromEngine(@NonNull FlutterPluginBinding binding) {
+        Turns.leave(this);
         channel.setMethodCallHandler(null);
         worker.shutdown();
     }
 
     @Override
     public void onMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
-        worker.execute(() -> answer(call, result));
+        switch (call.method) {
+            case "takeTurn":
+                Turns.take(this, result);
+                break;
+            case "endTurn":
+                Turns.end(this);
+                result.success(null);
+                break;
+            default:
+                worker.execute(() -> answer(call, result));
+        }
     }
 
     /** Does one call and replies on the main thread, as Flutter requires. */

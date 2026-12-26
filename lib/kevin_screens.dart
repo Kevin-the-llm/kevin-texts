@@ -11,6 +11,10 @@ import 'server_ca.dart';
 
 const kevinAwayWords = 'Kevin is at home. He can\'t hear you from here.';
 
+const _otherAppAwayWords =
+    'You are signed in to another Kevin app, but Kevin can\'t be reached. '
+    'Are you at home or on the VPN?';
+
 /// Pops with true after a good sign-in.
 class KevinSignIn extends StatefulWidget {
   const KevinSignIn({
@@ -49,7 +53,26 @@ class _KevinSignInState extends State<KevinSignIn> {
   void initState() {
     super.initState();
     _loadCas();
-    if (widget.server == null) _loadSavedServer();
+    if (widget.server == null) {
+      _loadSavedServer();
+      _borrowLogin();
+    }
+  }
+
+  /// Leaves this screen when another Kevin app on the phone is signed in.
+  Future<void> _borrowLogin() async {
+    final BorrowResult result;
+    try {
+      result = await widget.kevin.borrowLogin(personAsked: true);
+    } catch (_) {
+      return; // The person can still sign in here.
+    }
+    // A sign-in that the person started meanwhile leaves this screen itself.
+    if (!mounted || _busy) return;
+    if (result == BorrowResult.borrowed) Navigator.of(context).pop(true);
+    if (result == BorrowResult.notHome) {
+      setState(() => _note = _otherAppAwayWords);
+    }
   }
 
   /// Kevin's last address, so signing in again needs no typing.
@@ -291,6 +314,60 @@ Future<bool> signInToKevin(
   return signedIn == true;
 }
 
+/// Asks the person, then signs out of Kevin, also in the other Kevin apps on
+/// the phone. False when nothing was signed out.
+Future<bool> signOutOfKevin(BuildContext context, Kevin kevin) async {
+  final messenger = ScaffoldMessenger.of(context);
+  void say(String words) =>
+      messenger.showSnackBar(SnackBar(content: Text(words)));
+
+  final isDemo = kevin is KevinWithDemo && kevin.inDemo;
+  var words =
+      'The Kevin buttons and spam protection stop until you sign in again.';
+  if (!isDemo) {
+    words += ' This also signs out the other Kevin apps on this phone.';
+  }
+  if (!await _confirmSignOut(context, words)) return false;
+  try {
+    final waitingCount = await kevin.countOtherWaitingChanges();
+    if (waitingCount > 0) {
+      if (!context.mounted) return false;
+      final changes = waitingCount == 1 ? 'A change' : '$waitingCount changes';
+      final lossWords =
+          '$changes in the other Kevin apps not sent home yet will be lost.';
+      if (!await _confirmSignOut(context, lossWords)) return false;
+    }
+    if (!await kevin.signOut()) {
+      say('Another Kevin app did not answer. Open it to sign out there too.');
+    }
+    return true;
+  } catch (_) {
+    say('That did not work. Try again.');
+    return false;
+  }
+}
+
+Future<bool> _confirmSignOut(BuildContext context, String words) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Sign out of Kevin?'),
+      content: Text(words),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('Sign out'),
+        ),
+      ],
+    ),
+  );
+  return confirmed == true;
+}
+
 /// Screen 4: the person's own talk with Kevin. Only the person's own words
 /// go to Kevin here; no text from another chat does.
 class KevinChatScreen extends StatefulWidget {
@@ -306,16 +383,25 @@ class _KevinChatScreenState extends State<KevinChatScreen> {
   List<KevinMessage> _talk = const [];
   KevinState? _state;
   String? _note, _waitingFor;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
     _box.addListener(() => setState(() {}));
+    _lifecycle = AppLifecycleListener(onResume: _openAgain);
     _open();
+  }
+
+  /// Another Kevin app can have signed out this one, or somebody else can have
+  /// signed in there, while this app was away.
+  void _openAgain() {
+    if (_waitingFor == null) _open();
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _box.dispose();
     super.dispose();
   }
@@ -328,7 +414,10 @@ class _KevinChatScreenState extends State<KevinChatScreen> {
       state = KevinState.away;
     }
     if (!mounted) return;
-    setState(() => _state = state);
+    setState(() {
+      _state = state;
+      if (state == KevinState.signedOut) _talk = const [];
+    });
     if (state != KevinState.home) return;
     await _run(() async => _talk = await widget.kevin.talk());
     // With an error note, the talk is an old one: it can't tell if Kevin
@@ -395,8 +484,7 @@ class _KevinChatScreenState extends State<KevinChatScreen> {
       // send. Show the talk as the server has it, and say what happened.
       // When his model gave up, the server said so: keep those words.
       if (!_modelFailed) {
-        _note =
-            'Kevin did not answer. He may have got your words. Look here before you ask again.';
+        _note = 'Kevin did not answer. He may have got your words. Look here before you ask again.';
       }
       try {
         _talk = await widget.kevin.talk();
@@ -412,9 +500,7 @@ class _KevinChatScreenState extends State<KevinChatScreen> {
   }
 
   Future<void> _signOut() async {
-    try {
-      await widget.kevin.signOut();
-    } catch (_) {}
+    if (!await signOutOfKevin(context, widget.kevin)) return;
     if (mounted) {
       setState(() {
         _talk = const [];

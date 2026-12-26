@@ -276,13 +276,27 @@ class KevinApi {
 
   /// Called with the new renewal key each time the server gives one, and
   /// with null when the login has ended.
-  final void Function(String?)? onRefreshCookie;
+  final FutureOr<void> Function(String?)? onRefreshCookie;
+
+  /// Reads the renewal key saved on the phone. Another engine of the app can
+  /// have renewed it, and the server takes each key only once.
+  Future<String?> Function()? savedCookie;
+
+  /// Runs a renewal while no other engine of the app does.
+  Future<void> Function(Future<void> Function() renewal)? runAlone;
+
+  /// Asks another Kevin app for a token, when the login is that app's. It gets
+  /// the token that a server refused.
+  Future<String> Function(String? refusedToken)? borrowToken;
   final HttpClient _http;
   String? _token;
+
+  /// When [_token] came. It lasts 15 minutes by default.
+  DateTime _tokenTime = DateTime.fromMillisecondsSinceEpoch(0);
   List<Map<String, dynamic>>? _list;
   String? _links;
 
-  bool get hasLogin => refreshCookie != null;
+  bool get hasLogin => refreshCookie != null || borrowToken != null;
 
   Future<(int, dynamic, List<Cookie>)> _raw(
     String method,
@@ -305,7 +319,9 @@ class KevinApi {
         req.add(utf8.encode(jsonEncode(body)));
       }
       final res = await req.close().timeout(const Duration(seconds: 60));
-      final text = await utf8.decodeStream(res);
+      final text = await utf8
+          .decodeStream(res)
+          .timeout(const Duration(seconds: 60));
       dynamic json;
       try {
         json = jsonDecode(text);
@@ -323,11 +339,16 @@ class KevinApi {
     }
   }
 
-  void _keepRefresh(List<Cookie> cookies) {
+  void _keepToken(String token) {
+    _token = token;
+    _tokenTime = DateTime.now();
+  }
+
+  Future<void> _keepRefresh(List<Cookie> cookies) async {
     for (final c in cookies) {
       if (c.name == 'refreshToken' && c.value.isNotEmpty) {
         refreshCookie = 'refreshToken=${c.value}';
-        onRefreshCookie?.call(refreshCookie);
+        await onRefreshCookie?.call(refreshCookie);
       }
     }
   }
@@ -370,8 +391,21 @@ class KevinApi {
     if (status != 200 || json is! Map || json['token'] is! String) {
       throw KevinError(status, 'Sign-in did not work (code $status).');
     }
-    _token = json['token'] as String;
-    _keepRefresh(cookies);
+    _keepToken(json['token'] as String);
+    await _keepRefresh(cookies);
+  }
+
+  /// A token for another Kevin app. [refusedToken] is one that it got earlier
+  /// and that a server refused. This app's token can have expired since then
+  /// too, so only a new one is kept.
+  Future<String> tokenToLend(String? refusedToken) async {
+    if (refusedToken != null) {
+      final age = DateTime.now().difference(_tokenTime);
+      final isOld = age > const Duration(minutes: 1);
+      if (_token == refusedToken || isOld) _token = null;
+    }
+    if (_token == null) await _refresh();
+    return _token!;
   }
 
   /// A renewal that is on its way. Calls that need a login at the same time
@@ -382,6 +416,18 @@ class KevinApi {
       _renewing ??= _renew().whenComplete(() => _renewing = null);
 
   Future<void> _renew() async {
+    final borrow = borrowToken;
+    if (borrow != null) {
+      _keepToken(await borrow(_token));
+      return;
+    }
+    final alone = runAlone;
+    if (alone == null) return _renewOwn();
+    await alone(_renewOwn);
+  }
+
+  Future<void> _renewOwn() async {
+    refreshCookie = await savedCookie?.call() ?? refreshCookie;
     if (refreshCookie == null) throw SignedOut();
     final (status, json, cookies) = await _raw(
       'POST',
@@ -390,15 +436,15 @@ class KevinApi {
       cookie: refreshCookie,
     );
     if (status == 200 && json is Map && json['token'] is String) {
-      _token = json['token'] as String;
-      _keepRefresh(cookies);
+      _keepToken(json['token'] as String);
+      await _keepRefresh(cookies);
       return;
     }
     // Only a clear "no" ends the login. A server that is starting up or busy
     // (502, 503) is not a reason to sign the person out.
     if (status == 200 || status == 401 || status == 403) {
       refreshCookie = null;
-      onRefreshCookie?.call(null);
+      await onRefreshCookie?.call(null);
       throw SignedOut();
     }
     throw KevinError(status, 'Kevin is busy. Try again in a minute.');
@@ -415,7 +461,7 @@ class KevinApi {
     }
     _token = null;
     refreshCookie = null;
-    onRefreshCookie?.call(null);
+    await onRefreshCookie?.call(null);
   }
 
   /// A login token that works now. The secure chat relay takes it once, to
