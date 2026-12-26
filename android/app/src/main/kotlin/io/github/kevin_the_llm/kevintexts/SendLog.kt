@@ -1,7 +1,7 @@
 // The send history: each text that did not go out, why, and how the phone was
 // at that moment. It is for finding bugs, and it tells the chat which
 // picture texts got no answer. It stays on the phone (no
-// backup) and is sent only with a report the person sends. It holds row ids,
+// backup) and is sent only with a debug log the person sends. It holds row ids,
 // times and codes: no words, numbers, names or places.
 package io.github.kevin_the_llm.kevintexts
 

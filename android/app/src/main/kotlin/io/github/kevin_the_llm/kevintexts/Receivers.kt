@@ -36,6 +36,7 @@ class SmsReceiver : BroadcastReceiver() {
                 val saved = TextStore(app).saveIncoming(address, body, sentAt, subId)
                 if (saved == null) {
                     Log.e(Sender.TAG, "a text was not saved")
+                    ErrorLog(app).add("a text was not saved", "no row")
                     pending.finish()
                 } else {
                     MemoryJob.textChanged(app)
@@ -43,6 +44,7 @@ class SmsReceiver : BroadcastReceiver() {
                 }
             } catch (e: RuntimeException) {
                 Log.e(Sender.TAG, "a text was not saved: " + e.javaClass.simpleName)
+                ErrorLog(app).add("a text was not saved", e)
                 pending.finish()
             }
         }
@@ -67,12 +69,15 @@ class MmsDownloaded : MmsReceivedReceiver() {
                 if (thread != null) SpamHold.afterSave(app, thread)
             } catch (e: RuntimeException) {
                 Log.e(Sender.TAG, "a picture text was not shown: " + e.javaClass.simpleName)
+                ErrorLog(app).add("a picture text was not shown", e)
             }
         }
     }
 
     override fun onError(context: Context, error: String?) {
         Log.e(Sender.TAG, "a picture text was not fetched")
+        // The library's own words are left out: nobody here knows what they hold.
+        ErrorLog(context).add("a picture text was not fetched", "library error")
         Notifier(context.applicationContext).showPictureTextFailed()
     }
 }

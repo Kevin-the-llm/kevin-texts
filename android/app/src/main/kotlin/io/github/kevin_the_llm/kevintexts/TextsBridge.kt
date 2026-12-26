@@ -357,6 +357,16 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 SpamLog(activity).add(thread, call.argument<String>("event") ?: "")
                 result.success(null)
             }
+            "logError" -> background(result, Work.read) {
+                ErrorLog(activity).add(
+                    call.argument<String>("where") ?: "",
+                    call.argument<String>("type") ?: "",
+                    call.argument<List<String>>("places") ?: emptyList(),
+                )
+                null
+            }
+            "debugLog" -> background(result, Work.read) { DebugLog.collect(activity) }
+            "shareText" -> result.success(shareText(call.argument<String>("text") ?: ""))
             "startRescan" -> {
                 val ids = (call.argument<List<Number>>("ids") ?: emptyList()).map { it.toLong() }
                 val numbers = call.argument<List<String>>("numbers") ?: emptyList()
@@ -476,6 +486,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 main.post { waiting.forEach { it.error("no_permission", "The app may not read texts yet.", null) } }
             } catch (e: Exception) {
                 Log.w(Sender.TAG, "chat list failed: " + e.javaClass.simpleName)
+                ErrorLog(activity).add("chat list failed", e)
                 main.post { waiting.forEach { it.error("failed", e.javaClass.simpleName, null) } }
             }
         }
@@ -496,6 +507,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 // Also a file that can't be read: that is not a RuntimeException,
                 // and an error that nobody catches here would stop the app.
                 Log.w(Sender.TAG, "text store job failed: " + e.javaClass.simpleName)
+                ErrorLog(activity).add("text store job failed", e)
                 main.post { result.error("failed", e.javaClass.simpleName, null) }
             }
         }
@@ -546,6 +558,17 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         if (scheme != "geo") intent.addCategory(Intent.CATEGORY_BROWSABLE)
         return try {
             activity.startActivity(intent)
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            false
+        }
+    }
+
+    /** Let the person pick an app to send [text] with. False if the phone has none. */
+    private fun shareText(text: String): Boolean {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        return try {
+            activity.startActivity(Intent.createChooser(send, null))
             true
         } catch (e: android.content.ActivityNotFoundException) {
             false

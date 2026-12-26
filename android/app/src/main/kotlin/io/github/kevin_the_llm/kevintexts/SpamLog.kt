@@ -1,7 +1,7 @@
 // The spam history: each change of a chat's spam mark or archive place, who
 // made it, and any error a spam check swallowed. It is for finding bugs,
 // to find why a spam chat left the archive. It stays on the phone (no
-// backup) and holds chat ids, times and short fixed words: no texts or numbers.
+// backup), is sent only with a debug log the person sends, and holds chat ids, times and short fixed words: no texts or numbers.
 package io.github.kevin_the_llm.kevintexts
 
 import android.content.Context

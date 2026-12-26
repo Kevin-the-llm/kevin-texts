@@ -70,7 +70,12 @@ for reading, changing and building the app and its servers.
   address, which Kevin buttons show, spam protection, default texting app,
   words in notifications, delivery reports (plain texts), your
   phone number, archived chats, secure chat on or off and its address, read
-  marks and typing dots, blocked numbers, light or dark, and the version.
+  marks and typing dots, blocked numbers, light or dark, the version, and
+  the debug log.
+- **Send debug log.** At the end of Settings: shows recent errors, texts that
+  did not go out, spam check steps, versions and the phone's signal state.
+  You read it first, then pick the app to send it with. It holds no messages,
+  names or phone numbers.
 
 Picture and group texts use the `org.fossify:mmslib` library (Apache-2.0),
 the same one Fossify Messages uses.

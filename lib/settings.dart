@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 
 import 'builder.dart';
+import 'debug_log.dart';
 import 'kevin.dart';
 import 'kevin_api.dart' show KevinError;
 import 'kevin_demo.dart';
@@ -793,6 +794,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: const Text('Kevin Texts'),
             subtitle: Text(
               'Version ${status?.version ?? '(not known)'}.',
+            ),
+          ),
+          ListTile(
+            key: const Key('debug-log'),
+            leading: const Icon(Icons.bug_report_outlined),
+            title: const Text('Send debug log'),
+            subtitle: const Text('Recent errors, with none of your messages.'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => DebugLogScreen(api: widget.api),
+              ),
             ),
           ),
         ],

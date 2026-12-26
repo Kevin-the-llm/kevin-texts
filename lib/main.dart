@@ -8,6 +8,7 @@ import 'package:kevin_shared_login/kevin_shared_login.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat_list.dart';
+import 'debug_log.dart';
 import 'kevin.dart';
 import 'kevin_api.dart';
 import 'kevin_demo.dart';
@@ -23,6 +24,7 @@ import 'texts.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final texts = Texts();
+  recordErrors(texts);
   final otherApps = SharedLogin();
   final kevin = await _homeKevin(otherApps);
   unawaited(startLendingLogin(otherApps, kevin));
