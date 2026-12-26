@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.8.0...v0.8.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* Reports of Kevin's answers no longer quote your texts ([#53](https://github.com/Kevin-the-llm/kevin-texts/issues/53)) ([071241e](https://github.com/Kevin-the-llm/kevin-texts/commit/071241e178439c9e2ae8a0a221d601b27b9860b5))
+
 ## [0.8.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.7.0...v0.8.0) (2026-12-26)
 
 
