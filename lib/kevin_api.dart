@@ -254,6 +254,11 @@ String? linksAddress(dynamic discovery) => _listedAddress(discovery, 'links');
 String? secureAddress(dynamic discovery) =>
     _listedAddress(discovery, 'secure');
 
+/// The address of the server with Kevin's inbox from the chat server's own
+/// list, or null if the list names none.
+String? errandsAddress(dynamic discovery) =>
+    _listedAddress(discovery, 'errands');
+
 /// The https address listed under [name] in the chat server's list, or null.
 String? _listedAddress(dynamic discovery, String name) {
   if (discovery is! Map) return null;
@@ -535,6 +540,74 @@ class KevinApi {
     final (status, json, _) = await _raw('GET', discoveryPath, auth: false);
     if (status != 200) return null;
     return secureAddress(json);
+  }
+
+  /// Whether Kevin remembers things from texts, or null when the server has
+  /// no inbox for them.
+  Future<bool?> memorySwitch() async {
+    try {
+      final json = await _callInbox('GET', '/api/switches');
+      return _textSwitch(json);
+    } on KevinError catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// Turns that on or off for this person. Gives how it is now.
+  Future<bool> setMemorySwitch(bool on) async {
+    final dynamic json;
+    try {
+      json = await _callInbox(
+        'POST',
+        '/api/switches',
+        body: {'source': 'text', 'on': on},
+      );
+    } on KevinError catch (e) {
+      if (e.status != 403) rethrow;
+      throw KevinError(
+        403,
+        'Several people use this login, so Kevin keeps nothing for it.',
+      );
+    }
+    return _textSwitch(json) ?? (throw KevinError(500, 'That did not work.'));
+  }
+
+  /// Gives Kevin new texts to remember. False when the person's memory
+  /// switch is off on the server.
+  Future<bool> sendForMemory(Map<String, Object?> item) async {
+    try {
+      final json = await _callInbox('POST', '/api/items', body: item);
+      return json is! Map || json['result'] != 'off';
+    } on KevinError catch (e) {
+      // It can't take this one: sending it again would end the same way.
+      if (e.status == 400 || e.status == 413) return true;
+      rethrow;
+    }
+  }
+
+  bool? _textSwitch(dynamic json) {
+    final on = json is Map ? json['text'] : null;
+    return on is bool ? on : null;
+  }
+
+  /// One call to Kevin's inbox. It runs with no tap, so a "no login" from it
+  /// never ends the person's Kevin login, as in [peekLink].
+  Future<dynamic> _callInbox(
+    String method,
+    String path, {
+    Object? body,
+  }) async {
+    final (status, list, _) = await _raw('GET', discoveryPath, auth: false);
+    final errands = status == 200 ? errandsAddress(list) : null;
+    if (errands == null) {
+      throw KevinError(status == 200 ? 404 : status, 'Kevin has no inbox.');
+    }
+    try {
+      return await _call(method, path, body: body, at: errands);
+    } on SignedOut {
+      throw KevinError(401, 'Kevin did not take that. Try again.');
+    }
   }
 
   /// The model entries the server offers.

@@ -15,6 +15,7 @@ import 'message_details.dart';
 import 'parts.dart';
 import 'reaction_fix.dart';
 import 'reactions.dart';
+import 'remember.dart';
 import 'spam.dart';
 import 'texts.dart';
 import 'when.dart';
@@ -216,6 +217,82 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _loadGroupName();
     _loadPrivateMarks();
     _loadSpamFolderMark();
+    _loadMemory();
+  }
+
+  /// Whether Kevin remembers this chat. Null: his memory is off, or this chat
+  /// can't have it, so the menu does not offer it.
+  bool? _isRemembered;
+
+  Future<void> _loadMemory() async {
+    if (widget.kind != ChatKind.plain || !_kevinHere) return;
+    try {
+      final isMemoryOn = await widget.api.setting(memorySinceSetting) != null;
+      final mark = await widget.api.setting(memoryChatKey(widget.threadId));
+      if (!mounted || !isMemoryOn) return;
+      setState(() => _isRemembered = mark != null);
+    } catch (_) {}
+  }
+
+  /// "Kevin remembers this chat" in the menu. Turning it on asks first.
+  Future<void> _switchMemory() async {
+    final turnOn = _isRemembered != true;
+    if (turnOn && !await _agreesToMemory()) return;
+    try {
+      await changeChatMemory(widget.api, widget.threadId, turnOn);
+    } catch (_) {
+      return _say('That did not save. Try again.');
+    }
+    if (!mounted) return;
+    setState(() => _isRemembered = turnOn);
+    _say(
+      turnOn
+          ? 'Kevin remembers new texts in this chat.'
+          : 'Kevin gets no new texts from this chat.',
+    );
+  }
+
+  Future<bool> _agreesToMemory() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Let Kevin remember this chat?'),
+        content: const Text(
+          'Kevin reads the new texts in this chat by himself, also when the '
+          'app is closed, and can remind you of what they say. Texts from '
+          'before now never go to him. What he wants to remember waits for '
+          'your yes in the Kevin app.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Let him'),
+          ),
+        ],
+      ),
+    );
+    return yes == true && mounted;
+  }
+
+  /// The menu's line for it. A list, because it is not always there.
+  List<PopupMenuEntry<String>> _memoryMenu() {
+    final isRemembered = _isRemembered;
+    if (isRemembered == null) return const [];
+    return [
+      PopupMenuItem(
+        value: 'memory',
+        child: ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.psychology_outlined),
+          title: const Text('Kevin remembers this chat'),
+          trailing: isRemembered ? const Icon(Icons.check) : null,
+        ),
+      ),
+    ];
   }
 
   /// The chat's spam mark, read on open, for the "Not spam" card of a chat
@@ -1009,9 +1086,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             PopupMenuButton<String>(
               tooltip: 'More',
               icon: const Icon(Icons.more_vert),
-              onSelected: (_) => _details(),
-              itemBuilder: (context) => const [
-                PopupMenuItem(
+              onSelected: (pick) {
+                if (pick == 'details') _details();
+                if (pick == 'memory') _switchMemory();
+              },
+              itemBuilder: (context) => [
+                const PopupMenuItem(
                   value: 'details',
                   child: ListTile(
                     contentPadding: EdgeInsets.zero,
@@ -1019,6 +1099,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     title: Text('Group details'),
                   ),
                 ),
+                ..._memoryMenu(),
               ],
             ),
           if (_canMarkSpam)
@@ -1028,9 +1109,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               onSelected: (pick) {
                 if (pick == 'rename') _renameOneOnOne();
                 if (pick == 'spam') _markSpam();
+                if (pick == 'memory') _switchMemory();
               },
-              itemBuilder: (context) => const [
-                PopupMenuItem(
+              itemBuilder: (context) => [
+                const PopupMenuItem(
                   value: 'rename',
                   child: ListTile(
                     contentPadding: EdgeInsets.zero,
@@ -1038,7 +1120,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     title: Text('Rename chat'),
                   ),
                 ),
-                PopupMenuItem(
+                const PopupMenuItem(
                   value: 'spam',
                   child: ListTile(
                     contentPadding: EdgeInsets.zero,
@@ -1046,6 +1128,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     title: Text('Mark as spam'),
                   ),
                 ),
+                ..._memoryMenu(),
               ],
             ),
         ],

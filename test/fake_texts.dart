@@ -376,6 +376,21 @@ class FakeTexts implements TextsApi {
   }
 
   @override
+  Future<List<MemoryChat>> memoryChats() async => [
+    for (final entry in settings.entries)
+      if (int.tryParse(entry.key.replaceFirst('memory.', '')) case final id?)
+        (
+          id: id,
+          mark: entry.value,
+          addresses: memoryPeople.keys.toList(),
+          names: memoryPeople.values.toList(),
+        ),
+  ];
+
+  /// The people of every chat in [memoryChats]: number and name.
+  Map<String, String> memoryPeople = {'+15550199': 'Dana'};
+
+  @override
   Future<Map<int, String>> spamMarks() async => {
     for (final e in settings.entries)
       if (e.key.startsWith('spam.') && int.tryParse(e.key.substring(5)) != null)

@@ -44,6 +44,15 @@ class TextsStatus {
 /// One chat for a rescan: its id and its one phone number.
 typedef RescanChat = ({int id, String number});
 
+/// One chat that Kevin may remember: its people and its mark, which says up to
+/// where he read (MemoryMark in remember.dart).
+typedef MemoryChat = ({
+  int id,
+  String mark,
+  List<String> addresses,
+  List<String> names,
+});
+
 /// Where the background rescan stands (RescanJob.status in Kotlin).
 class RescanStatus {
   const RescanStatus({
@@ -568,6 +577,9 @@ abstract interface class TextsApi {
   /// killed counts as none), and tries left.
   Future<bool> spamOpen(int threadId);
 
+  /// The chats the person switched on for Kevin's memory.
+  Future<List<MemoryChat>> memoryChats();
+
   /// Every chat's spam mark (see spamKey), by chat id.
   Future<Map<int, String>> spamMarks();
 
@@ -911,6 +923,22 @@ class Texts implements TextsApi {
   @override
   Future<void> setDraft(String chatKey, String? words) => _methods
       .invokeMethod<void>('setDraft', {'chat': chatKey, 'words': words});
+
+  @override
+  Future<List<MemoryChat>> memoryChats() async {
+    final raw = await _methods.invokeListMethod<Object?>('memoryChats') ?? [];
+    final chats = <MemoryChat>[];
+    for (final chat in raw) {
+      if (chat is! Map) continue;
+      chats.add((
+        id: _int(chat['id']),
+        mark: '${chat['mark'] ?? ''}',
+        addresses: _strings(chat['addresses']),
+        names: _strings(chat['names']),
+      ));
+    }
+    return chats;
+  }
 
   @override
   Future<Map<int, String>> spamMarks() async {

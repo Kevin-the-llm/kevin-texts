@@ -70,13 +70,26 @@ class DemoKevin implements Kevin {
   }
 
   @override
+  Future<bool?> memorySwitch() async => null;
+
+  @override
+  Future<bool> setMemorySwitch(bool on) async => throw _needsMemory();
+
+  @override
+  Future<bool> sendForMemory(Map<String, Object?> item) async =>
+      throw _needsMemory();
+
+  @override
   Future<MapPlace?> peekLink(String url) async => null;
+
+  KevinError _needsMemory() =>
+      KevinError(0, 'Kevin\'s memory needs your own Kevin server.');
 
   KevinError _needsServer() =>
       KevinError(0, 'Secure chat needs your own Kevin server.');
 }
 
-/// The Kevin that may judge real texts for spam: never the demo. Its
+/// The Kevin that may get real texts with no tap: never the demo. Its
 /// made-up answers would mark real chats as checked, for good.
 Kevin kevinForSpam(Kevin kevin) {
   if (kevin is KevinWithDemo) return kevin.home;
@@ -145,6 +158,16 @@ class KevinWithDemo implements Kevin {
 
   @override
   Future<List<KevinMessage>> say(String words) => _current.say(words);
+
+  @override
+  Future<bool?> memorySwitch() => _current.memorySwitch();
+
+  @override
+  Future<bool> setMemorySwitch(bool on) => _current.setMemorySwitch(on);
+
+  @override
+  Future<bool> sendForMemory(Map<String, Object?> item) =>
+      _current.sendForMemory(item);
 
   @override
   Future<MapPlace?> peekLink(String url) => _current.peekLink(url);

@@ -66,6 +66,7 @@ class Sender(private val context: Context) {
         }
         // After the hand-off: the text does not wait for the app icon.
         ChatShortcuts(context).showRecent()
+        MemoryJob.textChanged(context)
         return uri
     }
 
@@ -114,6 +115,7 @@ class Sender(private val context: Context) {
                 .setExplicitBroadcastForSentMms(Intent(context, MmsSent::class.java))
                 .sendNewMessage(message)
             ChatShortcuts(context).showRecent()
+            MemoryJob.textChanged(context)
             true
         } catch (e: Exception) {
             Log.w(TAG, "picture text refused: " + e.javaClass.simpleName)

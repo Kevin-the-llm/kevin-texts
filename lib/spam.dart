@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'chat_screen.dart' show sameNumber;
 import 'kevin.dart';
 import 'kevin_demo.dart';
+import 'remember.dart';
 import 'texts.dart';
 
 /// What Kevin's mark shows in an open chat.
@@ -329,10 +330,11 @@ Future<void> runRescanJob(TextsApi api, Kevin kevin) async {
 /// that just got a text, also when the app is closed.
 const spamChannel = MethodChannel('io.github.kevin_the_llm.kevintexts/spam');
 
-/// Answer Android's "scan" calls in this Flutter engine. Gives back the
-/// chat's spam mark after the check.
+/// Answer Android's calls in this Flutter engine. "scan" gives back the
+/// chat's spam mark after the check, "remember" whether it is done for now.
 void answerSpamCalls(TextsApi api, Kevin kevin) {
   spamChannel.setMethodCallHandler((call) async {
+    if (call.method == 'remember') return Remembering.run(api, kevin);
     if (call.method != 'scan') return null;
     final args = call.arguments as Map;
     final threadId = (args['thread'] as num).toInt();
