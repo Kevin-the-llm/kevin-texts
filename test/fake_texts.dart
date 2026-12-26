@@ -293,6 +293,31 @@ class FakeTexts implements TextsApi {
   Future<void> logSpam(int threadId, String event) async =>
       spamLog.add('$threadId $event');
 
+  /// The error history, as "where: type".
+  final errorLog = <String>[];
+
+  /// What the phone gives for a debug log. Null: it can't be read.
+  Map<String, Object?>? debugLogParts = const {};
+  final sharedTexts = <String>[];
+
+  /// No app on the phone can send text.
+  bool noAppToShare = false;
+
+  @override
+  Future<void> logError(String where, String type, List<String> places) async =>
+      errorLog.add('$where: $type');
+
+  @override
+  Future<Map<String, Object?>> debugLog() async =>
+      debugLogParts ?? (throw StateError('no debug log'));
+
+  @override
+  Future<bool> shareText(String text) async {
+    if (noAppToShare) return false;
+    sharedTexts.add(text);
+    return true;
+  }
+
   /// The Kevin the background rescan uses (Android's engine with no screen
   /// has its own; a test gives one here). Null: startRescan says no.
   Kevin? rescanKevin;

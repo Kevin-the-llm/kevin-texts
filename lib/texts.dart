@@ -587,6 +587,16 @@ abstract interface class TextsApi {
   /// never a text or a number. It never fails.
   Future<void> logSpam(int threadId, String event);
 
+  /// Write one error in the phone's error history (ErrorLog.kt): its type and
+  /// where in the code it was, never its message. It never fails.
+  Future<void> logError(String where, String type, List<String> places);
+
+  /// What a debug log is made of (DebugLog.kt). See debugLogText.
+  Future<Map<String, Object?>> debugLog();
+
+  /// Let the person pick an app to send [text] with. False: there is none.
+  Future<bool> shareText(String text);
+
   /// Start "Check all chats again" in the background (RescanService.kt).
   /// False: one runs already, or Android did not allow it.
   Future<bool> startRescan(List<RescanChat> chats);
@@ -884,6 +894,27 @@ class Texts implements TextsApi {
       // The history is a help for a bug report, never a reason to stop.
     }
   }
+
+  @override
+  Future<void> logError(String where, String type, List<String> places) async {
+    try {
+      await _methods.invokeMethod<void>('logError', {
+        'where': where,
+        'type': type,
+        'places': places,
+      });
+    } catch (_) {
+      // An error here would be logged again, without end.
+    }
+  }
+
+  @override
+  Future<Map<String, Object?>> debugLog() async =>
+      await _methods.invokeMapMethod<String, Object?>('debugLog') ?? const {};
+
+  @override
+  Future<bool> shareText(String text) async =>
+      await _methods.invokeMethod<bool>('shareText', {'text': text}) ?? false;
 
   @override
   Future<bool> startRescan(List<RescanChat> chats) async =>

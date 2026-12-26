@@ -66,6 +66,7 @@ object Secure {
                     SecureService.startIfSignedIn(appContext)
                 } catch (e: Throwable) {
                     Log.w(TAG, "secure chat did not start: " + e.javaClass.simpleName)
+                    ErrorLog(appContext).add("secure chat did not start", e)
                     state = "away"
                 }
             }
