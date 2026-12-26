@@ -36,6 +36,32 @@ class FakeKevin implements Kevin {
   /// Each short link sent to the home server, and its answer.
   final peeked = <String>[];
   MapPlace? place = const MapPlace(name: 'Park', address: '1 Main St');
+  /// The memory switch at home. Null: the server has no inbox.
+  bool? remembers;
+
+  /// The items that went to the inbox.
+  final sentForMemory = <Map<String, Object?>>[];
+
+  @override
+  Future<bool?> memorySwitch() async {
+    if (now != KevinState.home) throw NotHome();
+    return remembers;
+  }
+
+  @override
+  Future<bool> setMemorySwitch(bool on) async {
+    if (now != KevinState.home) throw NotHome();
+    return remembers = on;
+  }
+
+  @override
+  Future<bool> sendForMemory(Map<String, Object?> item) async {
+    if (now != KevinState.home) throw NotHome();
+    if (remembers != true) return false;
+    sentForMemory.add(item);
+    return true;
+  }
+
   @override
   Future<MapPlace?> peekLink(String url) async {
     if (now != KevinState.home) throw NotHome();

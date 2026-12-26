@@ -173,7 +173,8 @@ class SpamJob : JobService() {
 }
 
 /**
- * Asks Flutter for the spam check of one chat. The open app's engine does
+ * Asks Flutter for the spam check of one chat, or to give Kevin what he may
+ * remember. The open app's engine does
  * it if there is one; else a Flutter engine with no screen starts
  * (spamMain in lib/main.dart) and ends after a short rest. Main thread only.
  */
@@ -201,27 +202,40 @@ object SpamRunner {
 
     /** Check chat [threadId]. [done] gets the chat's spam mark, or null. */
     fun scan(context: Context, threadId: Long, number: String, done: (String?) -> Unit) {
+        val args = mapOf("thread" to threadId, "number" to number)
+        askFlutter(context, "scan", args) { answer -> done(answer as? String) }
+    }
+
+    /**
+     * Give Kevin the new texts of the chats he may remember (MemoryJob).
+     * [done] gets false if it has to be tried again later.
+     */
+    fun remember(context: Context, done: (Boolean) -> Unit) {
+        askFlutter(context, "remember", null) { answer -> done(answer == true) }
+    }
+
+    /** Ask the open app, or the engine with no screen. Null: no answer. */
+    private fun askFlutter(context: Context, method: String, args: Any?, done: (Any?) -> Unit) {
         val open = live
         if (open != null) {
-            ask(open, threadId, number, done)
+            ask(open, method, args, done)
             return
         }
         busy++
         main.removeCallbacks(rest)
         withEngine(context) { line ->
-            val finish = { mark: String? ->
+            val finish = { answer: Any? ->
                 busy--
                 if (busy == 0) main.postDelayed(rest, REST_MS)
-                done(mark)
+                done(answer)
             }
-            if (line == null) finish(null) else ask(line, threadId, number, finish)
+            if (line == null) finish(null) else ask(line, method, args, finish)
         }
     }
 
-    private fun ask(line: MethodChannel, threadId: Long, number: String, done: (String?) -> Unit) {
-        val args = mapOf("thread" to threadId, "number" to number)
-        line.invokeMethod("scan", args, object : MethodChannel.Result {
-            override fun success(result: Any?) = done(result as? String)
+    private fun ask(line: MethodChannel, method: String, args: Any?, done: (Any?) -> Unit) {
+        line.invokeMethod(method, args, object : MethodChannel.Result {
+            override fun success(result: Any?) = done(result)
             override fun error(code: String, message: String?, details: Any?) = done(null)
             override fun notImplemented() = done(null)
         })
@@ -327,6 +341,7 @@ class BackgroundTexts(private val context: Context, messenger: BinaryMessenger) 
                 val limit = (call.argument<Number>("limit") ?: 5).toInt()
                 TextStore(context).firstIncoming(thread, limit).map { TextStore.toMap(it) }
             }
+            "memoryChats" -> later(result) { TextStore(context).memoryChats() }
             "setArchived" -> {
                 val date = (call.argument<Number>("date"))?.toLong()
                 Archive(context).change(call.argument<String>("key") ?: "", date)

@@ -38,6 +38,7 @@ class SmsReceiver : BroadcastReceiver() {
                     Log.e(Sender.TAG, "a text was not saved")
                     pending.finish()
                 } else {
+                    MemoryJob.textChanged(app)
                     SpamHold.afterSave(app, saved.threadId) { pending.finish() }
                 }
             } catch (e: RuntimeException) {
@@ -62,6 +63,7 @@ class MmsDownloaded : MmsReceivedReceiver() {
                 if (messageUri != null) store.dropNoticeOf(messageUri)
                 if (messageUri != null) store.fixGroupThread(messageUri)
                 val thread = messageUri?.let { store.threadOfMms(it) }
+                MemoryJob.textChanged(app)
                 if (thread != null) SpamHold.afterSave(app, thread)
             } catch (e: RuntimeException) {
                 Log.e(Sender.TAG, "a picture text was not shown: " + e.javaClass.simpleName)

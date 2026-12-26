@@ -30,7 +30,8 @@ Future<void> main() async {
     appTheme.value = themeFrom(await texts.setting(themeSetting));
   } catch (_) {}
   // While the app is open, Android asks this engine to check a new text
-  // for spam (one Kevin login in use, not two).
+  // for spam, and to give Kevin what he may remember (one Kevin login in
+  // use, not two).
   answerSpamCalls(texts, kevin);
   // Only the screens get the demo. Every spam check asks the home server
   // (kevinForSpam), so made-up answers never judge real texts.
@@ -43,8 +44,8 @@ Future<void> main() async {
   );
 }
 
-/// The spam check of a new text while the app is closed: Android starts
-/// this with no screen (SpamRunner.kt), asks for the check, then ends it.
+/// The spam check of a new text, and Kevin's memory, while the app is closed:
+/// Android starts this with no screen (SpamRunner.kt), asks, then ends it.
 @pragma('vm:entry-point')
 Future<void> spamMain() async {
   WidgetsFlutterBinding.ensureInitialized();

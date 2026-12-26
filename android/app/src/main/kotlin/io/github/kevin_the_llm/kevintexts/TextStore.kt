@@ -84,6 +84,21 @@ class TextStore(private val context: Context) {
             GroupNames(context).of(threadId))
     }
 
+    /** The chats Kevin may remember, in the shape the Flutter side reads. */
+    fun memoryChats(): List<Map<String, Any?>> {
+        val chats = ArrayList<Map<String, Any?>>()
+        for ((threadId, mark) in AppSettings(context).memoryMarks()) {
+            val chat = who(threadId)
+            chats.add(mapOf(
+                "id" to threadId,
+                "mark" to mark,
+                "addresses" to chat.numbers,
+                "names" to chat.names,
+            ))
+        }
+        return chats
+    }
+
     private fun rawRecipients(threadId: Long): List<String> {
         val uri = Telephony.Threads.CONTENT_URI.buildUpon()
             .appendQueryParameter("simple", "true").build()

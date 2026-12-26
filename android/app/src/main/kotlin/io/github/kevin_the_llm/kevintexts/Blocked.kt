@@ -205,6 +205,28 @@ class AppSettings(context: Context) {
         return marks
     }
 
+    /**
+     * True if Kevin may remember things from a chat: Kevin is on, his memory
+     * is on, and at least one chat is switched on for it.
+     */
+    fun memoryIsOn(): Boolean =
+        get(KEVIN_OFF) != "on" && get(MEMORY_SINCE) != null && memoryMarks().isNotEmpty()
+
+    /** The chats Kevin may remember, each with its mark (lib/remember.dart). */
+    fun memoryMarks(): Map<Long, String> {
+        val marks = HashMap<Long, String>()
+        for ((key, value) in prefs.all) {
+            if (!key.startsWith(MEMORY_CHAT) || value !is String) continue
+            val threadId = key.removePrefix(MEMORY_CHAT).toLongOrNull() ?: continue
+            marks[threadId] = value
+        }
+        return marks
+    }
+
+    /** Chat [threadId] was deleted. Android may give its number to a new chat
+     *  later, which Kevin must not read. */
+    fun forgetMemory(threadId: Long) = set(MEMORY_CHAT + threadId, null)
+
     companion object {
         private val spamLock = Any()
 
@@ -220,6 +242,10 @@ class AppSettings(context: Context) {
 
         /** "on": Kevin is off. Nothing goes to him. */
         const val KEVIN_OFF = "kevin_off"
+
+        /** When the person turned Kevin's memory on, in ms (lib/remember.dart). */
+        const val MEMORY_SINCE = "memory_since"
+        private const val MEMORY_CHAT = "memory."
 
         /** "hide": a text notification shows who wrote, never the words. */
         const val LOCK_WORDS = "lock_words"

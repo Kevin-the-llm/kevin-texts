@@ -246,6 +246,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     ChatShortcuts(activity.applicationContext).remove(thread)
                     ReactionLinks(activity).clear(thread)
                     Drafts(activity).forget("t:$thread")
+                    AppSettings(activity).forgetMemory(thread)
                     TextStore(activity).deleteThread(thread)
                     Notifier(activity).cancel(thread)
                     ChatShortcuts(activity.applicationContext).showRecent()
@@ -349,6 +350,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 val mark = call.argument<String>("mark") ?: ""
                 result.success(AppSettings(activity).answerSpam(thread, ticket, mark))
             }
+            "memoryChats" -> background(result, Work.read) { TextStore(activity).memoryChats() }
             "spamMarks" -> result.success(AppSettings(activity).spamMarks())
             "logSpam" -> {
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()

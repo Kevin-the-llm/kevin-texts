@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Kevin and secure chat: the home server. Plain texts do not use this. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- MemoryJob waits for a network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- Secure chat stays connected while the app is closed, so a new
          message can show as a notification (SecureService.kt). It starts
          again after the phone restarts. -->
@@ -216,6 +218,12 @@
              (SpamRunner.kt). Only the phone's job system may start it. -->
         <service
             android:name=".SpamJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <!-- Gives Kevin new texts to remember (MemoryJob.kt). Only the phone's
+             job system may start it. -->
+        <service
+            android:name=".MemoryJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
         <receiver android:name=".BootReceiver" android:exported="true">

@@ -2,9 +2,9 @@
 // to him, and the one rule about which chats he may read.
 //
 // A text goes to Kevin only when the person taps a Kevin button or sends a
-// question in the "Ask Kevin" sheet. The one
-// exception is spam protection (spam.dart), which is off until the person
-// turns it on.
+// question in the "Ask Kevin" sheet. The two exceptions are spam protection
+// (spam.dart) and Kevin's memory (remember.dart). Both are off until the
+// person turns them on, and the memory reads only the chats they switch on.
 import 'dart:async';
 
 import 'package:kevin_shared_login/kevin_shared_login.dart';
@@ -156,6 +156,12 @@ String _block(List<ChatLine> lines, [DateTime? now]) => [
 String _nowWords(DateTime now) =>
     'Now it is ${longWhen(now, now)}. The [ ] at the start of a line say when '
     'that text was sent, or when it reached the phone (a text can come late).';
+
+/// The texts of the chat with [people] as Kevin's inbox gets them.
+String textForMemory(String people, List<ChatLine> lines) => [
+  'Text messages with ${_clean(people, 200)}. "Me" is the person themselves.',
+  for (final l in lines) '${_clean(l.who, 40)}: ${_clean(l.words, 600)}',
+].join('\n');
 
 String repliesPrompt(List<ChatLine> lines, {DateTime? now}) =>
     '${_dated(lines, now)}\n\n'
@@ -458,6 +464,17 @@ abstract interface class Kevin {
   /// with Kevin's answer in it.
   Future<List<KevinMessage>> say(String words);
 
+
+  /// Whether Kevin remembers things from texts, or null when the server
+  /// can't do that.
+  Future<bool?> memorySwitch();
+
+  /// Turns that on or off for this login. Gives how it is now.
+  Future<bool> setMemorySwitch(bool on);
+
+  /// Gives Kevin new texts to remember (remember.dart). False when the
+  /// server says that the person turned it off.
+  Future<bool> sendForMemory(Map<String, Object?> item);
 
   /// The place behind a short Google Maps link, from the server's
   /// link-peek service, with Kevin's login. Not Kevin: no model reads it. Null if
@@ -822,6 +839,17 @@ class HomeKevin implements Kevin {
 
   @override
   Future<String?> secureServer() => _guard((api) => api.secureBase());
+
+  @override
+  Future<bool?> memorySwitch() => _guard((api) => api.memorySwitch());
+
+  @override
+  Future<bool> setMemorySwitch(bool on) =>
+      _guard((api) => api.setMemorySwitch(on));
+
+  @override
+  Future<bool> sendForMemory(Map<String, Object?> item) =>
+      _guard((api) => api.sendForMemory(item));
 
   @override
   Future<MapPlace?> peekLink(String url) => _guard((api) => api.peekLink(url));

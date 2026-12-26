@@ -6,10 +6,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'builder.dart';
 import 'kevin.dart';
+import 'kevin_api.dart' show KevinError;
 import 'kevin_demo.dart';
 import 'kevin_screens.dart';
 import 'look.dart';
 import 'parts.dart' show quietCountColor;
+import 'remember.dart';
 import 'secure.dart';
 import 'secure_screens.dart';
 import 'spam.dart';
@@ -141,6 +143,78 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ..clear()
         ..addAll(got.keys);
     });
+    _lookAtMemory();
+  }
+
+  /// Whether Kevin remembers things from texts. Null: there is no switch,
+  /// because the server can't do it or Kevin was not asked yet.
+  bool? _remembers;
+
+  /// The switch waits for Kevin's server.
+  bool _isChangingMemory = false;
+
+  /// Ask on its own, so that the other settings do not wait for the server.
+  Future<void> _lookAtMemory() async {
+    final kevin = widget.kevin;
+    if (kevin == null) return;
+    var isOnHere = false;
+    bool? remembers;
+    try {
+      isOnHere = await widget.api.setting(memorySinceSetting) != null;
+      final isOnAtHome = await kevin.memorySwitch();
+      if (isOnAtHome != null) remembers = isOnAtHome && isOnHere;
+    } catch (_) {
+      // Kevin is away: show what this phone does.
+      remembers = isOnHere ? true : null;
+    }
+    if (mounted) setState(() => _remembers = remembers);
+  }
+
+  Future<void> _changeMemory(bool on) async {
+    if (on && !await _agreesToMemory()) return;
+    if (!mounted) return;
+    setState(() => _isChangingMemory = true);
+    try {
+      final remembers = await changeMemory(widget.api, widget.kevin!, on);
+      if (mounted) setState(() => _remembers = remembers);
+    } on KevinError catch (e) {
+      _memoryNotChanged(on, e.message);
+    } catch (_) {
+      _memoryNotChanged(on, 'Kevin is out of reach. Try again at home.');
+    } finally {
+      if (mounted) setState(() => _isChangingMemory = false);
+    }
+  }
+
+  /// Kevin's server did not take the change. Off still holds on this phone.
+  void _memoryNotChanged(bool on, String why) {
+    if (on) return _say(why);
+    if (mounted) setState(() => _remembers = false);
+    _say(
+      'Off on this phone. Kevin\'s server was not told, so another phone with '
+      'your login may still send him texts.',
+    );
+  }
+
+  Future<bool> _agreesToMemory() => _sure(
+    'Turn on Kevin\'s memory?',
+    'Kevin then remembers things from the chats you pick, and reminds you in '
+        'time. Pick a chat with "Kevin remembers this chat" in its menu. He '
+        'reads only new texts in those chats, also when the app is closed. '
+        'Secure and private chats never go to him.',
+    'Turn on',
+  );
+
+  /// Kevin gets no texts that came while he was off.
+  Future<bool> _startMemoryAgain(bool on) async {
+    if (!on) return true;
+    try {
+      await skipTextsUntilNow(widget.api);
+      return true;
+    } catch (_) {
+      _say('That did not work. Try again.');
+      return false;
+    }
   }
 
   /// The background rescan as last read. Null: not read yet.
@@ -338,7 +412,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _kevinSignIn({String? server}) async {
-    if (await signInToKevin(context, widget.kevin!, server: server)) _look();
+    if (!await signInToKevin(context, widget.kevin!, server: server)) return;
+    await _forgetMemorySwitch();
+    _look();
   }
 
   VoidCallback? _loginButtonAction(bool isSignedIn) {
@@ -346,9 +422,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return isSignedIn ? _kevinSignOut : _kevinSignIn;
   }
 
+  /// The memory was turned on by one login: the next one turns it on anew.
+  Future<void> _forgetMemorySwitch() async {
+    try {
+      await widget.api.setSetting(memorySinceSetting, null);
+    } catch (_) {}
+  }
+
   Future<void> _kevinSignOut() async {
     setState(() => _isSigningOut = true);
-    await signOutOfKevin(context, widget.kevin!);
+    final isSignedOut = await signOutOfKevin(context, widget.kevin!);
+    if (isSignedOut) await _forgetMemorySwitch();
     if (!mounted) return;
     setState(() => _isSigningOut = false);
     _look();
@@ -477,6 +561,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'Turn off to hide every Kevin button. Your login stays.',
               isOn: (v) => v != 'on',
               store: (on) => on ? null : 'on',
+              ask: _startMemoryAgain,
             ),
             ListTile(
               title: const Text('Kevin\'s login'),
@@ -518,6 +603,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     );
                   },
                 ),
+            if (kevinOn && _remembers != null)
+              SwitchListTile(
+                key: const Key('memory-switch'),
+                title: const Text('Kevin\'s memory'),
+                subtitle: const Text(
+                  'Kevin remembers things from the chats you pick in their '
+                  'menu, and reminds you in time.',
+                ),
+                value: _remembers!,
+                onChanged: _isChangingMemory ? null : _changeMemory,
+              ),
             if (kevinOn)
               _switch(
                 spamSetting,

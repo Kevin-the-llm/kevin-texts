@@ -3,7 +3,8 @@
 Kevin Texts is an Android texting app with Kevin, your own self-hosted AI
 assistant, built in. It is the phone's main SMS and MMS app, adds
 end-to-end encrypted secure chat between people who have it, and asks Kevin
-for help only when you tap a Kevin button.
+for help only when you tap a Kevin button. Spam protection and Kevin's memory
+are the exceptions, and both are off until you turn them on.
 
 To run the server side, turn on Kevin Texts in the Helm chart in
 [kevin-deploy](https://github.com/kevin-the-llm/kevin-deploy). This repo is
@@ -22,7 +23,8 @@ for reading, changing and building the app and its servers.
 - **Plain texts.** SMS and MMS. It is the phone's main texting app.
 - **Kevin.** Kevin has his own chat. In other chats he can suggest replies,
   help you write, and sum up a long chat. A text goes to Kevin only when you
-  tap a Kevin button. No server yet? **Try the demo** on Kevin's sign-in
+  tap a Kevin button, except for spam protection and Kevin's memory (below).
+  No server yet? **Try the demo** on Kevin's sign-in
   screen gives Kevin made-up answers that never leave the phone. Google
   Play's reviewers use it too. Sign out of Kevin in Settings to leave it.
 - **One login for the Kevin apps.** When another Kevin app on the phone is
@@ -163,7 +165,16 @@ simply get no place card.
 ## Kevin and your texts
 
 - Kevin runs on your own server. The app reaches him at home or over your VPN.
-- **Spam protection is the one exception** to "only when you tap", and
+- **Kevin's memory is an exception** to "only when you tap". It is off until
+  you turn it on in Settings, and then it is on only for the chats where you
+  pick "Kevin remembers this chat" in the menu. The new texts of those chats
+  go to Kevin's inbox on your server about a minute after they come or go,
+  also when the app is closed, and he makes memories and reminders of them.
+  What he wants to remember waits for your yes in the Kevin app. Texts from
+  before you turned it on never go to him, and neither do secure and private
+  chats, chats in Spam & blocked, or texts you sent here from a private chat.
+  The switch shows only when your server has the inbox.
+- **Spam protection is the other exception**, and
   only after you turn it on in Settings. When a chat with ONE number that
   is not in your contacts has new texts and the chat list shows (or you
   open the chat), its first 5 texts from that number go to Kevin, one
