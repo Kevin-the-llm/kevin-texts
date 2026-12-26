@@ -366,6 +366,10 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 null
             }
             "debugLog" -> background(result, Work.read) { DebugLog.collect(activity) }
+            "versions" -> result.success(mapOf(
+                "app" to SendState.appVersion(activity),
+                "android" to Build.VERSION.SDK_INT,
+            ))
             "shareText" -> result.success(shareText(call.argument<String>("text") ?: ""))
             "startRescan" -> {
                 val ids = (call.argument<List<Number>>("ids") ?: emptyList()).map { it.toLong() }

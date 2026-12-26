@@ -234,7 +234,6 @@ class _KevinBarState extends State<KevinBar> {
                             feature: panel == _Panel.replies
                                 ? 'Replies'
                                 : 'Sum up',
-                            kevinWords: _found.join('\n'),
                           ),
                         IconButton(
                           onPressed: _close,
@@ -552,7 +551,7 @@ class _WriteSheetState extends State<_WriteSheet> {
                 Row(
                   children: [
                     Expanded(child: label('Kevin\'s text')),
-                    ReportKevinButton(feature: 'Writing', kevinWords: text),
+                    ReportKevinButton(feature: 'Writing'),
                   ],
                 ),
                 Container(
