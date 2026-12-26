@@ -178,12 +178,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final remembers = await changeMemory(widget.api, widget.kevin!, on);
       if (mounted) setState(() => _remembers = remembers);
     } on KevinError catch (e) {
-      _say(e.message);
+      _memoryNotChanged(on, e.message);
     } catch (_) {
-      _say('Kevin is out of reach. Try again at home.');
+      _memoryNotChanged(on, 'Kevin is out of reach. Try again at home.');
     } finally {
       if (mounted) setState(() => _isChangingMemory = false);
     }
+  }
+
+  /// Kevin's server did not take the change. Off still holds on this phone.
+  void _memoryNotChanged(bool on, String why) {
+    if (on) return _say(why);
+    if (mounted) setState(() => _remembers = false);
+    _say(
+      'Off on this phone. Kevin\'s server was not told, so another phone with '
+      'your login may still send him texts.',
+    );
   }
 
   Future<bool> _agreesToMemory() => _sure(
@@ -421,9 +431,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _kevinSignOut() async {
     setState(() => _isSigningOut = true);
-    await _forgetMemorySwitch();
-    if (!mounted) return;
-    await signOutOfKevin(context, widget.kevin!);
+    final isSignedOut = await signOutOfKevin(context, widget.kevin!);
+    if (isSignedOut) await _forgetMemorySwitch();
     if (!mounted) return;
     setState(() => _isSigningOut = false);
     _look();

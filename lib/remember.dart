@@ -82,9 +82,10 @@ class MemoryMark {
   }
 }
 
-/// Turns Kevin's memory on or off, at home and then on this phone. Gives how
-/// it is now.
+/// Turns Kevin's memory on or off, at home and on this phone. Gives how it is
+/// now. Off holds on this phone at once, also when Kevin is out of reach.
 Future<bool> changeMemory(TextsApi api, Kevin kevin, bool on) async {
+  if (!on) await api.setSetting(memorySinceSetting, null);
   final isOn = await kevin.setMemorySwitch(on);
   final now = DateTime.now().millisecondsSinceEpoch;
   await api.setSetting(memorySinceSetting, isOn ? '$now' : null);

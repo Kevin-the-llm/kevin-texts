@@ -251,6 +251,38 @@ void main() {
       expect(api.settings[memorySinceSetting], isNull);
     });
 
+    testWidgets('Settings: off holds on this phone when Kevin is away', (
+      tester,
+    ) async {
+      final api = phone([]);
+      final kevin = kevinWithInbox()..now = KevinState.away;
+      await openSettings(tester, api, kevin);
+      await tester.scrollUntilVisible(memorySwitch, 100);
+      expect(tester.widget<SwitchListTile>(memorySwitch).value, isTrue);
+      await tester.tap(memorySwitch);
+      await tester.pumpAndSettle();
+      expect(api.settings[memorySinceSetting], isNull);
+      expect(tester.widget<SwitchListTile>(memorySwitch).value, isFalse);
+      expect(find.textContaining('Off on this phone.'), findsOneWidget);
+    });
+
+    testWidgets('Settings: only a real sign-out turns the memory off', (
+      tester,
+    ) async {
+      final api = phone([]);
+      await openSettings(tester, api, kevinWithInbox());
+      await tester.tap(find.text('Sign out'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(api.settings[memorySinceSetting], isNotNull);
+      await tester.tap(find.text('Sign out'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
+      await tester.pumpAndSettle();
+      expect(api.settings[memorySinceSetting], isNull);
+    });
+
     testWidgets('Settings: no switch when the server has no inbox', (
       tester,
     ) async {
