@@ -63,7 +63,7 @@ class _KevinSignInState extends State<KevinSignIn> {
   Future<void> _borrowLogin() async {
     final BorrowResult result;
     try {
-      result = await widget.kevin.borrowLogin();
+      result = await widget.kevin.borrowLogin(personAsked: true);
     } catch (_) {
       return; // The person can still sign in here.
     }

@@ -423,7 +423,10 @@ abstract interface class Kevin {
   /// Signs in with the login of another Kevin app, if there is one. Call it
   /// only while the person looks at this app: in the background it could find
   /// a login that is just being signed out.
-  Future<BorrowResult> borrowLogin();
+  ///
+  /// [personAsked]: the person opened the sign-in screen. Without it, a login
+  /// that stayed in another app after a sign-out here is left alone.
+  Future<BorrowResult> borrowLogin({bool personAsked = false});
 
   /// How many changes the other Kevin apps would lose by a sign-out now.
   Future<int> countOtherWaitingChanges();
@@ -507,7 +510,8 @@ class HomeKevin implements Kevin {
   static const _server = 'kevin-server',
       _cookie = 'kevin-refresh',
       _talk = 'kevin-talk',
-      _login = 'kevin-login';
+      _login = 'kevin-login',
+      _leftBehind = 'kevin-left-behind';
 
   /// The [_login] value after a sign-out: no engine saves a login key then.
   static const _signedOut = 'signed-out';
@@ -656,14 +660,18 @@ class HomeKevin implements Kevin {
     await memory.write(_login, login);
     await memory.write(_cookie, cookie);
     await memory.write(_talk, null);
+    await memory.write(_leftBehind, null);
     _apiLogin = login;
     _api = _connectWith(api.base, cookie!, login);
   }
 
   @override
-  Future<BorrowResult> borrowLogin() async {
+  Future<BorrowResult> borrowLogin({bool personAsked = false}) async {
     final others = otherApps;
     if (others == null || !await _mayBorrow()) return BorrowResult.nothing;
+    if (!personAsked && await memory.read(_leftBehind) != null) {
+      return BorrowResult.nothing;
+    }
     final answer = await others.borrow();
     if (answer.status == BorrowStatus.notHome) return BorrowResult.notHome;
     final lent = answer.login;
@@ -678,6 +686,7 @@ class HomeKevin implements Kevin {
     await memory.write(_talk, null);
     await memory.write(_server, server);
     await memory.write(_login, '$_borrowed${lent.loginId}');
+    await memory.write(_leftBehind, null);
     return BorrowResult.borrowed;
   }
 
@@ -722,7 +731,10 @@ class HomeKevin implements Kevin {
     try {
       await signOutHere();
       final stillSignedIn = await otherApps?.signOutOthers() ?? const [];
-      return stillSignedIn.isEmpty;
+      if (stillSignedIn.isEmpty) return true;
+      // Borrowing from that app would undo this sign-out.
+      await memory.write(_leftBehind, 'yes');
+      return false;
     } finally {
       _isSigningOut = false;
     }

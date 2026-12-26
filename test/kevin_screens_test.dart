@@ -56,7 +56,7 @@ class FakeKevin implements Kevin {
   bool allAppsAnswer = true;
 
   @override
-  Future<BorrowResult> borrowLogin() async {
+  Future<BorrowResult> borrowLogin({bool personAsked = false}) async {
     if (borrowResult == BorrowResult.borrowed) now = KevinState.home;
     return borrowResult;
   }

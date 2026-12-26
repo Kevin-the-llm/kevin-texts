@@ -234,6 +234,19 @@ void main() {
       expect(otherApps.areSignedOut, isTrue);
     });
 
+    test('an app that did not answer does not undo the sign-out', () async {
+      saveOwnLogin();
+      otherApps
+        ..answer = lentLogin()
+        ..stillSignedIn = const ['io.github.kevin_the_llm.kevin'];
+      expect(await kevin.signOut(), isFalse);
+      expect(await newEngine().borrowLogin(), BorrowResult.nothing);
+      expect(await kevin.state(), KevinState.signedOut);
+      // The sign-in screen may still use that login.
+      expect(await kevin.borrowLogin(personAsked: true), BorrowResult.borrowed);
+      expect(memory.map.containsKey('kevin-left-behind'), isFalse);
+    });
+
     test('does not borrow again while the others sign out', () async {
       saveOwnLogin();
       otherApps.answer = lentLogin();

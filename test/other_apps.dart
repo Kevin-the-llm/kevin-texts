@@ -9,6 +9,9 @@ class FakeOtherApps implements SharedLogin {
   final refusedTokens = <String?>[];
   bool areSignedOut = false;
 
+  /// The apps that give no answer to a sign-out.
+  List<String> stillSignedIn = const [];
+
   /// Run before an answer or a sign-out: a test can act in between there.
   void Function(String? refusedToken)? beforeAnswer;
   Future<void> Function()? beforeSignOut;
@@ -30,7 +33,7 @@ class FakeOtherApps implements SharedLogin {
   Future<List<String>> signOutOthers() async {
     await beforeSignOut?.call();
     areSignedOut = true;
-    return const [];
+    return stillSignedIn;
   }
 
   @override
