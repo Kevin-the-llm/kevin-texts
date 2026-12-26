@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.6.0...v0.7.0) (2026-12-26)
+
+
+### Features
+
+* Kevin can remember the text chats you pick ([#49](https://github.com/Kevin-the-llm/kevin-texts/issues/49)) ([4aa2229](https://github.com/Kevin-the-llm/kevin-texts/commit/4aa222984df151f68aa61576e2d6d47554b08740))
+
 ## [0.6.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.5.0...v0.6.0) (2026-12-26)
 
 
