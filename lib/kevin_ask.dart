@@ -517,7 +517,7 @@ class _KevinAskSheetState extends State<KevinAskSheet> {
           if (!mine)
             Align(
               alignment: Alignment.centerRight,
-              child: ReportKevinButton(feature: 'Answer', kevinWords: words),
+              child: ReportKevinButton(feature: 'Answer'),
             ),
         ],
       ),

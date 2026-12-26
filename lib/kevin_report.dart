@@ -13,11 +13,6 @@ const _methods = MethodChannel('io.github.kevin_the_llm.kevintexts/texts');
 const reportIssuesAddress =
     'https://github.com/kevin-the-llm/kevin-texts/issues/new';
 
-/// The most room Kevin's words may take in the address once encoded. GitHub
-/// refuses an address much over 8000 characters, and a letter outside
-/// English can take 6 to 12 characters there.
-const reportEncodedLimit = 6000;
-
 /// Opens [address] in the browser. True when it opened. Tests put a fake
 /// here.
 Future<bool> Function(Uri address) openReport = _openReport;
@@ -33,33 +28,32 @@ Future<bool> _openReport(Uri address) async {
   }
 }
 
-/// [words], cut so they stay under [reportEncodedLimit] once encoded into
-/// the address. Counted per whole character, so an emoji is never split.
-String shortenForReport(String words) {
-  final kept = StringBuffer();
-  var encodedLength = 0;
-  for (final rune in words.runes) {
-    final character = String.fromCharCode(rune);
-    encodedLength += Uri.encodeQueryComponent(character).length;
-    if (encodedLength > reportEncodedLimit) return '$kept…';
-    kept.write(character);
+/// The app and Android versions, for a report. One that can't be read is
+/// "not known": a report without it is better than no report.
+Future<Map<String, Object?>> _versions() async {
+  try {
+    return await _methods.invokeMapMethod<String, Object?>('versions') ??
+        const {};
+  } catch (_) {
+    return const {};
   }
-  return kept.toString();
 }
 
-/// The issue address for a report of [kevinWords], which Kevin wrote for
-/// [feature] (such as "Sum up"). Only Kevin's words go in.
-Uri reportAddress(String feature, String kevinWords) {
-  // Quoted first, so the "> " on each line counts toward the limit too.
-  final quoted = '> ${kevinWords.trim().replaceAll('\n', '\n> ')}';
+/// The issue address for a report of something Kevin wrote for [feature]
+/// (such as "Sum up"). Kevin's words stay out: they can quote a text, and
+/// GitHub issues are public.
+Uri reportAddress(String feature, Map<String, Object?> versions) {
   final body = StringBuffer()
-    ..writeln('**What was wrong with this?**')
+    ..writeln('**What was wrong with what Kevin wrote?**')
     ..writeln()
-    ..writeln('(Say why it was offensive, harmful or wrong.)')
+    ..writeln(
+      '(Say why it was offensive, harmful or wrong. This page is public, so '
+      'leave out names, numbers and anything private.)',
+    )
     ..writeln()
-    ..writeln('**What Kevin wrote ($feature)**')
-    ..writeln()
-    ..writeln(shortenForReport(quoted));
+    ..writeln('Feature: $feature')
+    ..writeln('App: ${versions['app'] ?? 'not known'}')
+    ..writeln('Android API: ${versions['android'] ?? 'not known'}');
   return Uri.parse(reportIssuesAddress).replace(
     queryParameters: {
       'title': 'Report: Kevin\'s ${feature.toLowerCase()}',
@@ -70,19 +64,15 @@ Uri reportAddress(String feature, String kevinWords) {
 
 /// Asks first, then opens the report in the browser. The person sends it
 /// there, or not.
-Future<void> reportKevin(
-  BuildContext context,
-  String feature,
-  String kevinWords,
-) async {
+Future<void> reportKevin(BuildContext context, String feature) async {
   final yes = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       title: const Text('Report what Kevin wrote?'),
       content: const Text(
-        'This opens a new GitHub issue with Kevin\'s words filled in. They '
-        'can quote your texts, so take out anything private before you send '
-        'it. GitHub issues are public.',
+        'This opens a new GitHub issue, where you say what was wrong. Kevin\'s '
+        'words and your texts are not in it. GitHub issues are public, so '
+        'leave out anything private.',
       ),
       actions: [
         TextButton(
@@ -97,7 +87,7 @@ Future<void> reportKevin(
     ),
   );
   if (yes != true) return;
-  final opened = await openReport(reportAddress(feature, kevinWords));
+  final opened = await openReport(reportAddress(feature, await _versions()));
   if (opened || !context.mounted) return;
   // A dialog, not a snackbar: two flags are in sheets, which would cover it.
   await showDialog<void>(
@@ -116,13 +106,8 @@ Future<void> reportKevin(
 
 /// The small flag beside something Kevin wrote.
 class ReportKevinButton extends StatelessWidget {
-  const ReportKevinButton({
-    super.key,
-    required this.feature,
-    required this.kevinWords,
-  });
+  const ReportKevinButton({super.key, required this.feature});
   final String feature;
-  final String kevinWords;
 
   @override
   Widget build(BuildContext context) => IconButton(
@@ -133,6 +118,6 @@ class ReportKevinButton extends StatelessWidget {
       size: 18,
       color: KevinColors.of(context).chipInk,
     ),
-    onPressed: () => reportKevin(context, feature, kevinWords),
+    onPressed: () => reportKevin(context, feature),
   );
 }

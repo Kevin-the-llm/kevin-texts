@@ -746,7 +746,7 @@ class _KevinBubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Flexible(child: bubble),
-          ReportKevinButton(feature: 'Chat', kevinWords: words),
+          ReportKevinButton(feature: 'Chat'),
         ],
       ),
     );

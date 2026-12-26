@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevintexts/kevin_api.dart';
 import 'package:kevintexts/kevin_report.dart';
@@ -25,40 +26,27 @@ void main() {
     };
   });
 
-  test('a report goes to this app and quotes only Kevin\'s words', () {
-    final address = reportAddress(
-      'Sum up',
-      'The game is Saturday.\nBring snacks.',
-    );
+  test('a report names the feature and the versions', () {
+    final address = reportAddress('Sum up', {'app': '0.8.0', 'android': 36});
     expect(address.toString(), startsWith('$reportIssuesAddress?'));
     expect(address.queryParameters['title'], 'Report: Kevin\'s sum up');
     final body = address.queryParameters['body']!;
-    expect(body, contains('**What Kevin wrote (Sum up)**'));
-    expect(body, contains('> The game is Saturday.\n> Bring snacks.'));
+    expect(body, contains('Feature: Sum up\nApp: 0.8.0\nAndroid API: 36'));
   });
 
-  test('long words are cut so the address stays short', () {
-    final address = reportAddress('Chat', 'a' * 20000);
-    expect(address.toString().length, lessThan(8000));
-    expect(address.queryParameters['body'], contains('…'));
+  test('versions that can\'t be read do not stop a report', () {
+    final body = reportAddress('Chat', const {}).queryParameters['body'];
+    expect(body, contains('App: not known\nAndroid API: not known'));
   });
 
-  test('long words in Russian, Chinese or emoji fit too', () {
-    for (final letter in ['Я', '汉', '😀']) {
-      final address = reportAddress('Chat', letter * 3000);
-      expect(address.toString().length, lessThan(8000), reason: letter);
-      expect(address.queryParameters['body'], contains('$letter…'));
-    }
-  });
-
-  test('many short lines still fit, with their "> " counted', () {
-    final address = reportAddress('Chat', 'a\n' * 5000);
-    expect(address.toString().length, lessThan(8000));
-  });
-
-  testWidgets('the talk with Kevin: a flag on his words asks, then opens', (
-    tester,
-  ) async {
+  testWidgets('the talk with Kevin: a flag asks, then opens a report without '
+      'his words', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('io.github.kevin_the_llm.kevintexts/texts'),
+      (call) async => call.method == 'versions'
+          ? {'app': '0.8.0', 'android': 36}
+          : null,
+    );
     await tester.pumpWidget(app(KevinChatScreen(kevin: kevinWhoAnswered())));
     await tester.pumpAndSettle();
     expect(findTooltip('Report this answer'), findsOneWidget);
@@ -77,6 +65,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(opened, hasLength(1));
     expect(opened.single.queryParameters['title'], 'Report: Kevin\'s chat');
+    final body = opened.single.queryParameters['body'];
+    expect(body, contains('App: 0.8.0'));
+    expect(body, isNot(contains('Yes, Saturday at noon.')));
+    expect(body, isNot(contains('Is the game on?')));
   });
 
   testWidgets('no browser: the person is told, even inside Ask Kevin', (
