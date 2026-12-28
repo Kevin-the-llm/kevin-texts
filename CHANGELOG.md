@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.9.0...v0.10.0) (2026-12-28)
+
+
+### Features
+
+* chat with your server's security agent ([#57](https://github.com/Kevin-the-llm/kevin-texts/issues/57)) ([76cc4d2](https://github.com/Kevin-the-llm/kevin-texts/commit/76cc4d2194f6476c9496a6dbe39a15ddc196f287))
+
 ## [0.9.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.8.1...v0.9.0) (2026-12-28)
 
 
