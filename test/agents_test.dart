@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kevintexts/builder.dart';
+import 'package:kevintexts/agents.dart';
 import 'package:kevintexts/secure.dart';
 import 'package:kevintexts/secure_screens.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,7 +11,7 @@ import 'tooltip_finder.dart';
 
 final builderChat = SecureChat(
   id: '!builder',
-  members: const [builderAccount],
+  members: [ServerAgent.builder.account],
   names: const ['Builder'],
   name: null,
   date: DateTime(2026, 12, 24, 9),
@@ -20,21 +20,35 @@ final builderChat = SecureChat(
   private: false,
 );
 
-ServerBuilder builderThatIs(BuilderStatus status) =>
-    ServerBuilder(builderAccount, status);
+final securityChat = SecureChat(
+  id: '!security',
+  members: [ServerAgent.security.account],
+  names: const ['Security'],
+  name: null,
+  date: DateTime(2026, 12, 24, 9),
+  snippet: '',
+  unread: 0,
+  private: false,
+);
 
+/// The switches of all agents, as Settings shows them.
 Widget settingsRow(FakeSecure api, {bool secureOn = true}) => app(
   Scaffold(
-    body: BuilderSwitch(api: api, secureOn: secureOn),
+    body: Column(
+      children: [
+        for (final agent in ServerAgent.values)
+          AgentSwitch(agent: agent, api: api, secureOn: secureOn),
+      ],
+    ),
   ),
 );
 
 Color lightColor(WidgetTester tester) {
-  final light = tester.widget<Container>(
-    find.byKey(const Key('builder-light')),
-  );
+  final light = tester.widget<Container>(find.byKey(const Key('agent-light')));
   return (light.decoration! as BoxDecoration).color!;
 }
+
+final securitySwitch = find.byKey(const Key('security-switch'));
 
 SwitchListTile builderSwitch(WidgetTester tester) =>
     tester.widget(find.byKey(const Key('builder-switch')));
@@ -43,7 +57,8 @@ void main() {
   testWidgets('the light follows the builder while the chat is open', (
     tester,
   ) async {
-    final api = FakeSecure()..serverBuilder = builderThatIs(BuilderStatus.gpu);
+    final api = FakeSecure()
+      ..serverAgents = {ServerAgent.builder: AgentStatus.gpu};
     await tester.pumpWidget(
       app(
         SecureChatScreen(
@@ -56,23 +71,33 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Ready, on the graphics card'), findsOneWidget);
-    expect(lightColor(tester), builderStatusColor(BuilderStatus.gpu));
+    expect(
+      lightColor(tester),
+      agentStatusColor(ServerAgent.builder, AgentStatus.gpu),
+    );
 
-    api.serverBuilder = builderThatIs(BuilderStatus.cpu);
-    await tester.pump(builderLookEvery);
+    api.serverAgents = {ServerAgent.builder: AgentStatus.cpu};
+    await tester.pump(agentLookEvery);
     await tester.pump();
     expect(find.text('Slower, on the processor'), findsOneWidget);
-    expect(lightColor(tester), builderStatusColor(BuilderStatus.cpu));
+    expect(
+      lightColor(tester),
+      agentStatusColor(ServerAgent.builder, AgentStatus.cpu),
+    );
 
-    api.serverBuilder = builderThatIs(BuilderStatus.off);
-    await tester.pump(builderLookEvery);
+    api.serverAgents = {ServerAgent.builder: AgentStatus.off};
+    await tester.pump(agentLookEvery);
     await tester.pump();
     expect(find.text('Not running'), findsOneWidget);
-    expect(lightColor(tester), builderStatusColor(BuilderStatus.off));
+    expect(
+      lightColor(tester),
+      agentStatusColor(ServerAgent.builder, AgentStatus.off),
+    );
   });
 
   testWidgets('a builder that stopped is not typing any more', (tester) async {
-    final api = FakeSecure()..serverBuilder = builderThatIs(BuilderStatus.cpu);
+    final api = FakeSecure()
+      ..serverAgents = {ServerAgent.builder: AgentStatus.cpu};
     await tester.pumpWidget(
       app(
         SecureChatScreen(
@@ -84,19 +109,25 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    api.typingNotes.add(('!builder', [builderAccount]));
+    api.typingNotes.add(('!builder', [ServerAgent.builder.account]));
     await tester.pumpAndSettle();
     expect(find.textContaining('is typing'), findsOneWidget);
 
-    api.serverBuilder = builderThatIs(BuilderStatus.off);
-    await tester.pump(builderLookEvery);
+    api.serverAgents = {ServerAgent.builder: AgentStatus.off};
+    await tester.pump(agentLookEvery);
     await tester.pump();
     expect(find.textContaining('is typing'), findsNothing);
   });
 
   testWidgets('a server out of reach shows the red light', (tester) async {
-    final api = FakeSecure()..builderFails = true;
-    await tester.pumpWidget(app(Scaffold(body: BuilderLight(api: api))));
+    final api = FakeSecure()..agentsFail = true;
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: AgentLight(agent: ServerAgent.builder, api: api),
+        ),
+      ),
+    );
     await tester.pump();
     expect(find.text('Not running'), findsOneWidget);
   });
@@ -113,7 +144,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(BuilderLight), findsNothing);
+    expect(find.byType(AgentLight), findsNothing);
     expect(find.text('Secure chat'), findsOneWidget);
   });
 
@@ -152,14 +183,15 @@ void main() {
   });
 
   testWidgets('turning it on starts a chat with the builder', (tester) async {
-    final api = FakeSecure()..serverBuilder = builderThatIs(BuilderStatus.gpu);
+    final api = FakeSecure()
+      ..serverAgents = {ServerAgent.builder: AgentStatus.gpu};
     await tester.pumpWidget(settingsRow(api));
     await tester.pumpAndSettle();
     api.list = [builderChat];
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     final (accounts, name, private) = api.made.single;
-    expect(accounts, [builderAccount]);
+    expect(accounts, [ServerAgent.builder.account]);
     expect(name, isNull);
     expect(private, isFalse);
     expect(builderSwitch(tester).value, isTrue);
@@ -169,7 +201,7 @@ void main() {
     tester,
   ) async {
     final api = FakeSecure()
-      ..serverBuilder = builderThatIs(BuilderStatus.gpu)
+      ..serverAgents = {ServerAgent.builder: AgentStatus.gpu}
       ..list = [builderChat];
     await tester.pumpWidget(settingsRow(api));
     await tester.pumpAndSettle();
@@ -185,5 +217,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.forgotten, ['!builder']);
     expect(builderSwitch(tester).value, isFalse);
+  });
+
+  testWidgets('a server with one agent shows no security switch', (
+    tester,
+  ) async {
+    final api = FakeSecure()
+      ..serverAgents = {ServerAgent.builder: AgentStatus.gpu};
+    await tester.pumpWidget(settingsRow(api));
+    await tester.pumpAndSettle();
+    expect(find.byType(Switch), findsOneWidget);
+    expect(securitySwitch, findsNothing);
+  });
+
+  testWidgets('each agent has its own switch and chat', (tester) async {
+    final api = FakeSecure()
+      ..serverAgents = {
+        ServerAgent.builder: AgentStatus.gpu,
+        ServerAgent.security: AgentStatus.cpu,
+      }
+      ..list = [builderChat];
+    await tester.pumpWidget(settingsRow(api));
+    await tester.pumpAndSettle();
+    expect(builderSwitch(tester).value, isTrue);
+    expect(tester.widget<SwitchListTile>(securitySwitch).value, isFalse);
+
+    api.list = [builderChat, securityChat];
+    await tester.tap(securitySwitch);
+    await tester.pumpAndSettle();
+    final (accounts, _, _) = api.made.single;
+    expect(accounts, [ServerAgent.security.account]);
+    expect(tester.widget<SwitchListTile>(securitySwitch).value, isTrue);
+  });
+
+  testWidgets('the security agent is ready while it uses the processor', (
+    tester,
+  ) async {
+    final api = FakeSecure()
+      ..serverAgents = {
+        ServerAgent.builder: AgentStatus.off,
+        ServerAgent.security: AgentStatus.cpu,
+      };
+    await tester.pumpWidget(
+      app(
+        SecureChatScreen(
+          api: api,
+          texts: FakeTexts(),
+          chat: securityChat,
+          now: now,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Watching the security news'), findsOneWidget);
+    expect(
+      lightColor(tester),
+      agentStatusColor(ServerAgent.builder, AgentStatus.gpu),
+    );
   });
 }

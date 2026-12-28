@@ -3,7 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'builder.dart';
+import 'agents.dart';
 import 'drafts.dart';
 import 'group_details.dart';
 import 'kevin.dart';
@@ -330,8 +330,8 @@ class _SecureChatScreenState extends State<SecureChatScreen>
   SecureState _state = SecureState.home;
   List<String> _typing = const [];
 
-  /// A builder that stopped can't take its own typing note away.
-  bool _builderIsOff = false;
+  /// An agent that stopped can't take its own typing note away.
+  bool _agentIsOff = false;
   bool _iType = false;
   StreamSubscription<String>? _changes;
   StreamSubscription<(String, List<String>)>? _typingSub;
@@ -830,7 +830,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
             tooltip: 'Chat settings',
             onSelected: _onMenu,
             itemBuilder: (_) => [
-              if (!_private && !chat.isBuilder)
+              if (!_private && chat.agent == null)
                 CheckedPopupMenuItem(
                   value: 'kevin',
                   checked: _kevinOn,
@@ -867,11 +867,12 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    if (chat.isBuilder)
-                      BuilderLight(
+                    if (chat.agent case final agent?)
+                      AgentLight(
+                        agent: agent,
                         api: widget.api,
                         onStatus: (status) => setState(
-                          () => _builderIsOff = status == BuilderStatus.off,
+                          () => _agentIsOff = status == AgentStatus.off,
                         ),
                       )
                     else
@@ -917,7 +918,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                       reverse: true,
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                       children: [
-                        if (_typing.isNotEmpty && !_builderIsOff)
+                        if (_typing.isNotEmpty && !_agentIsOff)
                           Padding(
                             padding: const EdgeInsets.only(top: 6),
                             child: Text(

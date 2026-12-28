@@ -24,36 +24,36 @@ enum SecureState {
   starting,
 }
 
-/// The account of the server's builder. The relay lets nobody else have it.
-const builderAccount = 'builder:agent';
+/// The agents a server can have. The relay lets nobody else have their accounts.
+enum ServerAgent {
+  /// Repairs the server.
+  builder('builder:agent'),
 
-/// How the builder is doing.
-enum BuilderStatus {
+  /// Reads security news for the server.
+  security('security:agent');
+
+  const ServerAgent(this.account);
+  final String account;
+}
+
+/// How an agent is doing.
+enum AgentStatus {
   /// It answers on the graphics card.
   gpu,
 
-  /// It answers on the processor, which is slower: someone uses Kevin.
+  /// It answers on the processor, which is slower.
   cpu,
 
   /// It is not running.
   off,
 }
 
-/// The agent that looks after the server, when the server has one for you.
-class ServerBuilder {
-  const ServerBuilder(this.account, this.status);
-  final String account;
-  final BuilderStatus status;
-
-  static ServerBuilder fromMap(Map<Object?, Object?> m) => ServerBuilder(
-    '${m['account'] ?? ''}',
-    switch (m['status']) {
-      'gpu' => BuilderStatus.gpu,
-      'cpu' => BuilderStatus.cpu,
-      _ => BuilderStatus.off,
-    },
-  );
-}
+/// How the server says an agent is doing.
+AgentStatus agentStatusFrom(Object? status) => switch (status) {
+  'gpu' => AgentStatus.gpu,
+  'cpu' => AgentStatus.cpu,
+  _ => AgentStatus.off,
+};
 
 /// One secure chat in the list.
 class SecureChat {
@@ -121,8 +121,14 @@ class SecureChat {
     return at >= 0 && at < names.length ? names[at] : account;
   }
 
-  /// The chat with the server's builder.
-  bool get isBuilder => members.length == 1 && members.first == builderAccount;
+  /// The server's agent this chat is with, or null in a chat with people.
+  ServerAgent? get agent {
+    if (members.length != 1) return null;
+    for (final agent in ServerAgent.values) {
+      if (agent.account == members.first) return agent;
+    }
+    return null;
+  }
 
   ChatKind get kind => private ? ChatKind.private : ChatKind.secure;
   String get people => names.isEmpty ? 'Only you' : names.join(', ');
@@ -280,9 +286,9 @@ abstract interface class SecureApi {
   /// Take a chat and its messages off this phone.
   Future<void> forget(String chatId);
 
-  /// The server's builder and how it is doing, or null when the server has
-  /// none for this person. Throws when the server can't be reached.
-  Future<ServerBuilder?> builder();
+  /// The server's agents that this person may chat with, and how each is
+  /// doing. Throws when the server can't be reached.
+  Future<Map<ServerAgent, AgentStatus>> agents();
 
   /// Turn "Ask Kevin" on or off in a chat, for everyone in it.
   Future<void> setKevin(String chatId, bool on);
@@ -435,9 +441,18 @@ class SecureChannel implements SecureApi {
   Future<void> forget(String chatId) => _do('forget', {'room': chatId});
 
   @override
-  Future<ServerBuilder?> builder() async {
-    final m = await _do<Map<Object?, Object?>>('builder');
-    return m == null ? null : ServerBuilder.fromMap(m);
+  Future<Map<ServerAgent, AgentStatus>> agents() async {
+    final offered = await _do<List<Object?>>('agents') ?? const [];
+    final agents = <ServerAgent, AgentStatus>{};
+    for (final answer in offered.cast<Map<Object?, Object?>>()) {
+      // An agent that this version of the app doesn't know is left out.
+      for (final agent in ServerAgent.values) {
+        if (agent.account == answer['account']) {
+          agents[agent] = agentStatusFrom(answer['status']);
+        }
+      }
+    }
+    return agents;
   }
 
   @override

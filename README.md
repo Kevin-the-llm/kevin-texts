@@ -129,6 +129,12 @@ the same one Fossify Messages uses.
   your server has no builder for you. In the chat, a light says how the builder
   is doing: green on the graphics card, yellow on the slower processor, red when
   it is not running.
+- **The security agent:** a second agent can join the same way, with
+  `RELAY_SECURITY_SECRET` and `RELAY_SECURITY_PEOPLE`. It writes when security
+  news affects your devices. It uses a `builder-bridge` of its own, which reads
+  the same secret as `RELAY_BUILDER_SECRET`. The **Security chat** switch shows
+  only when your server has this agent for you. There is no ready-made agent
+  here yet.
 - **Questions from the builder:** a repair can wait for a tap on Yes or No.
   A tap counts only from a phone whose safety number you confirmed on the
   server, with the number from the chat's menu:
@@ -230,6 +236,9 @@ Every setting is an environment variable.
 | secure-relay | `RELAY_BUILDER_SECRET` | Optional: turns the builder on. The secret it signs in with, at least 32 characters |
 | secure-relay | `RELAY_BUILDER_PEOPLE` | Emails of the people who may chat with the builder, comma-separated. Empty: nobody |
 | secure-relay | `RELAY_BUILDER_NAME` | The builder's name in the app, default `Builder` |
+| secure-relay | `RELAY_SECURITY_SECRET` | Optional: turns the security agent on. At least 32 characters, and not the builder's secret |
+| secure-relay | `RELAY_SECURITY_PEOPLE` | Emails of the people who may chat with the security agent, comma-separated. Empty: nobody |
+| secure-relay | `RELAY_SECURITY_NAME` | The security agent's name in the app, default `Security` |
 | builder-bridge | `RELAY_URL` | The secure relay's address |
 | builder-bridge | `RELAY_BUILDER_SECRET` | The same secret as the relay's |
 | builder-bridge | `BUILDER_PEOPLE` | Secure chat accounts the builder talks to, comma-separated. An account is a whole email, or the short name of someone who joined before 0.2.0 |

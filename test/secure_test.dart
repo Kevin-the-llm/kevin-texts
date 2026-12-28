@@ -117,13 +117,13 @@ class FakeSecure implements SecureApi {
     return '!new';
   }
 
-  /// The server's builder. [builderFails]: the server can't be reached.
-  ServerBuilder? serverBuilder;
-  bool builderFails = false;
+  /// The server's agents. [agentsFail]: the server can't be reached.
+  Map<ServerAgent, AgentStatus> serverAgents = {};
+  bool agentsFail = false;
   @override
-  Future<ServerBuilder?> builder() async {
-    if (builderFails) throw SecureProblem('The home server is not in reach.');
-    return serverBuilder;
+  Future<Map<ServerAgent, AgentStatus>> agents() async {
+    if (agentsFail) throw SecureProblem('The home server is not in reach.');
+    return serverAgents;
   }
 
   final forgotten = <String>[];

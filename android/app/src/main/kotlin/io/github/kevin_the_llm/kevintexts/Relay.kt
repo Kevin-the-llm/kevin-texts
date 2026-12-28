@@ -13,8 +13,8 @@ class RelayRefused(val status: Int, message: String) : Exception(message)
 
 class RelayMe(val keyPackagesLeft: Int, val tokenEndsAt: Long)
 
-/** The server's builder. [status] is "gpu", "cpu" or "off". */
-class RelayBuilder(val account: String, val name: String, val status: String)
+/** One of the server's own agents. [status] is "gpu", "cpu" or "off". */
+class RelayAgent(val account: String, val name: String, val status: String)
 
 /** One sealed message waiting at the relay for this phone. */
 class RelayMessage(val id: Long, val sender: String, val chatId: String, val kind: String, val body: ByteArray)
@@ -46,15 +46,27 @@ class Relay(context: Context, private val server: String, private val token: Str
         return RelayMe(answer.getInt("key_packages"), answer.optLong("expires_at", 0L))
     }
 
-    /** The server's builder, or null when it has none for this person. */
-    fun builder(): RelayBuilder? {
-        val builder = call("GET", "/api/me", null).optJSONObject("builder") ?: return null
-        return RelayBuilder(
-            account = builder.getString("account"),
-            name = builder.getString("name"),
-            status = builder.optString("status", "off"),
-        )
+    /** The server's agents that this person may chat with. */
+    fun agents(): List<RelayAgent> {
+        val answer = call("GET", "/api/me", null)
+        val listed = answer.optJSONArray("agents")
+        if (listed == null) {
+            // A server from before the security agent names only its builder.
+            val builder = answer.optJSONObject("builder") ?: return emptyList()
+            return listOf(agentFrom(builder))
+        }
+        val agents = mutableListOf<RelayAgent>()
+        for (index in 0 until listed.length()) {
+            agents.add(agentFrom(listed.getJSONObject(index)))
+        }
+        return agents
     }
+
+    private fun agentFrom(answer: JSONObject) = RelayAgent(
+        account = answer.getString("account"),
+        name = answer.getString("name"),
+        status = answer.optString("status", "off"),
+    )
 
     fun uploadKeyPackages(packages: List<ByteArray>) {
         val list = JSONArray()
