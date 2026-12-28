@@ -21,8 +21,8 @@ os.environ["RELAY_DB"] = os.path.join(tempfile.mkdtemp(), "relay-test.db")
 
 import secure_mls  # noqa: E402
 
+import agents  # noqa: E402
 import bridge  # noqa: E402
-import builder as relay_builder  # noqa: E402
 import chats  # noqa: E402
 import login  # noqa: E402
 import mailbox  # noqa: E402
@@ -69,7 +69,7 @@ class Phone:
         self.engine.change_accepted(change.chat_id)
         return change.chat_id
 
-    def send(self, chat_id, body, recipient=relay_builder.ACCOUNT):
+    def send(self, chat_id, body, recipient=agents.BUILDER.account):
         """Seal and send one message in the app's JSON."""
         sealed = self.engine.seal(chat_id, json.dumps(body).encode())
         self.relay.send(chat_id, recipient, sealed)
@@ -109,8 +109,8 @@ class BridgeTest(unittest.TestCase):
             os.remove(mailbox.DB_PATH)
         mailbox.init()
         login.who_is = fake_who_is
-        relay_builder.SECRET = BUILDER_SECRET
-        relay_builder.PEOPLE = frozenset({ALEX, SAM})
+        agents.BUILDER.secret = BUILDER_SECRET
+        agents.BUILDER.people = frozenset({ALEX, SAM})
         self.relay_server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), relay.RelayHandler)
         self.relay_url = "http://127.0.0.1:%d" % start_server(self.relay_server)
         self.db_path = os.path.join(tempfile.mkdtemp(), "bridge.db")
@@ -135,10 +135,10 @@ class BridgeTest(unittest.TestCase):
 
     def start_confirmed_chat(self):
         """Alex starts the chat and the owner confirms the phone. Gives the chat's id."""
-        chat_id = self.alex.start_chat([relay_builder.ACCOUNT])
+        chat_id = self.alex.start_chat([agents.BUILDER.account])
         self.builder.listen_once(0)
         self.alex.read()
-        number = self.alex.engine.safety_number(chat_id, relay_builder.ACCOUNT)
+        number = self.alex.engine.safety_number(chat_id, agents.BUILDER.account)
         self.assertTrue(self.builder.confirm_phone(ALEX, number))
         return chat_id
 
@@ -217,7 +217,7 @@ class Talking(BridgeTest):
 
     def test_an_ended_login_is_renewed_and_the_chat_stays(self):
         self.start_confirmed_chat()
-        mailbox.drop_account_devices(relay_builder.ACCOUNT)
+        mailbox.drop_account_devices(agents.BUILDER.account)
         with self.assertRaises(chats.RelayRefused) as refused:
             self.builder.listen_once(0)
         self.builder._recover(refused.exception)
@@ -285,7 +285,7 @@ class Questions(BridgeTest):
 
 class WhoMayTalk(BridgeTest):
     def test_a_first_phone_may_talk_but_gets_no_questions(self):
-        chat_id = self.alex.start_chat([relay_builder.ACCOUNT])
+        chat_id = self.alex.start_chat([agents.BUILDER.account])
         self.builder.listen_once(0)
         self.alex.send(chat_id, {"type": "text", "id": "1", "body": "Hello"})
         self.assertEqual(self.events()[0]["text"], "Hello")
@@ -303,34 +303,50 @@ class WhoMayTalk(BridgeTest):
         self.assertEqual(self.alex.read()[0]["body"], chats.NOT_CONFIRMED)
 
     def test_a_wrong_safety_number_confirms_nothing(self):
-        self.alex.start_chat([relay_builder.ACCOUNT])
+        self.alex.start_chat([agents.BUILDER.account])
         self.builder.listen_once(0)
         self.assertFalse(self.builder.confirm_phone(ALEX, "0" * 60))
 
     def test_a_new_phone_must_be_confirmed_again(self):
         self.start_confirmed_chat()
         new_phone = Phone(self.relay_url, ALEX)
-        chat_id = new_phone.start_chat([relay_builder.ACCOUNT])
+        chat_id = new_phone.start_chat([agents.BUILDER.account])
         self.builder.listen_once(0)
         self.assertEqual(new_phone.read()[-1]["body"], chats.NOT_CONFIRMED)
         new_phone.send(chat_id, {"type": "text", "id": "1", "body": "Hello"})
         self.assertEqual(self.events(), [])
-        number = new_phone.engine.safety_number(chat_id, relay_builder.ACCOUNT)
+        number = new_phone.engine.safety_number(chat_id, agents.BUILDER.account)
         self.assertTrue(self.builder.confirm_phone(ALEX, number))
         new_phone.send(chat_id, {"type": "text", "id": "2", "body": "Hello again"})
         self.assertEqual(self.events()[0]["text"], "Hello again")
 
     def test_someone_not_on_the_list_gets_no_chat(self):
         sam = Phone(self.relay_url, SAM)
-        sam.start_chat([relay_builder.ACCOUNT])
+        sam.start_chat([agents.BUILDER.account])
         self.builder.listen_once(0)
         self.assertEqual(self.builder.engine.chat_ids(), [])
         self.assertEqual(sam.read(), [])
 
+    def test_another_agent_uses_the_same_bridge(self):
+        security_secret = "a-long-security-secret-for-the-tests"
+        agents.SECURITY.secret = security_secret
+        agents.SECURITY.people = frozenset({ALEX})
+        self.addCleanup(setattr, agents.SECURITY, "secret", "")
+        security = chats.BuilderChats(
+            Store(os.path.join(tempfile.mkdtemp(), "security.db")), RelayClient(self.relay_url),
+            security_secret, frozenset({ALEX}))
+        self.addCleanup(security.store.connection.close)
+        security.open()
+        security.listen_once(0)
+        self.alex.start_chat([agents.SECURITY.account])
+        security.listen_once(0)
+        self.assertEqual(security.tell("A flaw affects your server."), [ALEX])
+        self.assertEqual(self.alex.read()[-1]["body"], "A flaw affects your server.")
+
     def test_a_chat_with_a_third_person_is_left_out(self):
         sam = Phone(self.relay_url, SAM)
         sam.relay.upload_key_packages(sam.engine.new_key_packages(1))
-        self.alex.start_chat([relay_builder.ACCOUNT, SAM])
+        self.alex.start_chat([agents.BUILDER.account, SAM])
         self.builder.listen_once(0)
         self.assertEqual(self.builder.engine.chat_ids(), [])
 
@@ -341,7 +357,7 @@ class WhoMayTalk(BridgeTest):
         change = self.alex.engine.add_people(chat_id, [key_package])
         self.alex.relay._call("POST", "/api/messages", {
             "kind": "commit", "group": chat_id, "epoch": change.epoch,
-            "body": base64_encode(change.commit), "to": [relay_builder.ACCOUNT],
+            "body": base64_encode(change.commit), "to": [agents.BUILDER.account],
             "welcome": base64_encode(change.welcome), "welcome_to": [SAM],
         })
         self.alex.engine.change_accepted(chat_id)

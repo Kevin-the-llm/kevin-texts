@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 SERVICE_DIRECTORY = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, SERVICE_DIRECTORY)
@@ -19,7 +20,7 @@ os.environ["RELAY_DB"] = os.path.join(TEMP_DIRECTORY, "relay-test.db")
 
 import http.server  # noqa: E402
 
-import builder  # noqa: E402
+import agents  # noqa: E402
 import login  # noqa: E402
 import mailbox  # noqa: E402
 import relay  # noqa: E402
@@ -530,20 +531,20 @@ class Builder(RelayTest):
 
     def setUp(self):
         super().setUp()
-        self.change_setting("SECRET", self.SECRET)
-        self.change_setting("PEOPLE", frozenset({ALEX}))
-        self.change_setting("_last_status", ("off", 0.0))
+        self.change_setting("secret", self.SECRET)
+        self.change_setting("people", frozenset({ALEX}))
+        self.change_setting("last_status", ("off", 0.0))
 
-    def change_setting(self, name, value):
-        """Set one of the builder's settings for this test only."""
-        self.addCleanup(setattr, builder, name, getattr(builder, name))
-        setattr(builder, name, value)
+    def change_setting(self, name, value, agent=agents.BUILDER):
+        """Set one of an agent's settings for this test only."""
+        self.addCleanup(setattr, agent, name, getattr(agent, name))
+        setattr(agent, name, value)
 
     def sign_in_builder(self):
         """Sign the builder in, with one key package. Gives its relay token."""
         status, answer = self.call("POST", "/api/devices", self.SECRET, {})
         self.assertEqual(status, 200)
-        self.assertEqual(answer["account"], builder.ACCOUNT)
+        self.assertEqual(answer["account"], agents.BUILDER.account)
         self.tokens[self.SECRET] = answer["token"]
         self.call("POST", "/api/key-packages", self.SECRET, {"packages": [sealed("builder-key")]})
 
@@ -561,7 +562,7 @@ class Builder(RelayTest):
         self.assertIsNone(self.builder_shown_to("token-alex"))
         self.sign_in_builder()
         self.assertEqual(self.builder_shown_to("token-alex"),
-                         {"account": builder.ACCOUNT, "name": "Builder", "status": "off"})
+                         {"account": agents.BUILDER.account, "name": "Builder", "status": "off"})
 
     def say_status(self, token, status):
         """The relay's answer to a status."""
@@ -577,8 +578,8 @@ class Builder(RelayTest):
     def test_a_silent_builder_is_off(self):
         self.sign_in_builder()
         self.say_status(self.SECRET, "gpu")
-        self.change_setting("STATUS_SECONDS", -1)
-        self.assertEqual(self.builder_shown_to("token-alex")["status"], "off")
+        with mock.patch.object(agents, "STATUS_SECONDS", -1):
+            self.assertEqual(self.builder_shown_to("token-alex")["status"], "off")
 
     def test_only_the_builder_sets_a_known_status(self):
         self.sign_in_builder()
@@ -593,20 +594,20 @@ class Builder(RelayTest):
 
     def test_only_its_own_people_start_a_chat_with_it(self):
         self.sign_in_builder()
-        self.assertEqual(self.claim("token-sam", builder.ACCOUNT), 403)
-        self.assertEqual(self.claim("token-alex", builder.ACCOUNT), 200)
+        self.assertEqual(self.claim("token-sam", agents.BUILDER.account), 403)
+        self.assertEqual(self.claim("token-alex", agents.BUILDER.account), 200)
 
     def test_someone_with_a_short_account_is_known_by_email(self):
         with mailbox.connect() as connection:
             connection.execute("INSERT INTO people (account, name, seen_at) VALUES ('pat', 'Pat', 0)")
-        self.change_setting("PEOPLE", frozenset({"pat@home.example"}))
+        self.change_setting("people", frozenset({"pat@home.example"}))
         FAKE_LOGINS["token-pat"] = ("pat@home.example", "Pat")
         self.addCleanup(FAKE_LOGINS.pop, "token-pat")
         _, answer = self.call("POST", "/api/devices", "token-pat", {})
         self.tokens["token-pat"] = answer["token"]
         self.sign_in_builder()
         self.assertEqual(answer["account"], "pat")
-        self.assertEqual(self.claim("token-pat", builder.ACCOUNT), 200)
+        self.assertEqual(self.claim("token-pat", agents.BUILDER.account), 200)
 
     def test_it_never_starts_a_chat(self):
         self.sign_in_builder()
@@ -619,19 +620,75 @@ class Builder(RelayTest):
 
     def test_without_a_secret_there_is_no_builder(self):
         self.sign_in_builder()
-        self.change_setting("SECRET", "")
+        self.change_setting("secret", "")
         self.assertIsNone(self.builder_shown_to("token-alex"))
-        self.assertEqual(self.claim("token-alex", builder.ACCOUNT), 403)
-        self.assertFalse(builder.is_secret(""))
+        self.assertEqual(self.claim("token-alex", agents.BUILDER.account), 403)
+        self.assertFalse(agents.BUILDER.is_secret(""))
 
     def test_a_short_secret_stops_the_relay(self):
-        self.change_setting("SECRET", "too-short")
+        self.change_setting("secret", "too-short")
         with self.assertRaises(SystemExit):
-            builder.check_settings()
+            agents.check_settings()
 
     def test_the_people_setting_ignores_case_and_spaces(self):
-        self.assertEqual(builder.emails_from(" Alex@Home.Example, sam@home.example ,"), {ALEX, SAM})
-        self.assertEqual(builder.emails_from(""), frozenset())
+        self.assertEqual(agents.emails_from(" Alex@Home.Example, sam@home.example ,"), {ALEX, SAM})
+        self.assertEqual(agents.emails_from(""), frozenset())
+
+
+class TwoAgents(Builder):
+    """A server with the builder and the security agent. The builder's own tests hold here too."""
+
+    SECURITY_SECRET = "a-long-security-secret-for-the-tests"
+
+    def setUp(self):
+        super().setUp()
+        self.change_setting("secret", self.SECURITY_SECRET, agents.SECURITY)
+        self.change_setting("people", frozenset({ALEX, SAM}), agents.SECURITY)
+        self.change_setting("last_status", ("off", 0.0), agents.SECURITY)
+
+    def sign_in_security(self):
+        """Sign the security agent in, with one key package."""
+        _, answer = self.call("POST", "/api/devices", self.SECURITY_SECRET, {})
+        self.assertEqual(answer["account"], agents.SECURITY.account)
+        self.tokens[self.SECURITY_SECRET] = answer["token"]
+        self.call("POST", "/api/key-packages", self.SECURITY_SECRET, {"packages": [sealed("security-key")]})
+
+    def accounts_shown_to(self, token):
+        """The accounts of the agents in this person's answer from /api/me."""
+        _, answer = self.call("GET", "/api/me", token)
+        accounts = []
+        for agent in answer["agents"]:
+            accounts.append(agent["account"])
+        return accounts
+
+    def test_each_agent_has_its_own_people(self):
+        self.sign_in_builder()
+        self.sign_in_security()
+        self.assertEqual(self.accounts_shown_to("token-alex"), ["builder:agent", "security:agent"])
+        self.assertEqual(self.accounts_shown_to("token-sam"), ["security:agent"])
+        self.assertIsNone(self.builder_shown_to("token-sam"))
+        self.assertEqual(self.claim("token-sam", "builder:agent"), 403)
+        self.assertEqual(self.claim("token-sam", "security:agent"), 200)
+
+    def test_each_agent_has_its_own_status(self):
+        self.sign_in_builder()
+        self.sign_in_security()
+        self.say_status(self.SECURITY_SECRET, "cpu")
+        _, answer = self.call("GET", "/api/me", "token-alex")
+        self.assertEqual(answer["builder"]["status"], "off")
+        self.assertEqual(answer["agents"][1], {"account": "security:agent", "name": "Security", "status": "cpu"})
+
+    def test_agents_never_add_each_other(self):
+        self.sign_in_builder()
+        self.sign_in_security()
+        self.assertEqual(self.claim(self.SECRET, "security:agent"), 403)
+        self.assertEqual(self.claim(self.SECURITY_SECRET, "builder:agent"), 403)
+
+    def test_one_secret_for_two_agents_stops_the_relay(self):
+        agents.check_settings()
+        self.change_setting("secret", self.SECRET, agents.SECURITY)
+        with self.assertRaises(SystemExit):
+            agents.check_settings()
 
 
 class EmailKeys(unittest.TestCase):

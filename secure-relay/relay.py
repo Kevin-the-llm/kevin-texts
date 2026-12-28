@@ -9,16 +9,16 @@ A phone signs in with its Kevin login (see login.py) and gets a relay token
 of its own, so it keeps working in the background after Kevin's short login
 runs out. The token works for 30 days; the phone renews it with a fresh Kevin
 login before then. Every other door needs that relay token. The server's
-builder, if there is one, signs in with its own secret (see builder.py).
+agents, if there are any, sign in with secrets of their own (see agents.py).
 The doors:
 
   GET  /healthz                    is the relay up
   POST /api/devices                (Kevin login) sign this phone in: {"token"}
   POST /api/devices/sign-out       this phone's token stops working
   GET  /api/me                     who am I, key packages left, when my token ends,
-                                   and the builder with its status, if I may
-                                   chat with it
-  POST /api/builder/status         (the builder only) {"status": "gpu"}
+                                   and the agents I may chat with, each
+                                   with its status
+  POST /api/builder/status         (agents only) {"status": "gpu"}
   POST /api/key-packages           {"packages": [b64, ...]} store mine
   POST /api/key-packages/claim     {"account": "x"} take one of theirs, once;
                                    429 after too many in an hour
@@ -38,7 +38,7 @@ import threading
 import time
 import urllib.parse
 
-import builder
+import agents
 import login
 import mailbox
 
@@ -190,44 +190,55 @@ def store_key_packages(account, body):
 
 
 def may_claim_from(claimer, account):
-    """False when the builder is on one side and the claim is not allowed.
+    """False when an agent is on one side and the claim is not allowed.
 
-    Only its own people may add the builder to a chat, and the builder never
-    adds anyone: it waits until a person starts the chat."""
-    if claimer == builder.ACCOUNT:
+    Only its own people may add an agent to a chat, and an agent never adds
+    anyone: it waits until a person starts the chat."""
+    if agents.with_account(claimer) is not None:
         return False
-    if account == builder.ACCOUNT:
-        return builder.may_chat(mailbox.email_of(claimer))
+    agent = agents.with_account(account)
+    if agent is not None:
+        return agent.may_chat(mailbox.email_of(claimer))
     return True
 
 
-def builder_for(account):
-    """The builder as this person's phone shows it, or None.
+def agents_for(account):
+    """The agents as this person's phone shows them.
 
-    None too while the builder is not signed in, because nobody would answer."""
-    if not builder.may_chat(mailbox.email_of(account)):
-        return None
-    if not mailbox.has_device(builder.ACCOUNT):
-        return None
-    return {"account": builder.ACCOUNT, "name": builder.NAME, "status": builder.status_now()}
+    Not one that isn't signed in, because nobody would answer."""
+    email = mailbox.email_of(account)
+    shown = []
+    for agent in agents.ALL_AGENTS:
+        if agent.may_chat(email) and mailbox.has_device(agent.account):
+            shown.append({"account": agent.account, "name": agent.name, "status": agent.status_now()})
+    return shown
 
 
-def note_builder_status(account, body):
-    """The builder says how it is doing."""
-    if account != builder.ACCOUNT:
-        return 403, {"error": "only the builder has a status"}
+def builder_among(shown_agents):
+    """The builder, or None. Apps from before the security agent read only this."""
+    for shown in shown_agents:
+        if shown["account"] == agents.BUILDER.account:
+            return shown
+    return None
+
+
+def note_agent_status(account, body):
+    """An agent says how it is doing."""
+    agent = agents.with_account(account)
+    if agent is None:
+        return 403, {"error": "only an agent has a status"}
     status = body.get("status")
-    if status not in builder.STATUSES:
-        raise BadRequest("status must be one of: " + ", ".join(builder.STATUSES))
-    builder.set_status(status)
+    if status not in agents.STATUSES:
+        raise BadRequest("status must be one of: " + ", ".join(agents.STATUSES))
+    agent.set_status(status)
     return 200, {}
 
 
 def people_answer(term, asking_account):
-    """The JSON shape of a people search. The builder is not a person."""
+    """The JSON shape of a people search. An agent is not a person."""
     people = []
     for person in mailbox.find_people(term, asking_account):
-        if person["account"] != builder.ACCOUNT:
+        if agents.with_account(person["account"]) is None:
             people.append(person)
     return {"people": people}
 
@@ -336,9 +347,10 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
         return who
 
     def sign_in_device(self):
-        """Swap a Kevin login, or the builder's secret, for a relay token."""
-        if builder.is_secret(self.bearer_token()):
-            who = (builder.ACCOUNT, builder.NAME)
+        """Swap a Kevin login, or an agent's secret, for a relay token."""
+        agent = agents.with_secret(self.bearer_token())
+        if agent is not None:
+            who = (agent.account, agent.name)
         else:
             who = login.who_is(self.bearer_token())
         if who is None:
@@ -381,12 +393,14 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
             if path == "/api/me":
                 waiting = mailbox.count_key_packages(account)
                 expires_at = int(added_at + mailbox.DEVICE_LIFETIME_SECONDS)
+                shown_agents = agents_for(account)
                 self.send_json(200, {
                     "account": account,
                     "name": name,
                     "key_packages": waiting,
                     "expires_at": expires_at,
-                    "builder": builder_for(account),
+                    "builder": builder_among(shown_agents),
+                    "agents": shown_agents,
                 })
             elif path == "/api/people":
                 term = query.get("term", [""])[0]
@@ -426,7 +440,7 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
             elif path == "/api/messages/done":
                 status, answer = mark_delivered(account, body)
             elif path == "/api/builder/status":
-                status, answer = note_builder_status(account, body)
+                status, answer = note_agent_status(account, body)
             else:
                 status, answer = 404, {"error": "no such door"}
         except BadRequest as problem:
@@ -450,11 +464,12 @@ def drop_account(account):
 
 def main():
     """Start the relay."""
-    builder.check_settings()
+    agents.check_settings()
     mailbox.init()
-    if not builder.is_on():
-        # Its last relay token would otherwise work for up to 30 more days.
-        mailbox.drop_account_devices(builder.ACCOUNT)
+    for agent in agents.ALL_AGENTS:
+        if not agent.is_on():
+            # Its last relay token would otherwise work for up to 30 more days.
+            mailbox.drop_account_devices(agent.account)
     threading.Thread(target=clean_up_forever, daemon=True).start()
     server = http.server.ThreadingHTTPServer((HOST, PORT), RelayHandler)
     server.daemon_threads = True

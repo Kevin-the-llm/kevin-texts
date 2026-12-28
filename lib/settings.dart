@@ -3,8 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-
-import 'builder.dart';
+import 'agents.dart';
 import 'debug_log.dart';
 import 'kevin.dart';
 import 'kevin_api.dart' show KevinError;
@@ -758,7 +757,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     : 'Kevin\'s server gives it when you turn secure chat on.',
               ),
             ),
-            BuilderSwitch(api: widget.secure!, secureOn: secureIn),
+            for (final agent in ServerAgent.values)
+              AgentSwitch(
+                agent: agent,
+                api: widget.secure!,
+                secureOn: secureIn,
+              ),
             _switch(
               secureReceiptsSetting,
               'Read marks and typing dots',
@@ -792,9 +796,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           head('About'),
           ListTile(
             title: const Text('Kevin Texts'),
-            subtitle: Text(
-              'Version ${status?.version ?? '(not known)'}.',
-            ),
+            subtitle: Text('Version ${status?.version ?? '(not known)'}.'),
           ),
           ListTile(
             key: const Key('debug-log'),

@@ -774,18 +774,22 @@ object Secure {
     }
 
     /**
-     * The server's builder and how it is doing, or null when the server has
-     * none for this person. The people search leaves it out, so its name is kept here.
+     * The server's agents that this person may chat with, and how each is doing.
+     * The people search leaves them out, so their names are kept here.
      */
-    fun builder(): Map<String, Any?>? {
+    fun agents(): List<Map<String, Any?>> {
         val currentRelay = relay ?: throw SecureError("Sign in to secure chat first.")
-        val builder = try { currentRelay.builder() } catch (e: Exception) { throw plain(e) } ?: return null
+        val agents = try { currentRelay.agents() } catch (e: Exception) { throw plain(e) }
         val currentStore = store
-        if (currentStore != null && currentStore.nameOf(builder.account) != builder.name) {
-            currentStore.rememberName(builder.account, builder.name)
-            currentStore.save()
+        val shown = mutableListOf<Map<String, Any?>>()
+        for (agent in agents) {
+            if (currentStore != null && currentStore.nameOf(agent.account) != agent.name) {
+                currentStore.rememberName(agent.account, agent.name)
+                currentStore.save()
+            }
+            shown.add(mapOf("account" to agent.account, "status" to agent.status))
         }
-        return mapOf("account" to builder.account, "status" to builder.status)
+        return shown
     }
 
     /** Take a chat and its messages off this phone. The others keep theirs. */
