@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.10.1...v0.11.0) (2026-12-30)
+
+
+### Features
+
+* share the login with Kevin Maps ([#61](https://github.com/Kevin-the-llm/kevin-texts/issues/61)) ([8401ff2](https://github.com/Kevin-the-llm/kevin-texts/commit/8401ff273a018f9dbd3d45a5898308a180b87cc7))
+
 ## [0.10.1](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.10.0...v0.10.1) (2026-12-30)
 
 
