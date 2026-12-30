@@ -45,7 +45,8 @@ class TextsStatus {
 typedef RescanChat = ({int id, String number});
 
 /// One chat that Kevin may remember: its people and its mark, which says up to
-/// where he read (MemoryMark in remember.dart).
+/// where he read (MemoryMark in remember.dart). The mark is empty for a chat
+/// that has none.
 typedef MemoryChat = ({
   int id,
   String mark,
@@ -577,7 +578,8 @@ abstract interface class TextsApi {
   /// killed counts as none), and tries left.
   Future<bool> spamOpen(int threadId);
 
-  /// The chats the person switched on for Kevin's memory.
+  /// The chats with a mark for Kevin's memory. Unless the person picks the
+  /// chats, also every chat with a text since they made that choice.
   Future<List<MemoryChat>> memoryChats();
 
   /// Every chat's spam mark (see spamKey), by chat id.
@@ -653,7 +655,6 @@ abstract interface class TextsApi {
   /// Try again to fetch them.
   Future<void> fetchWaiting();
 
-
   /// Tell the phone which chat is on the screen, so it shows no
   /// notification for it. Null: no chat is on the screen.
   Future<void> setOpenThread(int? threadId);
@@ -667,8 +668,12 @@ class Texts implements TextsApi {
     });
   }
 
-  static const _methods = MethodChannel('io.github.kevin_the_llm.kevintexts/texts');
-  static const _events = EventChannel('io.github.kevin_the_llm.kevintexts/changes');
+  static const _methods = MethodChannel(
+    'io.github.kevin_the_llm.kevintexts/texts',
+  );
+  static const _events = EventChannel(
+    'io.github.kevin_the_llm.kevintexts/changes',
+  );
   final _launches = StreamController<void>.broadcast();
 
   @override
@@ -1064,7 +1069,6 @@ class Texts implements TextsApi {
 
   @override
   Future<void> fetchWaiting() => _methods.invokeMethod<void>('fetchWaiting');
-
 
   @override
   Future<void> setOpenThread(int? threadId) =>

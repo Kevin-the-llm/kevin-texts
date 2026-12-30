@@ -221,16 +221,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   /// Whether Kevin remembers this chat. Null: his memory is off, or this chat
-  /// can't have it, so the menu does not offer it.
+  /// can't have it, or the choice in Settings leaves it out. Then the menu
+  /// does not offer it.
   bool? _isRemembered;
 
   Future<void> _loadMemory() async {
     if (widget.kind != ChatKind.plain || !_kevinHere) return;
     try {
       final isMemoryOn = await widget.api.setting(memorySinceSetting) != null;
-      final mark = await widget.api.setting(memoryChatKey(widget.threadId));
+      final isRemembered = await remembersChat(
+        widget.api,
+        widget.threadId,
+        widget.addresses,
+        widget.names,
+      );
       if (!mounted || !isMemoryOn) return;
-      setState(() => _isRemembered = mark != null);
+      setState(() => _isRemembered = isRemembered);
     } catch (_) {}
   }
 

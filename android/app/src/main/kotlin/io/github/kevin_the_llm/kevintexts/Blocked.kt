@@ -207,10 +207,23 @@ class AppSettings(context: Context) {
 
     /**
      * True if Kevin may remember things from a chat: Kevin is on, his memory
-     * is on, and at least one chat is switched on for it.
+     * is on, and the person chose a kind of chats or picked one.
      */
-    fun memoryIsOn(): Boolean =
-        get(KEVIN_OFF) != "on" && get(MEMORY_SINCE) != null && memoryMarks().isNotEmpty()
+    fun memoryIsOn(): Boolean {
+        if (get(KEVIN_OFF) == "on" || get(MEMORY_SINCE) == null) return false
+        return memoryChoiceSince() != null || memoryMarks().isNotEmpty()
+    }
+
+    /**
+     * Since when chats count without being picked, in ms. Null while only
+     * picked chats count. The setting is like "contacts.1767225600000"
+     * (lib/memory_choice.dart).
+     */
+    fun memoryChoiceSince(): Long? {
+        val rule = get(MEMORY_RULE) ?: return null
+        if (rule.substringBefore('.') == "picked") return null
+        return rule.substringAfter('.').toLongOrNull()
+    }
 
     /** The chats Kevin may remember, each with its mark (lib/remember.dart). */
     fun memoryMarks(): Map<Long, String> {
@@ -246,6 +259,7 @@ class AppSettings(context: Context) {
         /** When the person turned Kevin's memory on, in ms (lib/remember.dart). */
         const val MEMORY_SINCE = "memory_since"
         private const val MEMORY_CHAT = "memory."
+        private const val MEMORY_RULE = "memory_rule"
 
         /** "hide": a text notification shows who wrote, never the words. */
         const val LOCK_WORDS = "lock_words"
