@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.12.0...v0.12.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* let Kevin see what was said just before a new text ([#65](https://github.com/Kevin-the-llm/kevin-texts/issues/65)) ([c1499f4](https://github.com/Kevin-the-llm/kevin-texts/commit/c1499f4f83d21e305dce92ab15da956e6e997af1))
+
 ## [0.12.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.11.0...v0.12.0) (2026-12-30)
 
 
