@@ -183,6 +183,7 @@ simply get no place card.
   chat counts too, but what anyone outside your contacts says never goes to
   him. You can take out one chat in its menu. The new texts of those chats
   go to Kevin's inbox on your server about a minute after they come or go,
+  with up to 10 texts from just before them on that day,
   also when the app is closed, and he makes memories and reminders of them.
   What he wants to remember waits for your yes in the Kevin app. Texts from
   before you turned it on never go to him, and neither do secure and private

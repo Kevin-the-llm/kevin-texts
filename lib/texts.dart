@@ -668,12 +668,8 @@ class Texts implements TextsApi {
     });
   }
 
-  static const _methods = MethodChannel(
-    'io.github.kevin_the_llm.kevintexts/texts',
-  );
-  static const _events = EventChannel(
-    'io.github.kevin_the_llm.kevintexts/changes',
-  );
+  static const _methods = MethodChannel('io.github.kevin_the_llm.kevintexts/texts');
+  static const _events = EventChannel('io.github.kevin_the_llm.kevintexts/changes');
   final _launches = StreamController<void>.broadcast();
 
   @override

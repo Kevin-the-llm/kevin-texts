@@ -32,6 +32,10 @@ const memoryReads = 200;
 /// more than 6000 of one item.
 const memoryPieceLetters = 5000;
 
+/// How many texts from earlier that day go along with new ones. A plan is often
+/// made over several texts: "Bowling tonight?", and later "Sure, 7 works".
+const memoryTextsBefore = 10;
+
 /// How far Kevin has read in one chat.
 class MemoryMark {
   const MemoryMark({
@@ -79,8 +83,15 @@ class MemoryMark {
 
   /// Whether [text] came after this mark and after [memorySince], in ms.
   bool isOlderThan(TextMessage text, int memorySince) {
-    final lastId = text.mms ? lastPictureId : lastPlainId;
-    if (text.id <= lastId) return false;
+    return !wasRead(text) && mayGo(text, memorySince);
+  }
+
+  /// Whether Kevin got [text] before.
+  bool wasRead(TextMessage text) =>
+      text.id <= (text.mms ? lastPictureId : lastPlainId);
+
+  /// Whether [text] is from after the chat and the memory were switched on.
+  bool mayGo(TextMessage text, int memorySince) {
     final start = since > memorySince ? since : memorySince;
     // The phone keeps a picture text's time in whole seconds.
     final startSecond = start - start % 1000;
@@ -211,24 +222,33 @@ class Remembering {
     if (mark == null) return true;
     if (_isSpam(await api.setting(spamKey(chat.id)))) return true;
     final texts = await api.messages(chat.id, limit: memoryReads);
+    final start = max(memorySince, rule.since);
     final fresh = [
       for (final text in texts)
-        if (!text.waiting &&
-            mark.isOlderThan(text, max(memorySince, rule.since)))
-          text,
+        if (!text.waiting && mark.isOlderThan(text, start)) text,
     ];
     if (fresh.isEmpty) return true;
-    final marks = readPrivateMarks(await api.setting(privateTextsKey(chat.id)));
-    final maybePrivate = _maybePrivate(texts, marks);
-    var allowed = [
-      for (final text in fresh)
-        if (text.state != TextState.failed && !maybePrivate.contains(text.key))
+    final readBefore = [
+      for (final text in texts)
+        if (!text.waiting && mark.wasRead(text) && mark.mayGo(text, start))
           text,
     ];
-    if (rule.choice == MemoryChoice.contacts) {
-      allowed = withoutStrangers(allowed, chat);
+    final marks = readPrivateMarks(await api.setting(privateTextsKey(chat.id)));
+    final maybePrivate = _maybePrivate(texts, marks);
+    List<TextMessage> allowedOf(List<TextMessage> some) {
+      final allowed = [
+        for (final text in some)
+          if (text.state != TextState.failed &&
+              !maybePrivate.contains(text.key))
+            text,
+      ];
+      if (rule.choice != MemoryChoice.contacts) return allowed;
+      return withoutStrangers(allowed, chat);
     }
-    for (final piece in inPieces(allowed)) {
+
+    final allowed = allowedOf(fresh);
+    final before = textsBefore(allowed, allowedOf(readBefore));
+    for (final piece in inPieces([...before, ...allowed])) {
       final item = memoryItem(chat, piece);
       if (item == null) continue;
       if (!await kevin.sendForMemory(item)) return false;
@@ -280,6 +300,21 @@ class Remembering {
       await api.setSetting(key, mark.saved);
     }
   }
+}
+
+/// The last of [readBefore] from the day of the first new text, so that Kevin
+/// can tell what the new ones are about.
+List<TextMessage> textsBefore(
+  List<TextMessage> newTexts,
+  List<TextMessage> readBefore,
+) {
+  if (newTexts.isEmpty) return const [];
+  final sameDay = [
+    for (final text in readBefore)
+      if (_isSameDay(text.date, newTexts.first.date)) text,
+  ];
+  final tooMany = max(0, sameDay.length - memoryTextsBefore);
+  return sameDay.sublist(tooMany);
 }
 
 /// [texts] in pieces for the inbox: each from one day, because "tomorrow"

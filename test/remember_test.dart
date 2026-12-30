@@ -129,6 +129,24 @@ void main() {
       expect(home.sentForMemory, hasLength(1));
     });
 
+    test('what was said just before goes along, from that day only', () async {
+      final texts = [
+        text(1, 'from yesterday', date: minutesAfterStart(1)),
+        for (var id = 2; id <= memoryTextsBefore + 2; id++)
+          text(id, 'line $id.', date: minutesAfterStart(24 * 60 + id)),
+      ];
+      final api = phone(texts);
+      await Remembering.run(api, kevinWithInbox());
+      texts.add(text(50, 'Sure, 7', date: minutesAfterStart(24 * 60 + 50)));
+      final kevin = kevinWithInbox();
+      await Remembering.run(api, kevin);
+      final words = wordsSent(kevin);
+      expect(words, endsWith('line 12.\nDana: Sure, 7'));
+      expect(words, contains('line 3.'));
+      expect(words, isNot(contains('line 2.')));
+      expect(words, isNot(contains('yesterday')));
+    });
+
     test('in a group each line has its writer', () async {
       final api = phone([
         text(1, 'Bring snacks', address: '5550101', date: start),
