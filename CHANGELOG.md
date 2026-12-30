@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.1](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.10.0...v0.10.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* use a safer version of the library that reads saved chats ([#59](https://github.com/Kevin-the-llm/kevin-texts/issues/59)) ([f76fc26](https://github.com/Kevin-the-llm/kevin-texts/commit/f76fc26c8428f59ca9ab2b04d2360a897a8de441))
+* use a serde_json without known flaws ([f76fc26](https://github.com/Kevin-the-llm/kevin-texts/commit/f76fc26c8428f59ca9ab2b04d2360a897a8de441))
+
 ## [0.10.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.9.0...v0.10.0) (2026-12-28)
 
 
