@@ -84,19 +84,42 @@ class TextStore(private val context: Context) {
             GroupNames(context).of(threadId))
     }
 
-    /** The chats Kevin may remember, in the shape the Flutter side reads. */
+    /**
+     * The chats Kevin may remember, in the shape the Flutter side reads. It
+     * decides which of them count (lib/remember.dart).
+     */
     fun memoryChats(): List<Map<String, Any?>> {
+        val settings = AppSettings(context)
+        val marks = settings.memoryMarks()
+        val threadIds = LinkedHashSet(marks.keys)
+        settings.memoryChoiceSince()?.let { threadIds.addAll(threadsSince(it)) }
         val chats = ArrayList<Map<String, Any?>>()
-        for ((threadId, mark) in AppSettings(context).memoryMarks()) {
+        for (threadId in threadIds) {
             val chat = who(threadId)
             chats.add(mapOf(
                 "id" to threadId,
-                "mark" to mark,
+                "mark" to (marks[threadId] ?: ""),
                 "addresses" to chat.numbers,
                 "names" to chat.names,
             ))
         }
         return chats
+    }
+
+    /** The chats whose newest text is from [since] (in ms) or later. */
+    private fun threadsSince(since: Long): List<Long> {
+        val uri = Telephony.Threads.CONTENT_URI.buildUpon()
+            .appendQueryParameter("simple", "true").build()
+        // The phone keeps a picture text's time in whole seconds.
+        val sinceSecond = since - since % 1000
+        val threadIds = ArrayList<Long>()
+        cr.query(uri, arrayOf(Telephony.Threads._ID, Telephony.Threads.DATE),
+            null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                if (c.getLong(1) >= sinceSecond) threadIds.add(c.getLong(0))
+            }
+        }
+        return threadIds
     }
 
     private fun rawRecipients(threadId: Long): List<String> {

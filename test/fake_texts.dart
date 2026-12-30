@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:kevintexts/chat_list.dart';
 import 'package:kevintexts/kevin.dart' show Kevin;
+import 'package:kevintexts/memory_choice.dart';
+import 'package:kevintexts/remember.dart' show memoryChatKey;
 import 'package:kevintexts/spam.dart'
     show RescanResult, SpamScan, rescanWords, spamTries;
 import 'package:kevintexts/texts.dart';
@@ -401,16 +403,23 @@ class FakeTexts implements TextsApi {
   }
 
   @override
-  Future<List<MemoryChat>> memoryChats() async => [
-    for (final entry in settings.entries)
-      if (int.tryParse(entry.key.replaceFirst('memory.', '')) case final id?)
+  Future<List<MemoryChat>> memoryChats() async {
+    final rule = MemoryRule.parse(settings[memoryRuleSetting]);
+    final ids = {
+      for (final key in settings.keys)
+        ?int.tryParse(key.replaceFirst('memory.', '')),
+      if (rule.choice != MemoryChoice.picked) ...texts.keys,
+    };
+    return [
+      for (final id in ids)
         (
           id: id,
-          mark: entry.value,
+          mark: settings[memoryChatKey(id)] ?? '',
           addresses: memoryPeople.keys.toList(),
           names: memoryPeople.values.toList(),
         ),
-  ];
+    ];
+  }
 
   /// The people of every chat in [memoryChats]: number and name.
   Map<String, String> memoryPeople = {'+15550199': 'Dana'};

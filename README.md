@@ -177,8 +177,11 @@ simply get no place card.
 
 - Kevin runs on your own server. The app reaches him at home or over your VPN.
 - **Kevin's memory is an exception** to "only when you tap". It is off until
-  you turn it on in Settings, and then it is on only for the chats where you
-  pick "Kevin remembers this chat" in the menu. The new texts of those chats
+  you turn it on in Settings. There you choose the chats: only those where you
+  pick "Kevin remembers this chat" in the menu (at first), only people in your
+  contacts, only group chats, or all chats. With only your contacts, a group
+  chat counts too, but what anyone outside your contacts says never goes to
+  him. You can take out one chat in its menu. The new texts of those chats
   go to Kevin's inbox on your server about a minute after they come or go,
   also when the app is closed, and he makes memories and reminders of them.
   What he wants to remember waits for your yes in the Kevin app. Texts from

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kevintexts/chat_screen.dart';
 import 'package:kevintexts/kevin.dart';
 import 'package:kevintexts/kevin_demo.dart';
+import 'package:kevintexts/memory_choice.dart';
 import 'package:kevintexts/remember.dart';
 import 'package:kevintexts/settings.dart';
 import 'package:kevintexts/spam.dart' show spamKey;
@@ -141,6 +142,121 @@ void main() {
     });
   });
 
+  group('the choice of chats', () {
+    const dana = {'+15550101': 'Dana'};
+    const stranger = {'+15550103': '+15550103'};
+
+    /// A phone with one chat that nobody picked, and a choice made at [start].
+    FakeTexts choosing(
+      MemoryChoice choice,
+      List<TextMessage> texts,
+      Map<String, String> people,
+    ) => phone(texts)
+      ..memoryPeople = people
+      ..settings.remove(memoryChatKey(9))
+      ..settings[memoryRuleSetting] = MemoryRule.startingAt(
+        choice,
+        start,
+      ).saved;
+
+    Future<String> wordsAfterRun(FakeTexts api) async {
+      final kevin = kevinWithInbox();
+      expect(await Remembering.run(api, kevin), isTrue);
+      return wordsSent(kevin);
+    }
+
+    test('decides which chats count without being picked', () async {
+      final peopleOfChats = [
+        dana,
+        stranger,
+        {...dana, ...stranger},
+      ];
+      const counts = {
+        MemoryChoice.picked: [false, false, false],
+        MemoryChoice.contacts: [true, false, true],
+        MemoryChoice.groups: [false, false, true],
+        MemoryChoice.all: [true, true, true],
+      };
+      for (final MapEntry(key: choice, value: expected) in counts.entries) {
+        for (var place = 0; place < peopleOfChats.length; place++) {
+          final people = peopleOfChats[place];
+          final dinner = text(
+            1,
+            'Dinner at 7',
+            address: people.keys.first,
+            date: start,
+          );
+          final words = await wordsAfterRun(choosing(choice, [dinner], people));
+          expect(
+            words.contains('Dinner at 7'),
+            expected[place],
+            reason: '$choice, chat $place',
+          );
+        }
+      }
+    });
+
+    test('only contacts: a group goes without what a stranger says', () async {
+      final api = choosing(
+        MemoryChoice.contacts,
+        [
+          text(1, 'Bowling tonight?', address: '5550101', date: start),
+          text(2, 'My code is 42', address: '5550103', date: start),
+          text(3, 'Liked “My code is 42”', address: '5550101', date: start),
+          text(4, 'I am in', mine: true, date: start),
+        ],
+        {...dana, ...stranger},
+      );
+      final words = await wordsAfterRun(api);
+      expect(words, contains('Dana: Bowling tonight?'));
+      expect(words, contains('Me: I am in'));
+      expect(words, isNot(contains('42')));
+      expect(await wordsAfterRun(api), isEmpty);
+    });
+
+    test('only contacts: a chat picked before gets no exception', () async {
+      final api = phone([text(1, 'hi', address: '5550103', date: start)])
+        ..memoryPeople = stranger;
+      api.settings[memoryRuleSetting] = 'contacts.0';
+      expect(await wordsAfterRun(api), isEmpty);
+    });
+
+    test('nothing from before the choice goes', () async {
+      final api = choosing(MemoryChoice.all, [
+        text(1, 'old', date: minutesAfterStart(1)),
+        text(2, 'new', date: minutesAfterStart(3)),
+      ], dana);
+      api.settings[memoryRuleSetting] = MemoryRule.startingAt(
+        MemoryChoice.all,
+        minutesAfterStart(2),
+      ).saved;
+      final words = await wordsAfterRun(api);
+      expect(words, contains('new'));
+      expect(words, isNot(contains('old')));
+    });
+
+    test('a chat that was taken out stays out', () async {
+      final api = choosing(MemoryChoice.all, [text(1, 'hi', date: start)], dana);
+      await changeChatMemory(api, 9, false);
+      expect(await wordsAfterRun(api), isEmpty);
+    });
+
+    test('back to picked chats: one that only counted before is out', () async {
+      final texts = [text(1, 'hi', date: start)];
+      final api = choosing(MemoryChoice.all, texts, dana);
+      expect(await wordsAfterRun(api), contains('hi'));
+      api.settings.remove(memoryRuleSetting);
+      texts.add(text(2, 'later', date: minutesAfterStart(1)));
+      expect(await wordsAfterRun(api), isEmpty);
+    });
+
+    test('a choice that can not be read is the narrowest one', () {
+      for (final saved in [null, '', 'all', 'all.x', 'some.5']) {
+        expect(MemoryRule.parse(saved).choice, MemoryChoice.picked);
+      }
+    });
+  });
+
   group('when it does not work', () {
     test('Kevin away: it runs again later, and nothing is lost', () async {
       final api = phone([text(1, 'hi', date: minutesAfterStart(1))]);
@@ -249,6 +365,46 @@ void main() {
       await tester.pumpAndSettle();
       expect(kevin.remembers, isFalse);
       expect(api.settings[memorySinceSetting], isNull);
+    });
+
+    testWidgets('Settings: the choice of chats shows while it is on', (
+      tester,
+    ) async {
+      final api = phone([]);
+      await openSettings(tester, api, kevinWithInbox());
+      final choice = find.byKey(const Key('memory-chats'));
+      await tester.scrollUntilVisible(choice, 100);
+      expect(find.textContaining('Only chats I pick'), findsOneWidget);
+      await tester.ensureVisible(choice);
+      await tester.pumpAndSettle();
+      await tester.tap(choice);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Only people in my contacts'));
+      await tester.pumpAndSettle();
+      final rule = MemoryRule.parse(api.settings[memoryRuleSetting]);
+      expect(rule.choice, MemoryChoice.contacts);
+      expect(rule.since, greaterThan(0));
+      expect(find.textContaining('Only people in my contacts'), findsOneWidget);
+    });
+
+    testWidgets('a chat: the menu takes it out of a wider choice', (
+      tester,
+    ) async {
+      final api = phone([])..settings.remove(memoryChatKey(9));
+      api.settings[memoryRuleSetting] = 'contacts.5';
+      await openMenu(tester, api);
+      expect(find.byIcon(Icons.check), findsOneWidget);
+      await tester.tap(find.text('Kevin remembers this chat'));
+      await tester.pumpAndSettle();
+      expect(api.settings[memoryChatKey(9)], memoryChatOff);
+    });
+
+    testWidgets('a chat: no line in the menu when the choice leaves it out', (
+      tester,
+    ) async {
+      final api = phone([])..settings[memoryRuleSetting] = 'groups.5';
+      await openMenu(tester, api);
+      expect(find.text('Kevin remembers this chat'), findsNothing);
     });
 
     testWidgets('Settings: off holds on this phone when Kevin is away', (

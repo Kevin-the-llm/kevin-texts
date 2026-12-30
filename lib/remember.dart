@@ -2,20 +2,28 @@
 // go to Kevin's inbox at home, which makes memories and reminders of them.
 // Android starts it a while after a text (MemoryJob.kt).
 //
-// It is off until the person turns it on in Settings, and then on for each
-// chat. Only texts from after both go. Secure and private chats never do.
+// It is off until the person turns it on in Settings, where they also choose
+// for which chats (lib/memory_choice.dart). Only texts from after that go.
+// Secure and private chats never do.
+import 'dart:math';
+
 import 'chat_screen.dart' show sameNumber;
 import 'kevin.dart';
 import 'kevin_demo.dart';
+import 'memory_choice.dart';
 import 'spam.dart' show spamKey;
 import 'texts.dart';
 
 /// When the person turned Kevin's memory on, in ms. Not set: it is off.
 const memorySinceSetting = 'memory_since';
 
-/// The setting that holds a chat's [MemoryMark]. Not set: Kevin remembers
-/// nothing from that chat.
+/// The setting that holds a chat's [MemoryMark] or [memoryChatOff]. Not set:
+/// the person did not pick the chat.
 String memoryChatKey(int threadId) => 'memory.$threadId';
+
+/// In place of a mark: the person took this chat out of those that count
+/// without being picked.
+const memoryChatOff = 'off';
 
 /// How many of a chat's newest texts one look reads.
 const memoryReads = 200;
@@ -30,6 +38,7 @@ class MemoryMark {
     required this.since,
     this.lastPlainId = 0,
     this.lastPictureId = 0,
+    this.isPicked = true,
   });
 
   /// The mark of a chat that is switched on now.
@@ -41,20 +50,32 @@ class MemoryMark {
   /// The newest texts he got. Plain and picture texts are numbered apart.
   final int lastPlainId, lastPictureId;
 
+  /// False for a chat that counts only because of the choice in Settings.
+  final bool isPicked;
+
+  static const _notPicked = '.auto';
+
   /// Null if the setting holds something else.
   static MemoryMark? parse(String? saved) {
-    final numbers = [
-      for (final part in (saved ?? '').split('.')) int.tryParse(part),
-    ];
+    var words = saved ?? '';
+    final isPicked = !words.endsWith(_notPicked);
+    if (!isPicked) {
+      words = words.substring(0, words.length - _notPicked.length);
+    }
+    final numbers = [for (final part in words.split('.')) int.tryParse(part)];
     if (numbers.length != 3 || numbers.contains(null)) return null;
     return MemoryMark(
       since: numbers[0]!,
       lastPlainId: numbers[1]!,
       lastPictureId: numbers[2]!,
+      isPicked: isPicked,
     );
   }
 
-  String get saved => '$since.$lastPlainId.$lastPictureId';
+  String get saved {
+    final numbers = '$since.$lastPlainId.$lastPictureId';
+    return isPicked ? numbers : '$numbers$_notPicked';
+  }
 
   /// Whether [text] came after this mark and after [memorySince], in ms.
   bool isOlderThan(TextMessage text, int memorySince) {
@@ -78,6 +99,7 @@ class MemoryMark {
       since: since,
       lastPlainId: plainId,
       lastPictureId: pictureId,
+      isPicked: isPicked,
     );
   }
 }
@@ -100,19 +122,50 @@ Future<void> skipTextsUntilNow(TextsApi api) async {
   await api.setSetting(memorySinceSetting, '$now');
 }
 
-/// Switches one chat on or off for Kevin's memory.
-Future<void> changeChatMemory(TextsApi api, int threadId, bool on) =>
+/// Chooses for which chats the memory counts. Only texts from now on go.
+Future<void> changeMemoryChoice(TextsApi api, MemoryChoice choice) =>
     api.setSetting(
-      memoryChatKey(threadId),
-      on ? MemoryMark.startingAt(DateTime.now()).saved : null,
+      memoryRuleSetting,
+      MemoryRule.startingAt(choice, DateTime.now()).saved,
     );
+
+/// Whether Kevin remembers this chat. Null: the choice in Settings leaves the
+/// chat out, so it has no switch of its own.
+Future<bool?> remembersChat(
+  TextsApi api,
+  int threadId,
+  List<String> addresses,
+  List<String> names,
+) async {
+  final rule = MemoryRule.parse(await api.setting(memoryRuleSetting));
+  final saved = await api.setting(memoryChatKey(threadId));
+  if (rule.choice == MemoryChoice.picked) {
+    return MemoryMark.parse(saved)?.isPicked ?? false;
+  }
+  if (!rule.covers(addresses, names)) return null;
+  return saved != memoryChatOff;
+}
+
+/// Switches one chat on or off for Kevin's memory.
+Future<void> changeChatMemory(TextsApi api, int threadId, bool on) async {
+  final rule = MemoryRule.parse(await api.setting(memoryRuleSetting));
+  final isPicking = rule.choice == MemoryChoice.picked;
+  String? saved;
+  if (on) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    saved = MemoryMark(since: now, isPicked: isPicking).saved;
+  } else if (!isPicking) {
+    saved = memoryChatOff;
+  }
+  await api.setSetting(memoryChatKey(threadId), saved);
+}
 
 class Remembering {
   Remembering._();
 
   static Future<bool>? _running;
 
-  /// Gives Kevin the new texts of every chat that is switched on. False: he
+  /// Gives Kevin the new texts of every chat that counts. False: he
   /// was out of reach, so it has to run again later.
   static Future<bool> run(TextsApi api, Kevin kevin) =>
       _running ??= _run(api, kevinForSpam(kevin)).whenComplete(() {
@@ -153,24 +206,28 @@ class Remembering {
     MemoryChat chat,
     int memorySince,
   ) async {
-    final mark = MemoryMark.parse(chat.mark);
+    final rule = MemoryRule.parse(await api.setting(memoryRuleSetting));
+    final mark = _markFor(chat, rule);
     if (mark == null) return true;
     if (_isSpam(await api.setting(spamKey(chat.id)))) return true;
     final texts = await api.messages(chat.id, limit: memoryReads);
     final fresh = [
       for (final text in texts)
-        if (!text.waiting && mark.isOlderThan(text, memorySince)) text,
+        if (!text.waiting &&
+            mark.isOlderThan(text, max(memorySince, rule.since)))
+          text,
     ];
     if (fresh.isEmpty) return true;
-    final marks = readPrivateMarks(
-      await api.setting(privateTextsKey(chat.id)),
-    );
+    final marks = readPrivateMarks(await api.setting(privateTextsKey(chat.id)));
     final maybePrivate = _maybePrivate(texts, marks);
-    final allowed = [
+    var allowed = [
       for (final text in fresh)
         if (text.state != TextState.failed && !maybePrivate.contains(text.key))
           text,
     ];
+    if (rule.choice == MemoryChoice.contacts) {
+      allowed = withoutStrangers(allowed, chat);
+    }
     for (final piece in inPieces(allowed)) {
       final item = memoryItem(chat, piece);
       if (item == null) continue;
@@ -180,16 +237,24 @@ class Remembering {
     return true;
   }
 
+  /// How far Kevin has read in [chat], or null when it does not count.
+  static MemoryMark? _markFor(MemoryChat chat, MemoryRule rule) {
+    final mark = MemoryMark.parse(chat.mark);
+    if (rule.choice == MemoryChoice.picked) {
+      return mark != null && mark.isPicked ? mark : null;
+    }
+    if (chat.mark == memoryChatOff) return null;
+    if (!rule.covers(chat.addresses, chat.names)) return null;
+    return mark ?? MemoryMark(since: rule.since, isPicked: false);
+  }
+
   static bool _isSpam(String? mark) =>
       mark == 'spam' || mark == 'confirmed' || mark == 'blocked';
 
   /// The person's own texts that came, or could have come, from a private
   /// chat. Only their newest [privateTextsKept] still have a mark, so an older
   /// one may be private too.
-  static Set<String> _maybePrivate(
-    List<TextMessage> texts,
-    Set<String> marks,
-  ) {
+  static Set<String> _maybePrivate(List<TextMessage> texts, Set<String> marks) {
     final keys = <String>{};
     var ownTexts = 0;
     for (final text in texts.reversed) {
@@ -211,7 +276,7 @@ class Remembering {
     MemoryMark mark,
   ) async {
     final key = memoryChatKey(chat.id);
-    if (await api.setting(key) == chat.mark) {
+    if ((await api.setting(key) ?? '') == chat.mark) {
       await api.setSetting(key, mark.saved);
     }
   }

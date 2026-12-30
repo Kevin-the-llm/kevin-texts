@@ -10,6 +10,7 @@ import 'kevin_api.dart' show KevinError;
 import 'kevin_demo.dart';
 import 'kevin_screens.dart';
 import 'look.dart';
+import 'memory_choice.dart';
 import 'parts.dart' show quietCountColor;
 import 'remember.dart';
 import 'secure.dart';
@@ -80,6 +81,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     lockWordsSetting,
     deliverySetting,
     secureReceiptsSetting,
+    memoryRuleSetting,
   ];
 
   @override
@@ -198,12 +200,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<bool> _agreesToMemory() => _sure(
     'Turn on Kevin\'s memory?',
-    'Kevin then remembers things from the chats you pick, and reminds you in '
-        'time. Pick a chat with "Kevin remembers this chat" in its menu. He '
-        'reads only new texts in those chats, also when the app is closed. '
-        'Secure and private chats never go to him.',
+    'Kevin then remembers things from your chats, and reminds you in time. '
+        'You choose which chats under the switch. He reads only new texts, '
+        'also when the app is closed. Secure and private chats never go to '
+        'him.',
     'Turn on',
   );
+
+  MemoryChoice get _memoryChoice =>
+      MemoryRule.parse(_set[memoryRuleSetting]).choice;
+
+  /// Asks for which chats the memory counts.
+  Future<void> _chooseMemoryChats() async {
+    final choice = await showDialog<MemoryChoice>(
+      context: context,
+      builder: (_) => _MemoryChoiceDialog(now: _memoryChoice),
+    );
+    if (!mounted || choice == null || choice == _memoryChoice) return;
+    try {
+      await changeMemoryChoice(widget.api, choice);
+      final saved = await widget.api.setting(memoryRuleSetting);
+      if (mounted) setState(() => _set[memoryRuleSetting] = saved);
+    } catch (_) {
+      _say('That did not work. Try again.');
+    }
+  }
 
   /// Kevin gets no texts that came while he was off.
   Future<bool> _startMemoryAgain(bool on) async {
@@ -608,11 +629,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 key: const Key('memory-switch'),
                 title: const Text('Kevin\'s memory'),
                 subtitle: const Text(
-                  'Kevin remembers things from the chats you pick in their '
-                  'menu, and reminds you in time.',
+                  'Kevin remembers things from your chats, and reminds you '
+                  'in time.',
                 ),
                 value: _remembers!,
                 onChanged: _isChangingMemory ? null : _changeMemory,
+              ),
+            if (kevinOn && _remembers == true)
+              ListTile(
+                key: const Key('memory-chats'),
+                title: const Text('Chats Kevin remembers'),
+                subtitle: Text(
+                  '${_memoryChoice.title}. ${_memoryChoice.words}',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _chooseMemoryChats,
               ),
             if (kevinOn)
               _switch(
@@ -904,4 +935,46 @@ class _BlockedScreenState extends State<BlockedScreen> {
             ),
     );
   }
+}
+
+/// The choice of chats for Kevin's memory. Gives the one the person taps.
+class _MemoryChoiceDialog extends StatelessWidget {
+  const _MemoryChoiceDialog({required this.now});
+
+  final MemoryChoice now;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Chats Kevin remembers'),
+    contentPadding: const EdgeInsets.symmetric(vertical: 16),
+    scrollable: true,
+    content: RadioGroup<MemoryChoice>(
+      groupValue: now,
+      onChanged: (choice) => Navigator.of(context).pop(choice),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final choice in MemoryChoice.values)
+            RadioListTile<MemoryChoice>(
+              value: choice,
+              title: Text(choice.title),
+              subtitle: Text(choice.words),
+            ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
+            child: Text(
+              'Only texts from now on count. You can take out one chat in its '
+              'menu. Secure and private chats never go to Kevin.',
+            ),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+    ],
+  );
 }
