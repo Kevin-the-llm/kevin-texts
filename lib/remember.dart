@@ -32,6 +32,10 @@ const memoryReads = 200;
 /// more than 6000 of one item.
 const memoryPieceLetters = 5000;
 
+/// How many texts from earlier that day go along with new ones. A plan is often
+/// made over several texts: "Bowling tonight?", and later "Sure, 7 works".
+const memoryTextsBefore = 10;
+
 /// How far Kevin has read in one chat.
 class MemoryMark {
   const MemoryMark({
@@ -79,8 +83,15 @@ class MemoryMark {
 
   /// Whether [text] came after this mark and after [memorySince], in ms.
   bool isOlderThan(TextMessage text, int memorySince) {
-    final lastId = text.mms ? lastPictureId : lastPlainId;
-    if (text.id <= lastId) return false;
+    return !wasRead(text) && mayGo(text, memorySince);
+  }
+
+  /// Whether Kevin got [text] before.
+  bool wasRead(TextMessage text) =>
+      text.id <= (text.mms ? lastPictureId : lastPlainId);
+
+  /// Whether [text] is from after the chat and the memory were switched on.
+  bool mayGo(TextMessage text, int memorySince) {
     final start = since > memorySince ? since : memorySince;
     // The phone keeps a picture text's time in whole seconds.
     final startSecond = start - start % 1000;
@@ -211,24 +222,34 @@ class Remembering {
     if (mark == null) return true;
     if (_isSpam(await api.setting(spamKey(chat.id)))) return true;
     final texts = await api.messages(chat.id, limit: memoryReads);
+    final start = max(memorySince, rule.since);
     final fresh = [
       for (final text in texts)
-        if (!text.waiting &&
-            mark.isOlderThan(text, max(memorySince, rule.since)))
-          text,
+        if (!text.waiting && mark.isOlderThan(text, start)) text,
     ];
     if (fresh.isEmpty) return true;
-    final marks = readPrivateMarks(await api.setting(privateTextsKey(chat.id)));
-    final maybePrivate = _maybePrivate(texts, marks);
-    var allowed = [
-      for (final text in fresh)
-        if (text.state != TextState.failed && !maybePrivate.contains(text.key))
+    final readBefore = [
+      for (final text in texts)
+        if (!text.waiting && mark.wasRead(text) && mark.mayGo(text, start))
           text,
     ];
-    if (rule.choice == MemoryChoice.contacts) {
-      allowed = withoutStrangers(allowed, chat);
+    final marks = readPrivateMarks(await api.setting(privateTextsKey(chat.id)));
+    final maybePrivate = _maybePrivate(texts, marks);
+    List<TextMessage> allowedOf(List<TextMessage> some) {
+      final allowed = [
+        for (final text in some)
+          if (text.body.trim().isNotEmpty &&
+              text.state != TextState.failed &&
+              !maybePrivate.contains(text.key))
+            text,
+      ];
+      if (rule.choice != MemoryChoice.contacts) return allowed;
+      return withoutStrangers(allowed, chat);
     }
-    for (final piece in inPieces(allowed)) {
+
+    final allowed = allowedOf(fresh);
+    final before = textsBefore(allowed, allowedOf(readBefore));
+    for (final piece in inPieces([...before, ...allowed])) {
       final item = memoryItem(chat, piece);
       if (item == null) continue;
       if (!await kevin.sendForMemory(item)) return false;
@@ -282,6 +303,30 @@ class Remembering {
   }
 }
 
+/// The last of [readBefore] from the day of the first new text, so that Kevin
+/// can tell what the new ones are about. They fill at most half a piece: a
+/// piece of old texts alone would reach Kevin as something new.
+List<TextMessage> textsBefore(
+  List<TextMessage> newTexts,
+  List<TextMessage> readBefore,
+) {
+  if (newTexts.isEmpty) return const [];
+  final before = <TextMessage>[];
+  var letters = 0;
+  for (final text in readBefore.reversed) {
+    if (!_isSameDay(text.date, newTexts.first.date)) break;
+    letters += _lineLetters(text);
+    if (letters > memoryPieceLetters / 2) break;
+    before.add(text);
+    if (before.length == memoryTextsBefore) break;
+  }
+  return before.reversed.toList();
+}
+
+/// About how many letters the line of [text] takes: a long text is cut to 600,
+/// and its line has a name too.
+int _lineLetters(TextMessage text) => text.body.length.clamp(0, 600) + 45;
+
 /// [texts] in pieces for the inbox: each from one day, because "tomorrow"
 /// counts from there, and none too long for Kevin.
 List<List<TextMessage>> inPieces(List<TextMessage> texts) {
@@ -290,8 +335,7 @@ List<List<TextMessage>> inPieces(List<TextMessage> texts) {
   for (final text in texts) {
     final last = pieces.isEmpty ? null : pieces.last.last;
     final isNewDay = last == null || !_isSameDay(last.date, text.date);
-    // A long text is cut to 600 letters, and its line has a name too.
-    final lineLetters = text.body.length.clamp(0, 600) + 45;
+    final lineLetters = _lineLetters(text);
     if (isNewDay || letters + lineLetters > memoryPieceLetters) {
       pieces.add([]);
       letters = 0;
