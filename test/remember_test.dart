@@ -147,6 +147,31 @@ void main() {
       expect(words, isNot(contains('yesterday')));
     });
 
+    test('long texts from before never go without a new one', () async {
+      final texts = [
+        for (var id = 1; id <= memoryTextsBefore; id++)
+          text(id, 'line $id. ${'x' * 600}', date: minutesAfterStart(id)),
+      ];
+      final api = phone(texts);
+      await Remembering.run(api, kevinWithInbox());
+      texts.add(text(50, 'Sure, 7', date: minutesAfterStart(50)));
+      final kevin = kevinWithInbox();
+      await Remembering.run(api, kevin);
+      expect(kevin.sentForMemory, hasLength(1));
+      expect(wordsSent(kevin), endsWith('Dana: Sure, 7'));
+      expect(wordsSent(kevin), contains('line 10.'));
+    });
+
+    test('a new picture without words sends no old texts again', () async {
+      final texts = [text(1, 'Bowling?', date: minutesAfterStart(1))];
+      final api = phone(texts);
+      await Remembering.run(api, kevinWithInbox());
+      texts.add(text(2, '', date: minutesAfterStart(2)));
+      final kevin = kevinWithInbox();
+      await Remembering.run(api, kevin);
+      expect(kevin.sentForMemory, isEmpty);
+    });
+
     test('in a group each line has its writer', () async {
       final api = phone([
         text(1, 'Bring snacks', address: '5550101', date: start),

@@ -238,7 +238,8 @@ class Remembering {
     List<TextMessage> allowedOf(List<TextMessage> some) {
       final allowed = [
         for (final text in some)
-          if (text.state != TextState.failed &&
+          if (text.body.trim().isNotEmpty &&
+              text.state != TextState.failed &&
               !maybePrivate.contains(text.key))
             text,
       ];
@@ -303,19 +304,28 @@ class Remembering {
 }
 
 /// The last of [readBefore] from the day of the first new text, so that Kevin
-/// can tell what the new ones are about.
+/// can tell what the new ones are about. They fill at most half a piece: a
+/// piece of old texts alone would reach Kevin as something new.
 List<TextMessage> textsBefore(
   List<TextMessage> newTexts,
   List<TextMessage> readBefore,
 ) {
   if (newTexts.isEmpty) return const [];
-  final sameDay = [
-    for (final text in readBefore)
-      if (_isSameDay(text.date, newTexts.first.date)) text,
-  ];
-  final tooMany = max(0, sameDay.length - memoryTextsBefore);
-  return sameDay.sublist(tooMany);
+  final before = <TextMessage>[];
+  var letters = 0;
+  for (final text in readBefore.reversed) {
+    if (!_isSameDay(text.date, newTexts.first.date)) break;
+    letters += _lineLetters(text);
+    if (letters > memoryPieceLetters / 2) break;
+    before.add(text);
+    if (before.length == memoryTextsBefore) break;
+  }
+  return before.reversed.toList();
 }
+
+/// About how many letters the line of [text] takes: a long text is cut to 600,
+/// and its line has a name too.
+int _lineLetters(TextMessage text) => text.body.length.clamp(0, 600) + 45;
 
 /// [texts] in pieces for the inbox: each from one day, because "tomorrow"
 /// counts from there, and none too long for Kevin.
@@ -325,8 +335,7 @@ List<List<TextMessage>> inPieces(List<TextMessage> texts) {
   for (final text in texts) {
     final last = pieces.isEmpty ? null : pieces.last.last;
     final isNewDay = last == null || !_isSameDay(last.date, text.date);
-    // A long text is cut to 600 letters, and its line has a name too.
-    final lineLetters = text.body.length.clamp(0, 600) + 45;
+    final lineLetters = _lineLetters(text);
     if (isNewDay || letters + lineLetters > memoryPieceLetters) {
       pieces.add([]);
       letters = 0;
