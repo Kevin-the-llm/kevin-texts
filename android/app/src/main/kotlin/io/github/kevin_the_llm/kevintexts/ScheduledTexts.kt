@@ -75,8 +75,19 @@ class ScheduledTexts(context: Context) {
     /** The chat is deleted: nothing may go out to it later. */
     fun removeThread(threadId: Long) {
         for (text in all()) {
-            if (text.threadId == threadId) remove(text.id)
+            if (threadOf(text) == threadId) remove(text.id)
         }
+    }
+
+    /**
+     * The chat of [text] now. Android can drop a chat that has no texts yet,
+     * and the next chat with the same people then gets another id.
+     */
+    fun threadOf(text: ScheduledText): Long {
+        val store = TextStore(app)
+        val people = text.addresses.toSet()
+        val isSameChat = store.recipients(text.threadId).toSet() == people
+        return if (isSameChat) text.threadId else store.threadIdFor(people)
     }
 
     /** The pictures or the video of [text]. Null if one of them can't be read. */

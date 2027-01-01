@@ -39,11 +39,13 @@ class Notifier(private val context: Context) {
             NotificationChannel(CHANNEL_SPAM, "Possible spam", NotificationManager.IMPORTANCE_LOW))
     }
 
-    private fun open(threadId: Long): PendingIntent {
+    /** [numbers]: who the chat is with, for a chat that has no texts yet. */
+    private fun open(threadId: Long, numbers: List<String> = emptyList()): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
             .setAction(OPEN_THREAD)
             .setData(Uri.parse("kevintexts://thread/$threadId"))
             .putExtra(THREAD, threadId)
+            .putExtra(NUMBERS, numbers.toTypedArray())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return PendingIntent.getActivity(context, 0, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -251,14 +253,20 @@ class Notifier(private val context: Context) {
     }
 
     /** A scheduled text did not go out at its time. It still waits in its chat. */
-    fun showScheduledFailed(threadId: Long) {
+    fun showScheduledFailed(text: ScheduledText) {
+        val threadId = ScheduledTexts(context).threadOf(text)
         // The person is looking at this chat, which shows it too.
         if (openThread.thread == threadId) return
         val title = TextStore(context).who(threadId).title
-        showNotSent(threadId, "Your scheduled text to $title did not go out. Tap to see it.")
+        showNotSent(threadId, "Your scheduled text to $title did not go out. Tap to see it.",
+            text.addresses)
     }
 
-    private fun showNotSent(threadId: Long, words: String) {
+    private fun showNotSent(
+        threadId: Long,
+        words: String,
+        numbers: List<String> = emptyList(),
+    ) {
         if (!allowed()) return
         channel()
         val n = NotificationCompat.Builder(context, CHANNEL)
@@ -267,7 +275,7 @@ class Notifier(private val context: Context) {
             .setContentTitle("Not sent")
             .setContentText(words)
             .setCategory(NotificationCompat.CATEGORY_ERROR)
-            .setContentIntent(open(threadId))
+            .setContentIntent(open(threadId, numbers))
             .setAutoCancel(true)
             .build()
         manager.notify(TAG_FAILED, Logic.notificationId(threadId), n)

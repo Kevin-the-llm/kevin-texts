@@ -70,7 +70,7 @@ class ScheduledSender(context: Context) {
             false
         }
         if (isTaken) texts.remove(text.id)
-        else Notifier(app).showScheduledFailed(text.threadId)
+        else Notifier(app).showScheduledFailed(text)
         return isTaken
     }
 

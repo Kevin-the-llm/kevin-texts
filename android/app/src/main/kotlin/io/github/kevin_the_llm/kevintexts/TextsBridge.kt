@@ -544,11 +544,13 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     /** The scheduled texts of one chat (null: of all chats), for Flutter. */
     private fun scheduledTexts(thread: Long?): List<Map<String, Any?>> {
         val found = ArrayList<Map<String, Any?>>()
-        for (text in ScheduledTexts(activity).all()) {
-            if (thread != null && text.threadId != thread) continue
+        val texts = ScheduledTexts(activity)
+        for (text in texts.all()) {
+            val textThread = texts.threadOf(text)
+            if (thread != null && textThread != thread) continue
             found.add(mapOf(
                 "id" to text.id,
-                "title" to TextStore(activity).who(text.threadId).title,
+                "title" to TextStore(activity).who(textThread).title,
                 "body" to text.body,
                 "sendAt" to text.sendAt,
                 "pictures" to text.attachmentIsVideo.count { isVideo -> !isVideo },
