@@ -56,7 +56,7 @@ class ShareIn(private val context: Context) {
     private fun addFiles(
         pictureLinks: List<Uri>, videoLinks: List<Uri>, keep: (Attachment) -> Int, found: Found,
     ) {
-        val budget = Logic.bytesPerPicture(Sender(context).maxTextBytes(), 1)
+        val budget = Logic.bytesPerPicture(Sender(context).maxTextBytesOnAnySim(), 1)
         // A video fills a whole text, so it goes on its own.
         if (videoLinks.isNotEmpty()) addVideo(videoLinks.first(), budget, keep, found)
         if (found.items.isNotEmpty()) {

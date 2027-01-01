@@ -113,6 +113,21 @@ class FakeTexts implements TextsApi {
     return sendWorks;
   }
 
+  /// The phone's SIMs, and the one its settings have for texts (-1: none).
+  List<Sim> sims = const [Sim(1, 'Home')];
+  int usualSim = 1;
+
+  /// The SIM chosen for a chat, by chat.
+  final chosenSims = <int, int>{};
+
+  @override
+  Future<ChatSims> chatSims(int threadId) async =>
+      ChatSims(sims, chosenSims[threadId] ?? usualSim);
+
+  @override
+  Future<void> chooseSim(int threadId, int simId) async =>
+      chosenSims[threadId] = simId;
+
   /// The texts that wait, as the phone keeps them, by chat.
   final scheduled = <int, List<ScheduledText>>{};
   final scheduledPictures = <List<int>>[];

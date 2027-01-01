@@ -21,6 +21,7 @@ import 'reaction_fix.dart';
 import 'reactions.dart';
 import 'remember.dart';
 import 'scheduled.dart';
+import 'sims.dart';
 import 'spam.dart';
 import 'texts.dart';
 import 'when.dart';
@@ -236,6 +237,41 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _loadPrivateMarks();
     _loadSpamFolderMark();
     _loadMemory();
+    _loadSims();
+  }
+
+  /// The phone's SIMs and this chat's. Null: not read yet.
+  ChatSims? _sims;
+
+  Future<void> _loadSims() async {
+    try {
+      final sims = await widget.api.chatSims(widget.threadId);
+      if (mounted) setState(() => _sims = sims);
+    } catch (_) {
+      // The phone then picks the SIM, as with no choice.
+    }
+  }
+
+  /// Ask which SIM this chat uses. False: the person chose none.
+  Future<bool> _chooseSim(ChatSims sims) async {
+    if (!mounted) return false;
+    final simId = await askSim(context, sims);
+    if (simId == null) return false;
+    try {
+      await widget.api.chooseSim(widget.threadId, simId);
+    } catch (_) {
+      _say('The SIM was not changed. Try again.');
+      return false;
+    }
+    await _loadSims();
+    return true;
+  }
+
+  /// False: the phone needs to know which SIM, and the person chose none.
+  Future<bool> _hasSim() async {
+    final sims = _sims;
+    if (sims == null || !sims.hasChoice || sims.current != null) return true;
+    return _chooseSim(sims);
   }
 
   /// Whether Kevin remembers this chat. Null: his memory is off, or this chat
@@ -408,7 +444,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (_inPicker && !front) return;
     if (front) _inPicker = false;
     _onScreen(front);
-    if (front) _load();
+    if (front) {
+      _load();
+      // The phone's settings can have another SIM for texts now.
+      _loadSims();
+    }
   }
 
   void _hide(bool on) => on
@@ -1111,8 +1151,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// False if the phone did not take the text.
+  /// False if the phone did not take the text, or no SIM was chosen.
   Future<bool> _deliver(String body, {List<int> pictures = const []}) async {
+    if (!await _hasSim()) return false;
     var ok = false;
     try {
       ok = await widget.api.send(
@@ -1169,6 +1210,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final now = widget.now ?? DateTime.now;
     final sendAt = await askSendTime(context, widget.api, now);
     if (sendAt == null || !mounted || _sending) return;
+    // Nobody may be there to choose a SIM when it goes out.
+    if (!await _hasSim() || !mounted) return;
     final body = _box.text.trim();
     final pictures = [for (final p in _picked) p.token];
     setState(() => _sending = true);
@@ -1651,6 +1694,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   draft: () => _box.text,
                   onUse: _useWords,
                 ),
+              if (_sims != null && _sims!.hasChoice)
+                SimLine(chatSims: _sims!, onTap: () => _chooseSim(_sims!)),
               if (_picked.isNotEmpty)
                 SizedBox(
                   height: 92,

@@ -360,6 +360,28 @@ object Logic {
         else -> FETCH_ADVICE
     }
 
+    /** A SIM's name in the phone's settings, and its slot (1 or 2). */
+    data class SimLabel(val name: String, val slot: Int)
+
+    /** A name for each SIM. Two SIMs of one phone company get their slot too. */
+    fun simNames(sims: List<SimLabel>): List<String> = sims.map { sim ->
+        val isNameShared = sims.count { it.name == sim.name } > 1
+        when {
+            sim.name.isBlank() -> "SIM ${sim.slot}"
+            isNameShared -> "${sim.name} (SIM ${sim.slot})"
+            else -> sim.name
+        }
+    }
+
+    /**
+     * The [chosen] SIM, or the phone's choice if it was taken out: a text for
+     * it would only fail. With no list of [active] SIMs, it may still be there.
+     */
+    fun simToUse(chosen: Int, active: List<Int>): Int {
+        val isGone = active.isNotEmpty() && chosen !in active
+        return if (isGone) Sims.PHONE_CHOICE else chosen
+    }
+
     /** One fetched picture text's keys, for [alreadySaved]. */
     data class SavedKey(val transaction: String?, val location: String?, val savedSec: Long, val sub: Int)
 

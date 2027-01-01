@@ -15,9 +15,10 @@ import android.telephony.TelephonyManager
 object SendState {
     /**
      * What decides if a text can go out. Each line is asked on its own, so
-     * one the phone refuses does not hide the others.
+     * one the phone refuses does not hide the others. [sub]: the SIM to ask
+     * about (-1: no SIM is chosen for texts).
      */
-    fun now(app: Context): Map<String, Any?> = mapOf(
+    fun now(app: Context, sub: Int = SmsManager.getDefaultSmsSubscriptionId()): Map<String, Any?> = mapOf(
         "airplane" to safe {
             Settings.Global.getInt(app.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0
         },
@@ -26,11 +27,10 @@ object SendState {
         },
         // Android can refuse a text here with no error (0: allowed).
         "op" to safe { sendOp(app) },
-        // -1: no SIM is chosen for texts.
-        "sub" to safe { SmsManager.getDefaultSmsSubscriptionId() },
-        "sim" to safe { phone(app)?.simState },
+        "sub" to sub,
+        "sim" to safe { phone(app, sub)?.simState },
         // 0: in service, 1: no service, 2: emergency calls only, 3: radio off.
-        "service" to safe { service(app) },
+        "service" to safe { service(app, sub) },
     )
 
     @Suppress("DEPRECATION")
@@ -43,18 +43,17 @@ object SendState {
         }
     }
 
-    /** The phone part for the SIM that sends texts. */
-    private fun phone(app: Context): TelephonyManager? {
+    /** The phone part for the SIM [sub]. */
+    private fun phone(app: Context, sub: Int): TelephonyManager? {
         val phone = app.getSystemService(TelephonyManager::class.java) ?: return null
-        val sub = SmsManager.getDefaultSmsSubscriptionId()
         return if (sub >= 0) phone.createForSubscriptionId(sub) else phone
     }
 
     /** The signal only. Android is asked to leave out where the phone is. */
-    private fun service(app: Context): Int? = if (Build.VERSION.SDK_INT >= 33) {
-        phone(app)?.getServiceState(TelephonyManager.INCLUDE_LOCATION_DATA_NONE)?.state
+    private fun service(app: Context, sub: Int): Int? = if (Build.VERSION.SDK_INT >= 33) {
+        phone(app, sub)?.getServiceState(TelephonyManager.INCLUDE_LOCATION_DATA_NONE)?.state
     } else {
-        phone(app)?.serviceState?.state
+        phone(app, sub)?.serviceState?.state
     }
 
     fun appVersion(app: Context): String? = try {

@@ -86,6 +86,12 @@ for reading, changing and building the app and its servers.
   minute after it starts and is unlocked. Android can send it up to an hour
   late until you allow "Alarms & reminders", which the app offers when you
   pick a time. Secure chats can't schedule yet.
+- **Two SIMs.** On a phone with more than one SIM, a line above the text box
+  names the SIM that the chat sends from. Tap it to choose another one for that
+  chat. It counts for plain, picture, group and scheduled texts and for replies
+  from a notification. A chat with no choice uses the SIM in the phone's
+  settings. If a scheduled text's SIM is not in the phone at its time, the text
+  does not go out by itself, and the app tells you.
 - **Attachments.** Pictures show in the chat, and videos play in the phone's
   video player. Voice messages and other sounds play right in the chat. A
   contact card shows its name and opens in the contacts app, and any other

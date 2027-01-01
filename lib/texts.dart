@@ -189,6 +189,39 @@ class Picked {
   final bool video;
 }
 
+/// A SIM that is on in this phone.
+class Sim {
+  const Sim(this.id, this.name);
+  final int id;
+  final String name;
+}
+
+/// The phone's SIMs, and the one that a chat's texts go out from.
+class ChatSims {
+  const ChatSims(this.sims, this.currentId);
+  final List<Sim> sims;
+  final int currentId;
+
+  /// With one SIM there is nothing to choose.
+  bool get hasChoice => sims.length > 1;
+
+  /// Null: the phone is set to ask each time, and no SIM is chosen here.
+  Sim? get current {
+    for (final sim in sims) {
+      if (sim.id == currentId) return sim;
+    }
+    return null;
+  }
+
+  static ChatSims fromMap(Map<Object?, Object?> m) {
+    final sims = m['sims'];
+    return ChatSims([
+      for (final sim in sims is List ? sims : const [])
+        if (sim is Map) Sim(_int(sim['id']), '${sim['name'] ?? ''}'),
+    ], _int(m['current']));
+  }
+}
+
 /// A text that waits on the phone until [sendAt].
 class ScheduledText {
   const ScheduledText({
@@ -199,6 +232,7 @@ class ScheduledText {
     this.pictures = 0,
     this.videos = 0,
     this.mayHaveFailed = false,
+    this.simName,
   });
   final int id;
 
@@ -211,6 +245,9 @@ class ScheduledText {
   /// It was tried and did not end well. It waits for the person: sent again
   /// by itself, it could go out twice.
   final bool mayHaveFailed;
+
+  /// The SIM chosen for it. Null: none was chosen, or it is gone.
+  final String? simName;
 
   bool get hasAttachments => pictures + videos > 0;
 
@@ -230,6 +267,7 @@ class ScheduledText {
     pictures: _int(m['pictures']),
     videos: _int(m['videos']),
     mayHaveFailed: m['mayHaveFailed'] == true,
+    simName: m['sim'] is String ? m['sim'] as String : null,
   );
 }
 
@@ -578,6 +616,12 @@ abstract interface class TextsApi {
     int? thread,
   });
 
+  /// The phone's SIMs, and the one that [send] uses for this chat.
+  Future<ChatSims> chatSims(int threadId);
+
+  /// Send this chat's texts from the SIM [simId] from now on.
+  Future<void> chooseSim(int threadId, int simId);
+
   /// Keep a text on the phone and send it at [sendAt]. [pictures] as in
   /// [send]. False if the phone did not take it.
   Future<bool> scheduleText(
@@ -897,6 +941,18 @@ class Texts implements TextsApi {
         'thread': ?thread,
       }) ??
       false;
+
+  @override
+  Future<ChatSims> chatSims(int threadId) async => ChatSims.fromMap(
+    await _methods.invokeMapMethod<Object?, Object?>('chatSims', {
+          'thread': threadId,
+        }) ??
+        const {},
+  );
+
+  @override
+  Future<void> chooseSim(int threadId, int simId) => _methods
+      .invokeMethod<void>('chooseSim', {'thread': threadId, 'sim': simId});
 
   @override
   Future<bool> scheduleText(
