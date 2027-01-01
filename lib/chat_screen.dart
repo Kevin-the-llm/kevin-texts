@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'chat_search.dart';
 import 'drafts.dart';
+import 'emoji_picker.dart';
 import 'file_tiles.dart';
 import 'group_details.dart';
 import 'kevin.dart';
@@ -748,6 +749,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                             ),
                           ),
                         ),
+                      Expanded(
+                        child: IconButton(
+                          tooltip: 'More emoji',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minHeight: 52),
+                          onPressed: () =>
+                              Navigator.of(context).pop('more emoji'),
+                          icon: Icon(
+                            Icons.add_reaction_outlined,
+                            size: 28,
+                            color: k.ink,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -824,7 +839,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (pick == 'fix') return _fix(t);
     if (pick == 'details') return _showDetails(t, marks);
     if (!_canSend) return;
-    final words = reactionText(pick, t.body);
+    if (pick == 'more emoji') {
+      final emoji = await pickEmoji(context, widget.api);
+      // The chat can change while the person looks for an emoji.
+      if (emoji == null || !mounted || !_canSend) return;
+      return _react(t, emoji);
+    }
+    return _react(t, pick);
+  }
+
+  /// Send [emoji] as a reaction to [t].
+  Future<void> _react(TextMessage t, String emoji) async {
+    final words = reactionText(emoji, t.body);
     // A reaction quotes the text's words: if they came from a private chat,
     // the reaction is marked too, or Kevin and link-peek could read them.
     final private = widget.kevinOff || _mayBePrivate(t);
@@ -835,7 +861,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // Remember which text it is for, so it always shows on that text.
     final at = DateTime.now().millisecondsSinceEpoch;
     final key = sentLinkKey(words, at);
-    await _saveLink(key, ReactionLink(t.key, pick, at));
+    await _saveLink(key, ReactionLink(t.key, emoji, at));
     // Not sent: take back only this link.
     if (!await _deliver(words)) _saveLink(key, null);
   }

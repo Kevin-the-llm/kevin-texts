@@ -31,6 +31,9 @@ dev_dependencies:
     sdk: flutter
 flutter:
   uses-material-design: true
+  # The list behind "More emoji", made by tool/make_emoji_list.py.
+  assets:
+    - assets/emoji/
   # A build for a server with its own CA can add assets/server_ca.crt here
   # (ServerCa.kt). Without it the app trusts the public CAs, or the phone's
   # installed CAs once the person turns that on.

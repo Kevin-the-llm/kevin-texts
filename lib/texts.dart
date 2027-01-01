@@ -662,6 +662,9 @@ abstract interface class TextsApi {
   /// Save a reaction link, or remove it ([value] null).
   Future<void> setReactionLink(int threadId, String link, String? value);
 
+  /// The ones of [emoji] that this phone has a picture for.
+  Future<Set<String>> drawableEmoji(List<String> emoji);
+
   /// The phone's own block list.
   Future<List<String>> blocked();
 
@@ -1034,6 +1037,14 @@ class Texts implements TextsApi {
       for (final e in (m ?? const {}).entries)
         if (e.value is String) e.key: e.value as String,
     };
+  }
+
+  @override
+  Future<Set<String>> drawableEmoji(List<String> emoji) async {
+    final drawable = await _methods.invokeListMethod<String>('drawableEmoji', {
+      'emoji': emoji,
+    });
+    return {...?drawable};
   }
 
   @override

@@ -8,7 +8,7 @@
 // text).
 import 'texts.dart';
 
-/// The emoji on the reaction bar, in order.
+/// The emoji on the reaction bar, in order. EmojiPicker has the others.
 const reactionEmoji = ['👍', '❤️', '😂', '😮', '😢', '👎', '‼️', '❓'];
 
 // The iPhone words for the six classic reactions.
@@ -77,8 +77,14 @@ final _removeRe = RegExp(
   '^Removed (${_nouns.keys.join('|')}) from $_q(.+)$_q\$',
   dotAll: true,
 );
+// One emoji. Some are long (a flag, a couple with skin tones), and a few are
+// built on a digit or on the letter ℹ.
+const _emoji =
+    '[0-9]\uFE0F?\u20E3|ℹ\uFE0F?|[^\\p{L}\\p{N}\\s"“”]{1,20}';
+// The short run of any signs is for words like "a sticker".
 final _reactedRe = RegExp(
-  '^Reacted (?:with )?(.{1,12}?) to $_q(.+)$_q\$',
+  '^Reacted (?:with )?($_emoji|.{1,12}?) to $_q(.+)$_q\$',
+  unicode: true,
   dotAll: true,
 );
 // "Liked an image" and the like: a reaction to the newest picture, video
@@ -93,7 +99,7 @@ const videoQuote = '\u0000video';
 const attachmentQuote = '\u0000attachment';
 // Google Messages: the emoji, a space, then the text in quotes.
 final _emojiRe = RegExp(
-  '^([^\\p{L}\\p{N}\\s"“”]{1,12}) (?:to )?$_q(.+)$_q\$',
+  '^($_emoji) (?:to )?$_q(.+)$_q\$',
   unicode: true,
   dotAll: true,
 );
@@ -308,10 +314,7 @@ bool looksLikeReaction(String body) {
 String? guessEmoji(String body) {
   final r = parseReaction(body);
   if (r != null) return r.emoji;
-  final m = RegExp(
-    r'^[^\p{L}\p{N}\s"“”]{1,12}',
-    unicode: true,
-  ).firstMatch(body.trim());
+  final m = RegExp('^(?:$_emoji)', unicode: true).firstMatch(body.trim());
   return m?[0];
 }
 

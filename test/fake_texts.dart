@@ -254,6 +254,12 @@ class FakeTexts implements TextsApi {
     }
   }
 
+  /// Emoji that this phone has no picture for.
+  final missingEmoji = <String>{};
+  @override
+  Future<Set<String>> drawableEmoji(List<String> emoji) async =>
+      emoji.toSet().difference(missingEmoji);
+
   /// Numbers that are NOT in the contacts.
   final strangers = <String>{'+15550199'};
   @override
