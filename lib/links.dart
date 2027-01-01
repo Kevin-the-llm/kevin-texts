@@ -1,6 +1,9 @@
 // Links in texts: where they are in the words, and the place in a map link.
-// No network here. The one look-up (a short Google Maps link) is in
-// kevin_api.dart (peekLink) and goes to the home server, never to Google.
+// No network here. The look-ups (a short Google Maps link, and a website's
+// preview) are in kevin_api.dart (peekLink, peekWebsite) and go to the home
+// server, never to Google or the website.
+import 'dart:convert';
+import 'dart:typed_data';
 
 /// One link in a text: its place in the words and the address it opens.
 class FoundLink {
@@ -158,6 +161,40 @@ bool _isPlainHost(String host) {
 /// The host has letters from another alphabet ("аpple.com" with a Cyrillic
 /// "а"): it can look like a site it is not.
 bool hasForeignLetters(String host) => host.contains('%');
+
+/// What a website says about itself, for the card under its link.
+class WebPreview {
+  const WebPreview({required this.title, this.description = '', this.picture});
+  final String title;
+
+  /// A few words about the page, or empty.
+  final String description;
+
+  /// The page's picture (JPEG, PNG or WebP), if it has one.
+  final Uint8List? picture;
+
+  /// Null if the server found no preview.
+  static WebPreview? fromJson(Object? json) {
+    if (json is! Map || json['found'] != true) return null;
+    final title = json['title'];
+    final description = json['description'];
+    if (title is! String || title.trim().isEmpty) return null;
+    return WebPreview(
+      title: title.trim(),
+      description: description is String ? description.trim() : '',
+      picture: _pictureFrom(json['picture']),
+    );
+  }
+
+  static Uint8List? _pictureFrom(Object? words) {
+    if (words is! String || words.isEmpty) return null;
+    try {
+      return base64Decode(words);
+    } on FormatException {
+      return null;
+    }
+  }
+}
 
 /// The place a map link points to, as far as it is known.
 class MapPlace {

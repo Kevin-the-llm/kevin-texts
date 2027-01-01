@@ -19,6 +19,7 @@ import 'parts.dart';
 import 'safety_screen.dart';
 import 'secure.dart';
 import 'texts.dart';
+import 'web_card.dart';
 import 'when.dart';
 
 const secureAwayWords =
@@ -1205,7 +1206,7 @@ class _SecureBubble extends StatelessWidget {
   /// For opening links and the place card.
   final TextsApi texts;
 
-  /// Null in a private chat: a map link there is never looked up.
+  /// Null in a private chat: a link there is never looked up.
   final Kevin? kevin;
   final String? header, writer;
   final Color mineColor, onMine;
@@ -1251,6 +1252,9 @@ class _SecureBubble extends StatelessWidget {
     final ink = mine && !(waiting || failed) ? onMine : k.ink;
     final width = MediaQuery.sizeOf(context).width * 0.72;
     final mapLink = message.unreadable ? null : firstMapLink(message.body);
+    final webLink = mapLink == null && !message.unreadable
+        ? firstWebLink(message.body)
+        : null;
     const round = Radius.circular(20), tight = Radius.circular(6);
     Widget note(String words) => Padding(
       padding: const EdgeInsets.only(bottom: 6),
@@ -1320,6 +1324,14 @@ class _SecureBubble extends StatelessWidget {
             url: mapLink,
             kevin: kevin,
             mayLookUp: kevin != null,
+            width: width,
+          ),
+        if (webLink != null && kevin != null)
+          WebCard(
+            key: ValueKey(webLink),
+            api: texts,
+            url: webLink,
+            kevin: kevin!,
             width: width,
           ),
         if (waiting || failed) ...[

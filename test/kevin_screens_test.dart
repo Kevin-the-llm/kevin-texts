@@ -82,6 +82,17 @@ class FakeKevin implements Kevin {
     return place;
   }
 
+  /// Each web link sent to the home server, and its answer.
+  final peekedWebsites = <String>[];
+  WebPreview? website = const WebPreview(title: 'Bake sale');
+
+  @override
+  Future<WebPreview?> peekWebsite(String url) async {
+    if (now != KevinState.home) throw NotHome();
+    peekedWebsites.add(url);
+    return website;
+  }
+
   @override
   Future<void> signIn(String server, String email, String password) async {
     if (password != 'right') throw KevinError(401, 'Wrong email or password.');

@@ -6,6 +6,7 @@ import os
 import sys
 import threading
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 
@@ -181,6 +182,7 @@ class ApiTest(unittest.TestCase):
         server._logins.clear()
         server._counts.clear()
         server._answers.clear()
+        server._previews.clear()
         server._ask_chat = lambda t: "mom@example.com" if t == "good" else None
         self.real_step = server.next_step
         server.next_step = lambda url: PLACE
@@ -220,7 +222,43 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(answer.exception.code, 400)
 
     def test_refuses_other_links(self):
-        self.assertEqual(self.call({"url": "https://evil.example/"})[0], 400)
+        for url in ("ftp://example.com/", "https://example.com:8443/", "words"):
+            self.assertEqual(self.call({"url": url})[0], 400, url)
+
+    def test_gives_a_website_preview_once(self):
+        asked = []
+
+        def fake_preview(url):
+            asked.append(url)
+            return {"found": True, "title": "Bake sale", "description": "", "picture": ""}
+
+        with mock.patch.object(server.website, "website_preview", fake_preview):
+            for _ in range(2):
+                code, body = self.call({"url": "https://shop.example/"})
+                self.assertEqual((code, body["title"]), (200, "Bake sale"))
+        self.assertEqual(asked, ["https://shop.example/"])
+
+    def test_a_failed_website_is_not_kept(self):
+        with mock.patch.object(server.website, "website_preview",
+                               side_effect=server.AskFailed):
+            code, body = self.call({"url": "https://shop.example/"})
+        self.assertEqual((code, body), (200, {"found": False}))
+        self.assertEqual(server._previews, {})
+
+    def test_websites_do_not_use_up_the_places(self):
+        with mock.patch.object(server, "MAX_PER_DAY", 1):
+            self.assertFalse(server.over_limit("mom@example.com", "website"))
+            self.assertTrue(server.over_limit("mom@example.com", "website"))
+            self.assertFalse(server.over_limit("mom@example.com", "place"))
+
+    def test_old_previews_make_room(self):
+        preview = {"found": True, "picture": "x" * 1000}
+        with mock.patch.object(server, "MAX_KEPT_PREVIEW_BYTES", 7000):
+            with mock.patch.object(server.website, "website_preview",
+                                   return_value=preview):
+                for number in range(5):
+                    server.preview_for("https://shop.example/%d" % number)
+        self.assertEqual(len(server._previews), 2)
 
     def test_gives_the_place(self):
         code, body = self.call({"url": SHORT})

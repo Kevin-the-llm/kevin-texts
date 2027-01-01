@@ -86,6 +86,9 @@ class DemoKevin implements Kevin {
   @override
   Future<MapPlace?> peekLink(String url) async => null;
 
+  @override
+  Future<WebPreview?> peekWebsite(String url) async => null;
+
   KevinError _needsMemory() =>
       KevinError(0, 'Kevin\'s memory needs your own Kevin server.');
 
@@ -178,4 +181,7 @@ class KevinWithDemo implements Kevin {
 
   @override
   Future<MapPlace?> peekLink(String url) => _current.peekLink(url);
+
+  @override
+  Future<WebPreview?> peekWebsite(String url) => _current.peekWebsite(url);
 }

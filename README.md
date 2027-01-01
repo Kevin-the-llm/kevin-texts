@@ -14,7 +14,7 @@ for reading, changing and building the app and its servers.
 | --- | --- |
 | `lib/`, `android/`, `packages/`, `native/` | The Flutter app, its Android side, its encrypted storage plugin and the Rust MLS engine for secure chat |
 | `secure-relay/` | The secure chat relay: passes sealed messages between phones and can't read them |
-| `link-peek/` | Finds the place behind a short Google Maps link, so a text can show a place card. The phone never asks Google |
+| `link-peek/` | Finds the place behind a short Google Maps link, and the title and picture of a website, for the card under a link. The phone never asks Google or the website |
 | `builder-bridge/` | Optional: connects a server's repair agent (the builder) to secure chat |
 | `group-text-mcp/` | Optional: lets the chat search one SMS group text, from a phone's "SMS Backup & Restore" files |
 
@@ -90,8 +90,14 @@ for reading, changing and building the app and its servers.
   video player. Voice messages and other sounds play right in the chat. A
   contact card shows its name and opens in the contacts app, and any other
   file opens in the phone's app for it. An app file (APK) is never opened.
+- **Website previews.** A link from you or a contact gets a card with the
+  page's title, a few words and its picture. Your server's link-peek opens the
+  website, so the website never sees the phone. Secure chats have them too;
+  the link then goes from the phone to your server, and from there to the
+  website. A link from an unknown number or in a private chat is never looked
+  up. Turn them off in Settings.
 - **Settings.** The gear at the top: Kevin on or off, Kevin's login and
-  address, which Kevin buttons show, spam protection, default texting app,
+  address, which Kevin buttons show, website previews, spam protection, default texting app,
   words in notifications, delivery reports (plain texts), your
   phone number, archived chats, scheduled texts, secure chat on or off and its address, read
   marks and typing dots, blocked numbers, light or dark, the version, and
@@ -196,7 +202,11 @@ The app asks Kevin's server where link-peek is: it reads
 `https://<your Kevin address>/.well-known/kevin` and uses the `links`
 address in it (kevin-server 0.3.0 and the kevin-deploy chart publish that
 file). It never guesses a host name. With no `links` entry, short map links
-simply get no place card.
+simply get no place card, and websites no preview.
+
+link-peek opens addresses that other people put in a text. It asks only public
+internet addresses on ports 80 and 443, never the home network, and the
+kevin-deploy chart's network policy holds it to that too.
 
 ## Kevin and your texts
 

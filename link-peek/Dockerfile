@@ -1,5 +1,5 @@
-# link-peek -- finds the place behind a short Google Maps link for Kevin
-# Texts (server.py). Standard library only, so pip is removed outright.
+# link-peek -- finds the place or the website preview behind a link for Kevin
+# Texts (server.py, website.py). Standard library only, so pip is removed outright.
 #
 # Build context is this folder:
 #   docker build -t link-peek link-peek/
@@ -9,7 +9,7 @@ RUN apk upgrade --no-cache && pip uninstall -y pip
 
 WORKDIR /app
 
-COPY server.py ./
+COPY server.py website.py ./
 
 # Writes nothing: run it with a read-only root filesystem.
 USER 1000:1000
