@@ -589,6 +589,9 @@ class KevinApi {
   /// Gives the home server a debug log. An older server has no place for one
   /// and answers with a 400, 401 or 404.
   Future<void> sendDebugLog(String log) async {
+    // Throws SignedOut when the login has ended, so a 401 below can only mean
+    // an older server.
+    await freshToken();
     try {
       await _callInbox(
         'POST',
@@ -596,7 +599,7 @@ class KevinApi {
         body: {'app': 'Kevin Texts', 'log': log},
       );
     } on KevinError catch (e) {
-      if (e.status < 400 || e.status >= 500) rethrow;
+      if (!const [400, 401, 404].contains(e.status)) rethrow;
       throw KevinError(
         e.status,
         'Kevin\'s server did not take the debug log. It may need an update.',

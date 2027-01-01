@@ -10,6 +10,7 @@ import 'package:kevintexts/kevin_api.dart';
 class InboxServer {
   late HttpServer _server;
   bool hasInbox = true;
+  bool hasLoginEnded = false;
   int status = 200;
   Object answer = {'result': 'kept'};
   final calls = <String>[];
@@ -31,6 +32,10 @@ class InboxServer {
     Object answer = {};
     if (path == discoveryPath) {
       answer = {if (hasInbox) 'errands': 'https://errands.example.com'};
+    } else if (path == '/api/auth/refresh' && hasLoginEnded) {
+      status = 401;
+    } else if (path == '/api/user') {
+      answer = {'email': 'jane@example.com'};
     } else if (path == '/api/auth/refresh') {
       answer = {'token': 'token'};
     } else {
@@ -143,17 +148,28 @@ void main() {
       );
     }
     expect(api.hasLogin, isTrue);
-    server.status = 503;
-    await expectLater(
-      api.sendDebugLog('Errors'),
-      throwsA(
-        isA<KevinError>().having(
-          (error) => error.message,
-          'message',
-          contains('busy'),
+    for (final (status, words) in [(413, 'code 413'), (503, 'busy')]) {
+      server.status = status;
+      await expectLater(
+        api.sendDebugLog('Errors'),
+        throwsA(
+          isA<KevinError>().having(
+            (error) => error.message,
+            'message',
+            contains(words),
+          ),
         ),
-      ),
+      );
+    }
+  });
+
+  test('a debug log with an ended login asks for a new sign-in', () async {
+    server.hasLoginEnded = true;
+    await expectLater(
+      server.api().sendDebugLog('Errors'),
+      throwsA(isA<SignedOut>()),
     );
+    expect(server.calls, isEmpty);
   });
 
   test('a "no login" from the inbox does not sign the person out', () async {
