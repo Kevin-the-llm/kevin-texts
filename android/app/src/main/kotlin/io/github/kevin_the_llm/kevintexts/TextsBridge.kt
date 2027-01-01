@@ -45,6 +45,9 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     private val picked = java.util.concurrent.ConcurrentHashMap<Int, Attachment>()
     private var nextToken = 1
 
+    /** Plays voice messages. Used only on Work.read. */
+    private val sounds = SoundPlayer(activity.applicationContext)
+
     private val tell = Runnable { sink?.success(null) }
     private val observer = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
@@ -60,8 +63,8 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         methods.setMethodCallHandler(this)
         ScheduledTexts.watchers.add(scheduledChanged)
         changes.setStreamHandler(this)
-        // A video copy for the player is not kept past the visit it was opened in.
-        Work.read.execute { Videos(activity).forgetViewCopies() }
+        // A copy for another app is not kept past the visit it was opened in.
+        Work.read.execute { forgetViewCopies() }
         // On Work.media, so it never runs while a video is being encoded.
         Work.media.execute { Videos(activity).forgetLeftoverEncodes() }
         // A send report is lost if the phone restarts or the app is stopped
@@ -103,7 +106,14 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         }
     }
 
+    /** Delete the copies of videos and files that other apps opened. */
+    private fun forgetViewCopies() {
+        Videos(activity).forgetViewCopies()
+        AttachedFiles(activity).forgetViewCopies()
+    }
+
     fun dispose() {
+        Work.read.execute { sounds.stop() }
         Notifier.openThread.clear(this)
         ScheduledTexts.watchers.remove(scheduledChanged)
         methods.setMethodCallHandler(null)
@@ -184,6 +194,14 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     else TextStore(activity).threadsWithWords(words).toList()
                 }
             }
+            "textsWithWords" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                val words = (call.argument<String>("words") ?: "").trim()
+                background(result, Work.read) {
+                    if (words.isEmpty()) emptyList()
+                    else TextStore(activity).textsWithWords(thread, words).map { TextStore.toMap(it) }
+                }
+            }
             "send" -> {
                 val to = (call.argument<List<*>>("addresses") ?: emptyList<Any>())
                     .filterIsInstance<String>()
@@ -242,8 +260,36 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     Videos(activity).thumbnail(Uri.parse("content://mms/part/$id"), 600)
                 }
             }
-            "forgetVideoCopies" -> background(result, Work.read) {
-                Videos(activity).forgetViewCopies()
+            "forgetViewCopies" -> background(result, Work.read) {
+                forgetViewCopies()
+                true
+            }
+            "smallFile" -> {
+                val id = (call.argument<Number>("id") ?: -1).toLong()
+                background(result, Work.read) { AttachedFiles(activity).smallFile(id) }
+            }
+            "openFile" -> {
+                val id = (call.argument<Number>("id") ?: -1).toLong()
+                background(result, Work.read) {
+                    AttachedFiles(activity.applicationContext).open(id)
+                }
+            }
+            "soundLength" -> {
+                val id = (call.argument<Number>("id") ?: -1).toLong()
+                background(result, Work.read) {
+                    Videos(activity).durationMs(Uri.parse("content://mms/part/$id"))
+                }
+            }
+            "toggleSound" -> {
+                val id = (call.argument<Number>("id") ?: -1).toLong()
+                background(result, Work.read) { sounds.toggle(id) }
+            }
+            "soundState" -> {
+                val id = (call.argument<Number>("id") ?: -1).toLong()
+                background(result, Work.read) { sounds.state(id) }
+            }
+            "stopSound" -> background(result, Work.read) {
+                sounds.stop()
                 true
             }
             "openVideo" -> {

@@ -73,6 +73,10 @@ for reading, changing and building the app and its servers.
   minute after it starts and is unlocked. Android can send it up to an hour
   late until you allow "Alarms & reminders", which the app offers when you
   pick a time. Secure chats can't schedule yet.
+- **Attachments.** Pictures show in the chat, and videos play in the phone's
+  video player. Voice messages and other sounds play right in the chat. A
+  contact card shows its name and opens in the contacts app, and any other
+  file opens in the phone's app for it. An app file (APK) is never opened.
 - **Settings.** The gear at the top: Kevin on or off, Kevin's login and
   address, which Kevin buttons show, spam protection, default texting app,
   words in notifications, delivery reports (plain texts), your

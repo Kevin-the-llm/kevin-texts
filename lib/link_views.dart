@@ -20,6 +20,7 @@ class LinkText extends StatefulWidget {
     required this.onLink,
     this.selectable = false,
     this.onDetails,
+    this.markedWords,
   });
   final String text;
   final TextStyle style;
@@ -31,6 +32,9 @@ class LinkText extends StatefulWidget {
 
   /// "Details" in the bar over selected words. Null: no such button.
   final VoidCallback? onDetails;
+
+  /// Searched words to mark with a colour. Null: none.
+  final String? markedWords;
 
   @override
   State<LinkText> createState() => _LinkTextState();
@@ -50,6 +54,7 @@ class _LinkTextState extends State<LinkText> {
     final changed =
         old.text != widget.text ||
         old.style != widget.style ||
+        old.markedWords != widget.markedWords ||
         old.linkColor != widget.linkColor;
     if (changed) _words = _pieces();
   }
@@ -76,7 +81,7 @@ class _LinkTextState extends State<LinkText> {
     var at = 0;
     for (final link in findLinks(text)) {
       if (link.start > at) {
-        pieces.add(TextSpan(text: text.substring(at, link.start)));
+        pieces.addAll(_plainPieces(text.substring(at, link.start)));
       }
       final words = text.substring(link.start, link.end);
       final tap = TapGestureRecognizer()..onTap = () => widget.onLink(link.url);
@@ -95,9 +100,33 @@ class _LinkTextState extends State<LinkText> {
       );
       at = link.end;
     }
-    if (at < text.length) pieces.add(TextSpan(text: text.substring(at)));
+    if (at < text.length) pieces.addAll(_plainPieces(text.substring(at)));
     return TextSpan(style: widget.style, children: pieces);
   }
+
+  /// Words with no link in them, with the searched words marked.
+  List<TextSpan> _plainPieces(String text) {
+    final marked = widget.markedWords;
+    if (marked == null || marked.isEmpty) return [TextSpan(text: text)];
+    final pieces = <TextSpan>[];
+    final pattern = RegExp(RegExp.escape(marked), caseSensitive: false);
+    var at = 0;
+    for (final match in pattern.allMatches(text)) {
+      if (match.start > at) {
+        pieces.add(TextSpan(text: text.substring(at, match.start)));
+      }
+      pieces.add(TextSpan(text: match[0], style: _markedStyle));
+      at = match.end;
+    }
+    if (at < text.length) pieces.add(TextSpan(text: text.substring(at)));
+    return pieces;
+  }
+
+  /// Dark on yellow, so it is easy to read on each bubble in both themes.
+  static const _markedStyle = TextStyle(
+    color: Color(0xFF3B2219),
+    backgroundColor: Color(0xFFFFE082),
+  );
 
   /// The Copy / Select all bar, with "Details" first so that it does not end
   /// up behind the bar's "more" button.

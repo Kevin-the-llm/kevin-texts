@@ -92,7 +92,7 @@ void main() {
       'To: Sam (+15550107)\n+15550108',
       'Sent: Today, Sat, Nov 21, 2026, 9:01 AM',
       'Status: Sent',
-      'Attached: 2 pictures, 1 file',
+      'Attached: 2 pictures, 1 contact card',
       'Size: 350 KB',
       'Reactions: 👍 Sam (+15550107)\n❤️ You',
     ]);
