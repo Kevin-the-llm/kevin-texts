@@ -189,6 +189,50 @@ class Picked {
   final bool video;
 }
 
+/// A text that waits on the phone until [sendAt].
+class ScheduledText {
+  const ScheduledText({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.sendAt,
+    this.pictures = 0,
+    this.videos = 0,
+    this.mayHaveFailed = false,
+  });
+  final int id;
+
+  /// The title of its chat.
+  final String title;
+  final String body;
+  final DateTime sendAt;
+  final int pictures, videos;
+
+  /// It was tried and did not end well. It waits for the person: sent again
+  /// by itself, it could go out twice.
+  final bool mayHaveFailed;
+
+  bool get hasAttachments => pictures + videos > 0;
+
+  /// Its words, and what is attached.
+  String get preview {
+    if (videos > 0) return body.isEmpty ? 'A video' : 'A video: $body';
+    if (pictures == 0) return body;
+    final count = pictures == 1 ? 'A picture' : '$pictures pictures';
+    return body.isEmpty ? count : '$count: $body';
+  }
+
+  static ScheduledText fromMap(Map<Object?, Object?> m) => ScheduledText(
+    id: _int(m['id']),
+    title: '${m['title'] ?? ''}',
+    body: '${m['body'] ?? ''}',
+    sendAt: DateTime.fromMillisecondsSinceEpoch(_int(m['sendAt'])),
+    pictures: _int(m['pictures']),
+    videos: _int(m['videos']),
+    mayHaveFailed: m['mayHaveFailed'] == true,
+  );
+}
+
 /// The picked video is too long for one text, even made small.
 class VideoTooLong implements Exception {
   const VideoTooLong(this.seconds);
@@ -533,6 +577,35 @@ abstract interface class TextsApi {
     List<int> pictures,
     int? thread,
   });
+
+  /// Keep a text on the phone and send it at [sendAt]. [pictures] as in
+  /// [send]. False if the phone did not take it.
+  Future<bool> scheduleText(
+    int threadId,
+    List<String> addresses,
+    String body,
+    DateTime sendAt, {
+    List<int> pictures,
+  });
+
+  /// The texts that wait, the next one first. No [threadId]: in all chats.
+  Future<List<ScheduledText>> scheduledTexts({int? threadId});
+
+  /// Give a scheduled text another time. False: it already went out.
+  Future<bool> moveScheduledText(int id, DateTime sendAt);
+
+  /// Send a scheduled text now. False: it did not go out.
+  Future<bool> sendScheduledText(int id);
+
+  /// Forget a scheduled text. False: it already went out.
+  Future<bool> deleteScheduledText(int id);
+
+  /// False: Android may send a scheduled text late (up to about an hour)
+  /// until the person lets the app wake up at an exact time.
+  Future<bool> maySendOnTime();
+
+  /// Open the phone's switch for that. False if the phone has none.
+  Future<bool> askToSendOnTime();
   Future<void> markRead(int threadId);
 
   /// Mark the newest text that came in on a chat as not read. False if no
@@ -824,6 +897,60 @@ class Texts implements TextsApi {
         'thread': ?thread,
       }) ??
       false;
+
+  @override
+  Future<bool> scheduleText(
+    int threadId,
+    List<String> addresses,
+    String body,
+    DateTime sendAt, {
+    List<int> pictures = const [],
+  }) async =>
+      await _methods.invokeMethod<bool>('scheduleText', {
+        'thread': threadId,
+        'addresses': addresses,
+        'body': body,
+        'pictures': pictures,
+        'sendAt': sendAt.millisecondsSinceEpoch,
+      }) ??
+      false;
+
+  @override
+  Future<List<ScheduledText>> scheduledTexts({int? threadId}) async {
+    final found = await _methods.invokeListMethod<Object?>('scheduledTexts', {
+      'thread': threadId,
+    });
+    return [
+      for (final m in found ?? const [])
+        if (m is Map) ScheduledText.fromMap(m),
+    ];
+  }
+
+  @override
+  Future<bool> moveScheduledText(int id, DateTime sendAt) async =>
+      await _methods.invokeMethod<bool>('moveScheduledText', {
+        'id': id,
+        'sendAt': sendAt.millisecondsSinceEpoch,
+      }) ??
+      false;
+
+  @override
+  Future<bool> sendScheduledText(int id) async =>
+      await _methods.invokeMethod<bool>('sendScheduledText', {'id': id}) ??
+      false;
+
+  @override
+  Future<bool> deleteScheduledText(int id) async =>
+      await _methods.invokeMethod<bool>('deleteScheduledText', {'id': id}) ??
+      false;
+
+  @override
+  Future<bool> maySendOnTime() async =>
+      await _methods.invokeMethod<bool>('maySendOnTime') ?? true;
+
+  @override
+  Future<bool> askToSendOnTime() async =>
+      await _methods.invokeMethod<bool>('askToSendOnTime') ?? false;
 
   @override
   Future<void> markRead(int threadId) =>

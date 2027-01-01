@@ -33,6 +33,9 @@ class SealedFile(context: Context, name: String) {
         }
     }
 
+    /** There is a file, but it can't be opened now. */
+    fun isUnreadable(): Boolean = file.exists() && read() == null
+
     /** Save [bytes]; null takes the file away. */
     fun write(bytes: ByteArray?) {
         if (bytes == null) {

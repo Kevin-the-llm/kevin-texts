@@ -58,3 +58,14 @@ String longWhen(DateTime t, DateTime now) {
 /// For a line between texts: "Today, 9:02 AM", "Yesterday, 6:20 PM".
 String chatWhen(DateTime t, DateTime now) =>
     '${_daysBefore(t, now) <= 0 ? 'Today' : _day(t, now)}, ${clock(t)}';
+
+/// For a text that goes out later: "Today, 6:00 PM", "Tomorrow, 8:00 AM",
+/// "Sun, Jan 3, 8:00 AM".
+String sendWhen(DateTime t, DateTime now) {
+  final ahead = -_daysBefore(t, now);
+  if (ahead == 0) return 'Today, ${clock(t)}';
+  if (ahead == 1) return 'Tomorrow, ${clock(t)}';
+  final date = '${_months[t.month - 1]} ${t.day}';
+  final year = t.year == now.year ? '' : ', ${t.year}';
+  return '${_days[t.weekday - 1]}, $date$year, ${clock(t)}';
+}

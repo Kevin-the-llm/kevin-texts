@@ -168,6 +168,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.byKey(const Key('debug-log')), 200);
+    await tester.ensureVisible(find.byKey(const Key('debug-log')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('debug-log')));
     await tester.pumpAndSettle();
   }

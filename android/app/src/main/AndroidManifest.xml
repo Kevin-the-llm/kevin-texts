@@ -12,6 +12,10 @@
          app (RescanService.kt), with a notification and a Stop button. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- Send a scheduled text at its exact time (ScheduledSender.kt). On
+         Android 13 and newer the person turns this on in the phone's
+         settings. Without it a text can go out up to an hour late. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
     <!-- A tablet with no phone part can still install the app. -->
     <uses-feature android:name="android.hardware.telephony" android:required="false"/>
     <!-- Read, send and get plain texts. The app is the phone's texting app. -->
@@ -241,6 +245,15 @@
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
+            </intent-filter>
+        </receiver>
+        <!-- The alarm for the next scheduled text (ScheduledSender.kt). Only
+             the phone and this app can call it. -->
+        <receiver android:name=".ScheduledTextReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
             </intent-filter>
         </receiver>
         <!-- For this app only: send reports and notification buttons. -->
