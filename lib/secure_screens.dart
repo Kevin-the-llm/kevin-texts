@@ -18,6 +18,7 @@ import 'message_details.dart';
 import 'parts.dart';
 import 'safety_screen.dart';
 import 'secure.dart';
+import 'snooze.dart';
 import 'texts.dart';
 import 'when.dart';
 
@@ -400,6 +401,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
       if (t.$1 == chat.id && mounted) setState(() => _typing = t.$2);
     }, onError: (_) {});
     _look();
+    _loadSnooze();
     if (_locked) {
       _unlock();
     } else {
@@ -581,6 +583,33 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     if (choice == 'kevin') _setKevin(!_kevinOn);
     if (choice == 'safety') _openSafetyNumber();
     if (choice == 'rename') _rename();
+    if (choice == 'snooze') _changeSnooze();
+  }
+
+  /// When this chat's snooze ends (see TextsApi.snoozes). Null: it is not
+  /// snoozed.
+  int? _snoozedUntil;
+
+  Future<void> _loadSnooze() async {
+    try {
+      final snoozes = await widget.texts.snoozes();
+      if (!mounted) return;
+      setState(() => _snoozedUntil = snoozes['s:${chat.id}']);
+    } catch (_) {
+      // The menu offers to snooze.
+    }
+  }
+
+  Future<void> _changeSnooze() async {
+    final until = await changeSnooze(
+      context,
+      widget.texts,
+      key: 's:${chat.id}',
+      until: _snoozedUntil,
+      now: _now,
+      say: _say,
+    );
+    if (mounted) setState(() => _snoozedUntil = until);
   }
 
   /// Rename this chat for everyone in it. An empty name shows the people.
@@ -876,6 +905,14 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                   child: const Text('Kevin can help'),
                 ),
               const PopupMenuItem(value: 'rename', child: Text('Rename chat')),
+              PopupMenuItem(
+                value: 'snooze',
+                child: Text(
+                  isSnoozed(_snoozedUntil, _now())
+                      ? 'Unsnooze chat'
+                      : 'Snooze chat',
+                ),
+              ),
               const PopupMenuItem(
                 value: 'safety',
                 child: Text('Safety number'),
