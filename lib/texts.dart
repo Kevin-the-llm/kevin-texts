@@ -178,15 +178,33 @@ class SoundState {
   final Duration position;
 }
 
-/// A picture or a video the person chose to send. The phone keeps the file
-/// itself under [token]; [small] is a little picture of it for the screen.
+/// A picture or a video the person chose to send, or a voice message. The
+/// phone keeps the file itself under [token]; [small] is a little picture of
+/// it for the screen.
 class Picked {
-  const Picked(this.token, this.small, {this.video = false});
+  const Picked(this.token, this.small, {this.video = false})
+    : voiceLength = null;
+
+  /// A voice message. It has no little picture.
+  Picked.voice(this.token, Duration length)
+    : small = Uint8List(0),
+      video = false,
+      voiceLength = length;
   final int token;
   final Uint8List small;
-
-  /// A video fills a whole text: it goes on its own.
   final bool video;
+
+  /// How long the voice message is. Null for a picture or a video.
+  final Duration? voiceLength;
+  bool get isVoice => voiceLength != null;
+
+  /// A video or a voice message can fill a whole text: it goes on its own.
+  bool get goesAlone => video || isVoice;
+}
+
+/// The person did not let the app use the microphone.
+class MicrophoneNotAllowed implements Exception {
+  const MicrophoneNotAllowed();
 }
 
 /// A text that waits on the phone until [sendAt].
@@ -198,6 +216,7 @@ class ScheduledText {
     required this.sendAt,
     this.pictures = 0,
     this.videos = 0,
+    this.voiceMessages = 0,
     this.mayHaveFailed = false,
   });
   final int id;
@@ -206,16 +225,19 @@ class ScheduledText {
   final String title;
   final String body;
   final DateTime sendAt;
-  final int pictures, videos;
+  final int pictures, videos, voiceMessages;
 
   /// It was tried and did not end well. It waits for the person: sent again
   /// by itself, it could go out twice.
   final bool mayHaveFailed;
 
-  bool get hasAttachments => pictures + videos > 0;
+  bool get hasAttachments => pictures + videos + voiceMessages > 0;
 
   /// Its words, and what is attached.
   String get preview {
+    if (voiceMessages > 0) {
+      return body.isEmpty ? 'A voice message' : 'A voice message: $body';
+    }
     if (videos > 0) return body.isEmpty ? 'A video' : 'A video: $body';
     if (pictures == 0) return body;
     final count = pictures == 1 ? 'A picture' : '$pictures pictures';
@@ -229,6 +251,7 @@ class ScheduledText {
     sendAt: DateTime.fromMillisecondsSinceEpoch(_int(m['sendAt'])),
     pictures: _int(m['pictures']),
     videos: _int(m['videos']),
+    voiceMessages: _int(m['voiceMessages']),
     mayHaveFailed: m['mayHaveFailed'] == true,
   );
 }
@@ -300,10 +323,10 @@ final openDrafts = <String, UnsentDraft Function()>{};
 }
 
 /// True if [next] can go in one text with [chosen]: at most five pictures,
-/// or one video on its own.
+/// or one video or voice message on its own.
 bool fitsWith(List<Picked> chosen, Picked next) {
   if (chosen.isEmpty) return true;
-  if (next.video || chosen.any((p) => p.video)) return false;
+  if (next.goesAlone || chosen.any((p) => p.goesAlone)) return false;
   return chosen.length < 5;
 }
 
@@ -803,14 +826,26 @@ abstract interface class TextsApi {
   Future<Duration?> soundLength(int id);
 
   /// Play a sound, or pause it when it plays. Any other sound stops. False
-  /// if it can't be played.
-  Future<bool> toggleSound(int id);
+  /// if it can't be played. [unsent]: [id] is the token of a voice message
+  /// that is not sent yet.
+  Future<bool> toggleSound(int id, {bool unsent});
 
   /// Where a sound is. Null when it did not start or has ended.
-  Future<SoundState?> soundState(int id);
+  Future<SoundState?> soundState(int id, {bool unsent});
 
   /// Stop any sound (a chat closes).
   Future<void> stopSound();
+
+  /// Start to record a voice message. Gives the longest one that fits in a
+  /// text, or null if the phone can't record now. Throws
+  /// [MicrophoneNotAllowed] when the person said no to the microphone.
+  Future<Duration?> startRecording();
+
+  /// Stop, and give the voice message. Null if nothing was recorded.
+  Future<Picked?> finishRecording();
+
+  /// Stop, and keep nothing.
+  Future<void> cancelRecording();
 
   /// This phone's own number, typed by the person. Null forgets it.
   Future<void> setOwnNumber(String? number);
@@ -1370,14 +1405,18 @@ class Texts implements TextsApi {
   }
 
   @override
-  Future<bool> toggleSound(int id) async =>
-      await _methods.invokeMethod<bool>('toggleSound', {'id': id}) ?? false;
+  Future<bool> toggleSound(int id, {bool unsent = false}) async =>
+      await _methods.invokeMethod<bool>('toggleSound', {
+        'id': id,
+        'unsent': unsent,
+      }) ??
+      false;
 
   @override
-  Future<SoundState?> soundState(int id) async {
+  Future<SoundState?> soundState(int id, {bool unsent = false}) async {
     final sound = await _methods.invokeMapMethod<String, Object?>(
       'soundState',
-      {'id': id},
+      {'id': id, 'unsent': unsent},
     );
     if (sound == null) return null;
     return SoundState(
@@ -1388,6 +1427,31 @@ class Texts implements TextsApi {
 
   @override
   Future<void> stopSound() => _methods.invokeMethod<void>('stopSound');
+
+  @override
+  Future<Duration?> startRecording() async {
+    final answer = await _methods.invokeMapMethod<String, Object?>(
+      'startRecording',
+    );
+    if (answer?['notAllowed'] == true) throw const MicrophoneNotAllowed();
+    if (answer?['recording'] != true) return null;
+    return Duration(seconds: _int(answer?['longestSeconds']));
+  }
+
+  @override
+  Future<Picked?> finishRecording() async {
+    final recording = await _methods.invokeMapMethod<String, Object?>(
+      'finishRecording',
+    );
+    final token = recording?['token'];
+    if (token is! int) return null;
+    final length = Duration(milliseconds: _int(recording?['lengthMs']));
+    return Picked.voice(token, length);
+  }
+
+  @override
+  Future<void> cancelRecording() =>
+      _methods.invokeMethod<void>('cancelRecording');
 
   @override
   Future<bool> openVideo(int id) async =>

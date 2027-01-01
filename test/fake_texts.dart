@@ -743,7 +743,7 @@ class FakeTexts implements TextsApi {
   @override
   Future<Duration?> soundLength(int id) async => const Duration(seconds: 8);
   @override
-  Future<bool> toggleSound(int id) async {
+  Future<bool> toggleSound(int id, {bool unsent = false}) async {
     if (!soundsWork) return false;
     final current = loadedSound == id ? sound : null;
     loadedSound = id;
@@ -755,10 +755,36 @@ class FakeTexts implements TextsApi {
   }
 
   @override
-  Future<SoundState?> soundState(int id) async =>
+  Future<SoundState?> soundState(int id, {bool unsent = false}) async =>
       loadedSound == id ? sound : null;
   @override
   Future<void> stopSound() async => loadedSound = null;
+
+  /// The microphone: what it gives, and if it is on.
+  var isMicrophoneAllowed = true;
+  Duration? longestRecording = const Duration(minutes: 9);
+  Picked? nextRecording;
+  var isRecording = false;
+
+  /// Set: the phone asks for the microphone until the test ends it.
+  Completer<void>? recordingWaits;
+
+  @override
+  Future<Duration?> startRecording() async {
+    await recordingWaits?.future;
+    if (!isMicrophoneAllowed) throw const MicrophoneNotAllowed();
+    isRecording = longestRecording != null;
+    return longestRecording;
+  }
+
+  @override
+  Future<Picked?> finishRecording() async {
+    isRecording = false;
+    return nextRecording;
+  }
+
+  @override
+  Future<void> cancelRecording() async => isRecording = false;
   @override
   Future<Uint8List?> videoThumb(int id) async => thumb;
   Uint8List? thumb;
