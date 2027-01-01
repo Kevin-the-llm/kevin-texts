@@ -100,6 +100,9 @@ class FakeSecure implements SecureApi {
       cancelled.add((chatId, messageId));
   @override
   Future<void> markRead(String chatId) async => read.add(chatId);
+  final markedUnread = <String>[];
+  @override
+  Future<void> markUnread(String chatId) async => markedUnread.add(chatId);
   @override
   Future<void> setFront(String? chatId) async => fronts.add(chatId);
   @override

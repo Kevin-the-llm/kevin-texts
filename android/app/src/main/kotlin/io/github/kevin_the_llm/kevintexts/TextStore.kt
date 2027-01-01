@@ -417,6 +417,25 @@ class TextStore(private val context: Context) {
             arrayOf(threadId.toString()))
     }
 
+    /**
+     * Mark the newest text that came in on a thread as not read, so the chat
+     * shows as unread. False if no text ever came in on it.
+     */
+    fun markThreadUnread(threadId: Long): Boolean {
+        val id = arrayOf(threadId.toString())
+        val newestSms = query(
+            Telephony.Sms.THREAD_ID + " = ? AND " +
+                Telephony.Sms.TYPE + " = " + Telephony.Sms.MESSAGE_TYPE_INBOX, id, 1)
+        val newestMms = queryMms(
+            Telephony.Mms.THREAD_ID + " = ? AND " +
+                Telephony.Mms.MESSAGE_BOX + " = " + Telephony.Mms.MESSAGE_BOX_INBOX, id, 1)
+        val newest = (newestSms + newestMms).maxByOrNull { it.date } ?: return false
+        val table = if (newest.mms) Telephony.Mms.CONTENT_URI else Telephony.Sms.CONTENT_URI
+        val readColumn = if (newest.mms) Telephony.Mms.READ else Telephony.Sms.READ
+        val values = ContentValues().apply { put(readColumn, 0) }
+        return cr.update(Uri.withAppendedPath(table, newest.id.toString()), values, null, null) > 0
+    }
+
     /** Take one text out of the store, for example a failed one. */
     fun deleteMessage(id: Long, mms: Boolean) {
         val table = if (mms) Telephony.Mms.CONTENT_URI else Telephony.Sms.CONTENT_URI

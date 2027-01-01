@@ -112,6 +112,16 @@ class FakeTexts implements TextsApi {
 
   @override
   Future<void> markRead(int threadId) async => read.add(threadId);
+
+  /// The chats marked as unread. One in [onlySent] has no text that came in.
+  final markedUnread = <int>[];
+  final onlySent = <int>{};
+  @override
+  Future<bool> markUnread(int threadId) async {
+    if (onlySent.contains(threadId)) return false;
+    markedUnread.add(threadId);
+    return true;
+  }
   final threadsDeleted = <int>[];
   @override
   Future<void> deleteThread(int threadId) async {
