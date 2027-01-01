@@ -169,6 +169,14 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     else TextStore(activity).threadsWithWords(words).toList()
                 }
             }
+            "textsWithWords" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                val words = (call.argument<String>("words") ?: "").trim()
+                background(result, Work.read) {
+                    if (words.isEmpty()) emptyList()
+                    else TextStore(activity).textsWithWords(thread, words).map { TextStore.toMap(it) }
+                }
+            }
             "send" -> {
                 val to = (call.argument<List<*>>("addresses") ?: emptyList<Any>())
                     .filterIsInstance<String>()
