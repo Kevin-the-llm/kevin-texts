@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevintexts/chat_list.dart';
 import 'package:kevintexts/chat_screen.dart';
+import 'package:kevintexts/emoji_picker.dart';
 import 'package:kevintexts/kevin.dart';
 import 'package:kevintexts/reactions.dart';
 import 'package:kevintexts/texts.dart';
+import 'package:material_ui/material_ui.dart' show TextField;
 
 import 'fake_texts.dart';
 import 'kevin_screens_test.dart' show app, now;
@@ -320,5 +324,105 @@ void main() {
     );
     // r2 stays a text, so it is not lost.
     expect([for (final t in shown) t.id], [1, 3]);
+  });
+
+  final emojiList = parseEmojiList(
+    File('assets/emoji/emoji.tsv').readAsStringSync(),
+  );
+
+  test('every emoji we can send is read back as that reaction', () {
+    for (final choice in emojiList) {
+      for (final emoji in [choice.emoji, ...choice.skinTones]) {
+        final sent = parseReaction(reactionText(emoji, 'See you at six'));
+        expect(sent?.emoji, emoji);
+        expect(sent?.quote, 'See you at six');
+        // Google Messages' own pattern.
+        expect(parseReaction('$emoji to “Hi”')?.emoji, emoji);
+      }
+    }
+  });
+
+  test('the picker has a button for every group in the list', () {
+    final listed = {for (final choice in emojiList) choice.group};
+    expect({for (final group in emojiGroups) group.number}, listed);
+  });
+
+  test('emoji are found by the start of their words, or by themselves', () {
+    List<String> found(String typed) => [
+      for (final choice in searchEmoji(emojiList, typed)) choice.emoji,
+    ];
+    expect(found('Pizza'), contains('🍕'));
+    expect(found('red hea'), contains('❤️'));
+    expect(found('🍕'), ['🍕']);
+    expect(found('👍🏽'), ['👍']);
+    // "cat" is inside "education", but starts no word there.
+    expect(found('cat'), isNot(contains('🎓')));
+    expect(found('zzzz'), isEmpty);
+  });
+
+  Future<FakeTexts> openMoreEmoji(WidgetTester tester) async {
+    final api = FakeTexts()
+      ..missingEmoji.add('😀')
+      ..texts = {
+        7: [text(1, 'See you at six')],
+      };
+    await tester.pumpWidget(
+      app(
+        ChatScreen(
+          api: api,
+          kind: ChatKind.plain,
+          threadId: 7,
+          title: 'Sam',
+          addresses: const ['+15550107'],
+          now: now,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('See you at six'));
+    await tester.pumpAndSettle();
+    await tester.tap(findTooltip('More emoji'));
+    await tester.pumpAndSettle();
+    return api;
+  }
+
+  testWidgets('More emoji: search, tap one, and it goes out as a reaction', (
+    tester,
+  ) async {
+    final api = await openMoreEmoji(tester);
+    expect(find.text('😃'), findsOneWidget);
+    // This phone has no picture for it.
+    expect(find.text('😀'), findsNothing);
+    final searchBox = find.descendant(
+      of: find.byType(EmojiPicker),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(searchBox, 'pizza');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('🍕'));
+    await tester.pumpAndSettle();
+    expect(api.sent.single.$2, 'Reacted 🍕 to “See you at six”');
+    expect(api.links[7]!.values.single, contains('|🍕|'));
+  });
+
+  testWidgets('More emoji: a group, and a skin tone by press and hold', (
+    tester,
+  ) async {
+    final api = await openMoreEmoji(tester);
+    await tester.tap(findTooltip('People'));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('👋'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('👋🏽'));
+    await tester.pumpAndSettle();
+    expect(api.sent.single.$2, 'Reacted 👋🏽 to “See you at six”');
+  });
+
+  testWidgets('More emoji: going back sends nothing', (tester) async {
+    final api = await openMoreEmoji(tester);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(EmojiPicker), findsNothing);
+    expect(api.sent, isEmpty);
   });
 }

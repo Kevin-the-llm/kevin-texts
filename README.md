@@ -59,7 +59,8 @@ for reading, changing and building the app and its servers.
 - **Spam & blocked.** At the top of Settings. The settings button shows how
   many chats in it have new texts since you last looked there.
 - **Spam protection** (off until you turn it on in Settings). See below.
-- **Reactions.** Press and hold a text and pick an emoji. It goes out as
+- **Reactions.** Press and hold a text and pick an emoji, or tap the button
+  after them to search every emoji the phone can show. It goes out as
   a short text in the iPhone pattern (`Liked “…”`), which Google Messages
   and iPhones show as a reaction. The phone remembers which text each of
   your reactions is for, so it always shows as a round badge on that
@@ -92,6 +93,14 @@ for reading, changing and building the app and its servers.
   from a notification. A chat with no choice uses the SIM in the phone's
   settings. If a scheduled text's SIM is not in the phone at its time, the text
   does not go out by itself, and the app tells you.
+- **Voice messages.** While the text box is empty, a microphone is where Send
+  is. Tap it, talk, and tap stop. Listen to the message first if you like,
+  add words, then tap Send. The phone asks to use the microphone the first
+  time. The sound is AMR, as clear as a phone call, because that is the one
+  format every phone with picture texts must play. How long it can be depends
+  on your phone company: about 9 minutes when a picture text may be 1 MB.
+  Leaving the app stops the recording and keeps it. Secure chats do not have
+  this yet.
 - **Attachments.** Pictures show in the chat, and videos play in the phone's
   video player. Voice messages and other sounds play right in the chat. A
   contact card shows its name and opens in the contacts app, and any other

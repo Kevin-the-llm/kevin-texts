@@ -99,13 +99,18 @@ class Sender(private val context: Context) {
             val message = Message(body, to.toTypedArray())
             // All the pictures must fit in ONE text. The limit is for the
             // whole text, so more pictures means each one gets smaller.
-            // A video was made to fit when it was picked, and goes alone.
+            // A video or a voice message was made to fit, and goes alone.
             val each = Logic.bytesPerPicture(maxTextBytes(subId), pictures.size)
             val shrinker = Pictures(context)
             pictures.forEachIndexed { i, attachment ->
                 if (attachment.isVideo) {
                     val name = "video_" + (i + 1) + ".mp4"
-                    message.addMedia(attachment.bytes, "video/mp4", name, name)
+                    message.addMedia(attachment.bytes, attachment.mimeType, name, name)
+                    return@forEachIndexed
+                }
+                if (attachment.isVoice) {
+                    val name = "voice_" + (i + 1) + ".amr"
+                    message.addMedia(attachment.bytes, attachment.mimeType, name, name)
                     return@forEachIndexed
                 }
                 val small = shrinker.shrink(attachment.bytes, each)
@@ -114,7 +119,7 @@ class Sender(private val context: Context) {
                     return false
                 }
                 val name = "picture_" + (i + 1) + ".jpg"
-                message.addMedia(small, "image/jpeg", name, name)
+                message.addMedia(small, attachment.mimeType, name, name)
             }
             newestBeforeSend = store.lastMmsId()
             Transaction(context, settings)
@@ -145,8 +150,8 @@ class Sender(private val context: Context) {
 
     /**
      * The biggest picture text that every SIM's phone company takes, in bytes.
-     * A video is made to fit before the text is sent, and the person can still
-     * choose another SIM after that.
+     * A video or voice message is made to fit before the text is sent, and the
+     * person can still choose another SIM after that.
      */
     fun maxTextBytesOnAnySim(): Int {
         val limits = Sims(context).all().map { sim -> maxTextBytes(sim.id) }
@@ -248,5 +253,17 @@ class SentReceiver : BroadcastReceiver() {
     }
 }
 
-/** A picture (a JPEG) or a video (an MP4) that is ready to send. */
-class Attachment(val bytes: ByteArray, val isVideo: Boolean)
+/** A picture, a video or a voice message that is ready to send. */
+class Attachment(val bytes: ByteArray, val mimeType: String) {
+    val isVideo get() = mimeType.startsWith("video/")
+    val isVoice get() = mimeType.startsWith("audio/")
+
+    /** A video or a voice message can fill a whole text, so it goes on its own. */
+    val goesAlone get() = isVideo || isVoice
+
+    companion object {
+        const val PICTURE = "image/jpeg"
+        const val VIDEO = "video/mp4"
+        const val VOICE = "audio/amr"
+    }
+}
