@@ -51,6 +51,10 @@
          person taps "Scan their code"; pictures never leave the phone. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <!-- Record a voice message. Asked for only when the person taps the
+         microphone; nothing goes out until they tap Send. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <!-- "Save to gallery" on Android 8 and 9. Newer phones need no
          permission for it. Asked for only when the person taps Save. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -260,6 +264,7 @@
         <receiver android:name=".SentReceiver" android:exported="false"/>
         <receiver android:name=".DeliveredReceiver" android:exported="false"/>
         <receiver android:name=".NotificationActionReceiver" android:exported="false"/>
+        <receiver android:name=".CopyCodeReceiver" android:exported="false"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

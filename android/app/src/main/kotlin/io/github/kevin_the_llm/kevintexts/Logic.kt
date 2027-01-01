@@ -172,6 +172,15 @@ object Logic {
         return chats
     }
 
+    /**
+     * True: a snooze that ends at [until] (Snoozes.ALWAYS: never) still
+     * counts at [now]. The same rule as isSnoozed in lib/snooze.dart.
+     */
+    fun isSnoozed(until: Long?, now: Long): Boolean {
+        if (until == null) return false
+        return until == Snoozes.ALWAYS || until > now
+    }
+
     /** The text chat an archive key ("t:12") is for, or null. */
     fun archivedThread(key: String): Long? =
         if (key.startsWith("t:")) key.removePrefix("t:").toLongOrNull() else null
@@ -430,6 +439,15 @@ object Logic {
         val room = total.coerceIn(100 * 1024, 2 * 1024 * 1024).toLong() * 9 / 10
         return (room / maxOf(1, count)).toInt()
     }
+
+    /** The best quality of AMR, the one sound format every MMS phone must play. */
+    const val VOICE_BITRATE = 12_200
+
+    /** One second of it in the file: 50 frames of 32 bytes, and some room. */
+    private const val VOICE_BYTES_PER_SECOND = 1_700
+
+    /** The longest voice message that fits in [maxBytes], in seconds. */
+    fun longestVoiceSeconds(maxBytes: Int): Int = maxBytes / VOICE_BYTES_PER_SECOND
 
     /**
      * True if two written phone numbers are the same phone. "+1 555 010 0100"

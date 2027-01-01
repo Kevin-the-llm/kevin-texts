@@ -16,6 +16,7 @@ import 'secure.dart';
 import 'secure_screens.dart';
 import 'settings.dart';
 import 'share.dart';
+import 'snooze.dart';
 import 'spam.dart';
 import 'starred.dart';
 import 'texts.dart';
@@ -274,6 +275,10 @@ class _ChatListScreenState extends State<ChatListScreen>
   /// The archive (see isArchived), and the folder the screen shows.
   Map<String, int> _archive = const {};
 
+  /// The snoozed chats, and a timer for when the next snooze ends.
+  Map<String, int> _snoozes = const {};
+  Timer? _snoozeEnds;
+
   /// The pinned chats' keys (see archiveKey), top first.
   List<String> _pinOrder = const [];
   _Folder _folder = _Folder.chats;
@@ -313,6 +318,7 @@ class _ChatListScreenState extends State<ChatListScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _lookAgain?.cancel();
+    _snoozeEnds?.cancel();
     _changes?.cancel();
     _launches?.cancel();
     _secureChanges?.cancel();
@@ -328,8 +334,52 @@ class _ChatListScreenState extends State<ChatListScreen>
   bool _more = false;
   int _loads = 0;
 
+  Future<void> _loadSnoozes() async {
+    try {
+      final snoozes = await widget.api.snoozes();
+      if (mounted) _showSnoozes(snoozes);
+    } catch (_) {
+      // The marks stay as they were.
+    }
+  }
+
+  void _showSnoozes(Map<String, int> snoozes) {
+    setState(() => _snoozes = snoozes);
+    _snoozeEnds?.cancel();
+    final now = _now();
+    int? nextEnd;
+    for (final until in snoozes.values) {
+      if (until == snoozedAlways || !isSnoozed(until, now)) continue;
+      if (nextEnd == null || until < nextEnd) nextEnd = until;
+    }
+    if (nextEnd == null) return;
+    _snoozeEnds = Timer(
+      Duration(milliseconds: nextEnd - now.millisecondsSinceEpoch),
+      _loadSnoozes,
+    );
+  }
+
+  DateTime _now() => (widget.now ?? DateTime.now)();
+
+  bool _isSnoozed(Object chat) => isSnoozed(_snoozes[archiveKey(chat)], _now());
+
+  /// Snooze [chat] for a time the person picks, or end its snooze.
+  Future<void> _snooze(Object chat) async {
+    final key = archiveKey(chat);
+    await changeSnooze(
+      context,
+      widget.api,
+      key: key,
+      until: _snoozes[key],
+      now: _now,
+      say: _say,
+    );
+    if (mounted) await _loadSnoozes();
+  }
+
   Future<void> _load() async {
     final mine = ++_loads;
+    _loadSnoozes();
     // The archive first, on its own: archived chats must not show before
     // it is read, and a failed chat list must not leave it unread.
     try {
@@ -719,6 +769,7 @@ class _ChatListScreenState extends State<ChatListScreen>
         ),
       ),
     );
+    _loadSnoozes();
     _loadSecure();
   }
 
@@ -1118,7 +1169,7 @@ class _ChatListScreenState extends State<ChatListScreen>
   bool get _canBeUnread => _folder != _Folder.archived;
 
   /// The choices for [chat] that text chats and secure chats share.
-  List<Widget> _unreadAndSelectTiles(Object chat) {
+  List<Widget> _sharedTiles(Object chat) {
     final unread = _unreadOf(chat) > 0;
     return [
       if (unread)
@@ -1129,12 +1180,19 @@ class _ChatListScreenState extends State<ChatListScreen>
           'Mark as unread',
           'unread',
         ),
+      // Spam makes no notification anyway.
+      if (_folder != _Folder.spam)
+        SnoozeTile(
+          until: _snoozes[archiveKey(chat)],
+          now: _now(),
+          onTap: () => Navigator.of(context).pop('snooze'),
+        ),
       const _ChoiceTile(Icons.checklist, 'Select chats', 'select'),
     ];
   }
 
-  /// Press and hold a secure chat: pin it, mark it as unread, select it,
-  /// archive it, or bring it back.
+  /// Press and hold a secure chat: pin it, mark it as unread, snooze it, select
+  /// it, archive it, or bring it back.
   Future<void> _secureMenu(SecureChat c) async {
     final k = KevinColors.of(context);
     final archived = isArchived(_archive, c);
@@ -1165,7 +1223,7 @@ class _ChatListScreenState extends State<ChatListScreen>
               ),
               // An archived chat is not pinned (it would stay hidden here).
               if (_folder == _Folder.chats) _PinTile(pinned: c.pinned),
-              ..._unreadAndSelectTiles(c),
+              ..._sharedTiles(c),
               ListTile(
                 leading: Icon(
                   archived ? Icons.unarchive_outlined : Icons.archive_outlined,
@@ -1181,6 +1239,7 @@ class _ChatListScreenState extends State<ChatListScreen>
     );
     if (!mounted || pick == null) return;
     if (pick == 'archive') return _setArchived(c, !archived);
+    if (pick == 'snooze') return _snooze(c);
     if (pick == 'select') return _toggleSelected(c);
     if (pick == 'read') return _setUnread([c], false);
     if (pick == 'unread') return _setUnread([c], true);
@@ -1217,8 +1276,8 @@ class _ChatListScreenState extends State<ChatListScreen>
     }
   }
 
-  /// Press and hold a chat: pin it, mark it as unread, select it, archive
-  /// it, or delete it.
+  /// Press and hold a chat: pin it, mark it as unread, snooze it, select
+  /// it, archive it, or delete it.
   Future<void> _menu(ChatThread t) async {
     final k = KevinColors.of(context);
     final pick = await showModalBottomSheet<String>(
@@ -1254,7 +1313,7 @@ class _ChatListScreenState extends State<ChatListScreen>
                 ),
               // An archived chat is not pinned (it would stay hidden here).
               if (_folder == _Folder.chats) _PinTile(pinned: t.pinned),
-              ..._unreadAndSelectTiles(t),
+              ..._sharedTiles(t),
               if (_folder != _Folder.spam)
                 ListTile(
                   leading: Icon(
@@ -1281,6 +1340,7 @@ class _ChatListScreenState extends State<ChatListScreen>
     if (!mounted || pick == null) return;
     if (pick == 'archive') return _setArchived(t, !isArchived(_archive, t));
     if (pick == 'not spam') return _notSpam(t);
+    if (pick == 'snooze') return _snooze(t);
     if (pick == 'select') return _toggleSelected(t);
     if (pick == 'read') return _setUnread([t], false);
     if (pick == 'unread') return _setUnread([t], true);
@@ -1837,6 +1897,7 @@ class _ChatListScreenState extends State<ChatListScreen>
             onHold: selecting ? toggle : () => _secureMenu(chat),
             holdDrags: holdDrags,
             selected: isSelected,
+            snoozed: _isSnoozed(chat),
           ),
         );
       }
@@ -1858,6 +1919,7 @@ class _ChatListScreenState extends State<ChatListScreen>
           onHold: selecting ? toggle : () => _menu(t),
           holdDrags: holdDrags,
           selected: isSelected,
+          snoozed: _isSnoozed(t),
           spam: _isSpam(t),
         ),
       );
@@ -2147,10 +2209,14 @@ class _Row extends StatelessWidget {
     this.holdDrags = false,
     this.spam = false,
     this.selected,
+    this.snoozed = false,
   });
   final ChatThread thread;
   final DateTime now;
   final VoidCallback onTap;
+
+  /// Snoozed: a small clock next to the name.
+  final bool snoozed;
 
   /// Kevin, or the person, said this chat is spam: an orange spam badge.
   final bool spam;
@@ -2176,6 +2242,7 @@ class _Row extends StatelessWidget {
       label:
           '${thread.title}. ${spam ? 'Spam. ' : ''}'
           '${thread.pinned ? 'Pinned. ' : ''}'
+          '${snoozed ? 'Snoozed. ' : ''}'
           '${unread ? '${thread.unread} new. ' : ''}'
           '${thread.snippet}. $when',
       excludeSemantics: true,
@@ -2220,6 +2287,7 @@ class _Row extends StatelessWidget {
                         ),
                         if (spam) const _SpamBadge(),
                         if (thread.pinned) const _PinMark(),
+                        if (snoozed) const SnoozeMark(),
                       ],
                     ),
                     Text(
@@ -2366,10 +2434,14 @@ class _SecureRow extends StatelessWidget {
     required this.onHold,
     this.holdDrags = false,
     this.selected,
+    this.snoozed = false,
   });
   final SecureChat chat;
   final DateTime now;
   final VoidCallback onTap;
+
+  /// See _Row.snoozed.
+  final bool snoozed;
 
   /// See _Row.selected.
   final bool? selected;
@@ -2392,6 +2464,7 @@ class _SecureRow extends StatelessWidget {
       label:
           '${chat.title}. ${chat.private ? 'Private chat' : 'Secure chat'}. '
           '${chat.pinned ? 'Pinned. ' : ''}'
+          '${snoozed ? 'Snoozed. ' : ''}'
           '${unread ? '${chat.unread} new. ' : ''}${chat.snippet}. $when',
       excludeSemantics: true,
       onTap: onTap,
@@ -2467,6 +2540,7 @@ class _SecureRow extends StatelessWidget {
                         else
                           Icon(Icons.lock, size: 14, color: k.coralText),
                         if (chat.pinned) const _PinMark(),
+                        if (snoozed) const SnoozeMark(),
                       ],
                     ),
                     Text(

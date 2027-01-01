@@ -43,6 +43,9 @@ for reading, changing and building the app and its servers.
 - **Mark as unread.** Press and hold a chat and tap Mark as unread. It makes
   no notification. An archived chat can't be marked, because a new unread
   message is what brings a chat out of the archive.
+- **Snooze.** Press and hold a chat, or tap the three dots in it, and tap
+  Snooze chat: for 1 hour, 8 hours, 24 hours or always. New texts still come
+  in, with no notification, and a small clock shows next to the chat's name.
 - **Select several chats.** Press and hold a chat and tap Select chats, then
   tap more chats. The buttons at the top pin, mark as read or unread, archive
   or delete all of them. Secure chats can't be deleted this way.
@@ -52,6 +55,11 @@ for reading, changing and building the app and its servers.
 - **Calls.** In a plain text chat with one person, the phone button at the
   top opens the phone's own call app with the number filled in. The call
   starts when you tap call there.
+  A phone number inside a text works the same way: tap it. Numbers from
+  outside North America need their "+" and country code.
+- **Sign-in codes.** A text with a sign-in code gets a button that copies the
+  code with one tap, under the text and on its notification. The phone finds
+  the code by itself; nothing is sent anywhere.
 - **Archive.** Swipe a chat, or press and hold it and tap Archive. A new
   message that comes in brings it back for good (the app compares unread
   counts, not times: the phone moves a chat's time without a new message).
@@ -59,7 +67,8 @@ for reading, changing and building the app and its servers.
 - **Spam & blocked.** At the top of Settings. The settings button shows how
   many chats in it have new texts since you last looked there.
 - **Spam protection** (off until you turn it on in Settings). See below.
-- **Reactions.** Press and hold a text and pick an emoji. It goes out as
+- **Reactions.** Press and hold a text and pick an emoji, or tap the button
+  after them to search every emoji the phone can show. It goes out as
   a short text in the iPhone pattern (`Liked “…”`), which Google Messages
   and iPhones show as a reaction. The phone remembers which text each of
   your reactions is for, so it always shows as a round badge on that
@@ -86,6 +95,14 @@ for reading, changing and building the app and its servers.
   minute after it starts and is unlocked. Android can send it up to an hour
   late until you allow "Alarms & reminders", which the app offers when you
   pick a time. Secure chats can't schedule yet.
+- **Voice messages.** While the text box is empty, a microphone is where Send
+  is. Tap it, talk, and tap stop. Listen to the message first if you like,
+  add words, then tap Send. The phone asks to use the microphone the first
+  time. The sound is AMR, as clear as a phone call, because that is the one
+  format every phone with picture texts must play. How long it can be depends
+  on your phone company: about 9 minutes when a picture text may be 1 MB.
+  Leaving the app stops the recording and keeps it. Secure chats do not have
+  this yet.
 - **Attachments.** Pictures show in the chat, and videos play in the phone's
   video player. Voice messages and other sounds play right in the chat. A
   contact card shows its name and opens in the contacts app, and any other
