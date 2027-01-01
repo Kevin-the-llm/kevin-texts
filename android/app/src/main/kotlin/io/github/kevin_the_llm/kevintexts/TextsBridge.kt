@@ -250,6 +250,15 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             "maySendOnTime" -> result.success(ScheduledSender(activity).mayBeExact())
             "askToSendOnTime" -> result.success(askToSendOnTime())
             "pickPicture" -> pickPicture(result)
+            "pictureLimit" -> background(result, Work.media) { pictureLimit() }
+            "keepPicture" -> {
+                val bytes = call.argument<ByteArray>("bytes") ?: ByteArray(0)
+                background(result, Work.media) { keepForSending(bytes) }
+            }
+            "keepGif" -> {
+                val bytes = call.argument<ByteArray>("bytes") ?: ByteArray(0)
+                result.success(keepPicture(Attachment(bytes, Attachment.GIF)))
+            }
             "dropPicture" -> {
                 picked.remove((call.argument<Number>("token") ?: -1).toInt())
                 result.success(null)
@@ -310,7 +319,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 val id = (call.argument<Number>("id") ?: -1).toLong()
                 val side = (call.argument<Number>("side") ?: 600).toInt().coerceIn(64, 2400)
                 background(result) {
-                    Pictures(activity).small(Uri.parse("content://mms/part/$id"), side)
+                    Pictures(activity).forScreen(Uri.parse("content://mms/part/$id"), side)
                 }
             }
             "markRead" -> {
@@ -575,8 +584,8 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 "title" to TextStore(activity).who(textThread).title,
                 "body" to text.body,
                 "sendAt" to text.sendAt,
-                "pictures" to text.attachmentIsVideo.count { isVideo -> !isVideo },
-                "videos" to text.attachmentIsVideo.count { isVideo -> isVideo },
+                "pictures" to text.pictures,
+                "videos" to text.videos,
                 "mayHaveFailed" to text.mayHaveFailed,
             ))
         }
@@ -927,8 +936,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         }
         // Media, not the text store's thread: a video takes many seconds.
         background(answer, Work.media) {
-            val limit = Sender(activity.applicationContext).maxTextBytes()
-            val budget = Logic.bytesPerPicture(limit, 1)
+            val budget = pictureLimit()
             val type = try {
                 activity.contentResolver.getType(uri)
             } catch (e: RuntimeException) {
@@ -938,12 +946,25 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 ready(Videos(activity).prepare(uri, budget, ::keepPicture))
             } else {
                 val pictures = Pictures(activity)
-                val bytes = pictures.forSending(uri, budget)
+                // Flutter finds out if it moves, and makes it fit.
+                val gif = pictures.gif(uri)
+                if (gif != null) return@background mapOf("gif" to gif)
+                val picture = pictures.forSending(uri, budget)
                     ?: throw IllegalStateException("picture")
-                val token = keepPicture(Attachment(bytes, isVideo = false))
-                mapOf("token" to token, "small" to pictures.small(uri, 320, 80), "bytes" to bytes.size)
+                mapOf("token" to keepPicture(picture), "small" to pictures.small(uri, 320, 80))
             }
         }
+    }
+
+    /** The most bytes that one picture, GIF or video on its own may have. */
+    private fun pictureLimit(): Int =
+        Logic.bytesPerPicture(Sender(activity.applicationContext).maxTextBytes(), 1)
+
+    /** A still picture that Flutter already has, such as a sticker from the keyboard. */
+    private fun keepForSending(bytes: ByteArray): Map<String, Any?> {
+        val picture = Pictures(activity).forSending(bytes, pictureLimit())
+            ?: throw IllegalStateException("picture")
+        return mapOf("token" to keepPicture(picture), "small" to picture.bytes)
     }
 
     /** A video for Flutter: its token and little picture, or why it can't go. */

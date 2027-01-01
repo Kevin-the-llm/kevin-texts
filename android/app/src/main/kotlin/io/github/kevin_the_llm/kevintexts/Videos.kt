@@ -113,7 +113,7 @@ class Videos(private val context: Context) {
         val shrunk = shrink(uri, budgetBytes)
         val bytes = shrunk.bytes ?: return PreparedVideo(null, null, shrunk.tooLong, shrunk.longestSeconds)
         val small = thumbnail(uri, 320) ?: return PreparedVideo(null, null, false, 0)
-        return PreparedVideo(keep(Attachment(bytes, isVideo = true)), small, false, 0)
+        return PreparedVideo(keep(Attachment(bytes, Attachment.MP4)), small, false, 0)
     }
 
     /**

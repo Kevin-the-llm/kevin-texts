@@ -12,14 +12,17 @@ data class ScheduledText(
     val addresses: List<String>,
     val body: String,
     val sendAt: Long,
-    /** The kind of each attachment. Its bytes are in a file of their own. */
-    val attachmentIsVideo: List<Boolean>,
+    /** The type of each attachment. Its bytes are in a file of their own. */
+    val attachmentTypes: List<String>,
     /**
      * A send was started and did not end well, or the app was stopped in the
      * middle of it. It never goes out again by itself: it could go out twice.
      */
     val mayHaveFailed: Boolean = false,
-)
+) {
+    val videos get() = attachmentTypes.count { it == Attachment.MP4 }
+    val pictures get() = attachmentTypes.size - videos
+}
 
 /**
  * The texts that wait for their time, sealed on this phone (see [SealedFile]).
@@ -54,8 +57,8 @@ class ScheduledTexts(context: Context) {
         val newestId = before.maxOfOrNull { it.id } ?: 0
         val id = maxOf(System.currentTimeMillis(), newestId + 1)
         attachments.forEachIndexed { i, attachment -> attachmentFile(id, i).write(attachment.bytes) }
-        val kinds = attachments.map { it.isVideo }
-        save(before + ScheduledText(id, threadId, addresses, body, sendAt, kinds))
+        val types = attachments.map { it.mimeType }
+        save(before + ScheduledText(id, threadId, addresses, body, sendAt, types))
     }
 
     /** Put [changed] in the place of the text with the same id. */
@@ -68,7 +71,7 @@ class ScheduledTexts(context: Context) {
         val before = all()
         val text = before.firstOrNull { it.id == id } ?: return false
         save(before - text)
-        for (i in text.attachmentIsVideo.indices) attachmentFile(id, i).write(null)
+        for (i in text.attachmentTypes.indices) attachmentFile(id, i).write(null)
         return true
     }
 
@@ -93,9 +96,9 @@ class ScheduledTexts(context: Context) {
     /** The pictures or the video of [text]. Null if one of them can't be read. */
     fun attachments(text: ScheduledText): List<Attachment>? {
         val attachments = ArrayList<Attachment>()
-        text.attachmentIsVideo.forEachIndexed { i, isVideo ->
+        text.attachmentTypes.forEachIndexed { i, mimeType ->
             val bytes = attachmentFile(text.id, i).read() ?: return null
-            attachments.add(Attachment(bytes, isVideo))
+            attachments.add(Attachment(bytes, mimeType))
         }
         return attachments
     }
@@ -115,19 +118,23 @@ class ScheduledTexts(context: Context) {
         .put("addresses", JSONArray(text.addresses))
         .put("body", text.body)
         .put("sendAt", text.sendAt)
-        .put("videos", JSONArray(text.attachmentIsVideo))
+        .put("types", JSONArray(text.attachmentTypes))
         .put("mayHaveFailed", text.mayHaveFailed)
 
     private fun fromJson(json: JSONObject): ScheduledText {
         val addresses = json.getJSONArray("addresses")
-        val videos = json.getJSONArray("videos")
+        val types = json.optJSONArray("types")
+        val videos = json.optJSONArray("videos") ?: JSONArray()
         return ScheduledText(
             id = json.getLong("id"),
             threadId = json.getLong("thread"),
             addresses = List(addresses.length()) { addresses.getString(it) },
             body = json.getString("body"),
             sendAt = json.getLong("sendAt"),
-            attachmentIsVideo = List(videos.length()) { videos.getBoolean(it) },
+            attachmentTypes = Logic.scheduledTypes(
+                types?.let { list -> List(list.length()) { list.getString(it) } },
+                List(videos.length()) { videos.getBoolean(it) },
+            ),
             mayHaveFailed = json.getBoolean("mayHaveFailed"),
         )
     }

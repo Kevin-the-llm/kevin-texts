@@ -590,6 +590,58 @@ void main() {
     expect(find.bySemanticsLabel('A picture to send'), findsNothing);
   });
 
+  testWidgets('a GIF from the keyboard goes out, on its own', (tester) async {
+    final api = FakeTexts()
+      ..nextInsert = Picked(8, onePixel, gif: true)
+      ..nextPick = Picked(9, onePixel);
+    await tester.pumpWidget(
+      app(
+        ChatScreen(
+          api: api,
+          kind: ChatKind.plain,
+          threadId: 7,
+          title: 'Sam',
+          addresses: const ['+15550107'],
+          now: now,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final box = tester.state<EditableTextState>(find.byType(EditableText));
+    final fromKeyboard = KeyboardInsertedContent(
+      mimeType: 'image/gif',
+      uri: 'content://keyboard/1',
+      data: onePixel,
+    );
+
+    // A picture is in the text, so the GIF has to wait.
+    await tester.tap(findTooltip('Add a picture or video'));
+    await tester.pumpAndSettle();
+    box.insertContent(fromKeyboard);
+    await tester.pumpAndSettle();
+    expect(api.dropped, [8]);
+    expect(
+      find.text('A GIF goes in a text on its own. Send the pictures first.'),
+      findsOneWidget,
+    );
+
+    // The note lies over the picture for a few seconds.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.tap(findTooltip('Take this picture out'));
+    await tester.pumpAndSettle();
+    box.insertContent(fromKeyboard);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('A GIF to send'), findsOneWidget);
+    expect(api.sent, isEmpty);
+
+    await tester.tap(findTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(api.sentPictures, [
+      [8],
+    ]);
+  });
+
   testWidgets('leaving the app while a video gets ready closes the chat', (
     tester,
   ) async {

@@ -203,9 +203,7 @@ class _ShareScreenState extends State<ShareScreen> {
                             width: 64,
                             height: 64,
                             fit: BoxFit.cover,
-                            semanticLabel: p.video
-                                ? 'Shared video'
-                                : 'Shared picture',
+                            semanticLabel: 'Shared ${p.kind}',
                           ),
                         ),
                       ),

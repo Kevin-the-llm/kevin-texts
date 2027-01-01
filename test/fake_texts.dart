@@ -709,6 +709,16 @@ class FakeTexts implements TextsApi {
   Completer<Picked?>? pickWaits;
 
   Object? pickError;
+
+  /// What the keyboard put in the text, and what the phone makes of it.
+  final inserted = <Uint8List>[];
+  Picked? nextInsert;
+  @override
+  Future<Picked?> insertPicture(Uint8List bytes) async {
+    inserted.add(bytes);
+    return nextInsert;
+  }
+
   @override
   Future<void> dropPicture(int token) async => dropped.add(token);
 
