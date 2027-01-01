@@ -47,6 +47,10 @@
          person taps "Scan their code"; pictures never leave the phone. -->
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <!-- "Save to gallery" on Android 8 and 9. Newer phones need no
+         permission for it. Asked for only when the person taps Save. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28"/>
     <!-- Texts stay on this phone. allowBackup stops cloud backup on old
          phones; on Android 12 and newer, res/xml/data_extraction_rules.xml
          stops cloud backup and the copy to a new phone. -->

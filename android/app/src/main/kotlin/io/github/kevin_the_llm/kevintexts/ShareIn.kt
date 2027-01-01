@@ -32,6 +32,30 @@ class ShareIn(private val context: Context) {
                 SharedKind.OTHER -> found.failed++
             }
         }
+        addFiles(pictureLinks, videoLinks, keep, found)
+        val words = Logic.sharedWords(
+            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
+            intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString(),
+        )
+        return answer(found) + mapOf("thread" to faceThread(intent), "body" to words)
+    }
+
+    /**
+     * Make pictures and videos of picture texts ready to send again, in the
+     * same shape as a share. Slow, like [read].
+     */
+    fun forward(pictureIds: List<Long>, videoIds: List<Long>, keep: (Attachment) -> Int): Map<String, Any?> {
+        val found = Found()
+        addFiles(pictureIds.map { partLink(it) }, videoIds.map { partLink(it) }, keep, found)
+        return answer(found)
+    }
+
+    private fun partLink(partId: Long): Uri = Uri.parse("content://mms/part/$partId")
+
+    /** What fits in one text: one video, or up to five pictures. */
+    private fun addFiles(
+        pictureLinks: List<Uri>, videoLinks: List<Uri>, keep: (Attachment) -> Int, found: Found,
+    ) {
         val budget = Logic.bytesPerPicture(Sender(context).maxTextBytes(), 1)
         // A video fills a whole text, so it goes on its own.
         if (videoLinks.isNotEmpty()) addVideo(videoLinks.first(), budget, keep, found)
@@ -42,22 +66,17 @@ class ShareIn(private val context: Context) {
             found.videos = maxOf(0, videoLinks.size - 1)
             addPictures(pictureLinks, budget, keep, found)
         }
-        val words = Logic.sharedWords(
-            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
-            intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.toString(),
-        )
-        return mapOf(
-            "share" to true,
-            "thread" to faceThread(intent),
-            "body" to words,
-            "pictures" to found.items,
-            "videos" to found.videos,
-            "alone" to found.alone,
-            "tooLong" to found.tooLong,
-            "failed" to found.failed,
-            "more" to found.more,
-        )
     }
+
+    private fun answer(found: Found): Map<String, Any?> = mapOf(
+        "share" to true,
+        "pictures" to found.items,
+        "videos" to found.videos,
+        "alone" to found.alone,
+        "tooLong" to found.tooLong,
+        "failed" to found.failed,
+        "more" to found.more,
+    )
 
     /** What a share gave, and what was left out. */
     private class Found {

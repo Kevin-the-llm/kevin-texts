@@ -11,6 +11,7 @@ import 'kevin_ask.dart';
 import 'kevin_bar.dart';
 import 'link_views.dart';
 import 'look.dart';
+import 'message_actions.dart';
 import 'message_details.dart';
 import 'parts.dart';
 import 'reaction_fix.dart';
@@ -35,8 +36,13 @@ class ChatScreen extends StatefulWidget {
     this.kevinButtons = const {'replies', 'write', 'sumup'},
     required this.kind,
     this.kevinOff = false,
+    this.onForward,
   });
   final TextsApi api;
+
+  /// Let the person pick a chat for texts from this one. [kevinOff]: some of
+  /// the words may be from a private chat, so Kevin must not read them there.
+  final void Function(Launch share, {required bool kevinOff})? onForward;
 
   /// Kevin, for the Kevin buttons. Null: this app has no Kevin.
   final Kevin? kevin;
@@ -417,10 +423,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     try {
       final texts = await widget.api.messages(widget.threadId);
       await _loadLinks();
+      await _loadStars();
       if (!mounted) return;
       setState(() {
         _texts = texts;
         _error = null;
+        // A picked text can be gone: deleted, or now shown as a reaction.
+        final shownKeys = {for (final text in _shownTexts()) text.key};
+        _pickedKeys.retainAll(shownKeys);
       });
       // The person sees the chat, so its texts are read.
       if (_front) await widget.api.markRead(widget.threadId);
@@ -433,14 +443,174 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Press and hold a text: react with an emoji, copy its words, or see its
-  /// details. [marks] are the reactions on it.
+  /// The texts with a star: key to time (see TextsApi.stars).
+  Map<String, int> _stars = const {};
+
+  bool _hasStar(TextMessage text) =>
+      _stars[text.key] == text.date.millisecondsSinceEpoch;
+
+  Future<void> _loadStars() async {
+    try {
+      final stars = await widget.api.stars(widget.threadId);
+      if (mounted) setState(() => _stars = stars);
+    } catch (_) {
+      // The chat shows without its stars.
+    }
+  }
+
+  /// The keys of the texts the person picked. Not empty: a tap on a text
+  /// picks it, and the top bar has what to do with them.
+  final _pickedKeys = <String>{};
+  bool get _isPicking => _pickedKeys.isNotEmpty;
+
+  List<TextMessage> _shownTexts() =>
+      applyReactions(_texts ?? const [], _links).$1;
+
+  /// The picked texts, oldest first.
+  List<TextMessage> _pickedTexts() => [
+    for (final text in _shownTexts())
+      if (_pickedKeys.contains(text.key)) text,
+  ];
+
+  void _switchPicked(TextMessage text) => setState(() {
+    if (!_pickedKeys.remove(text.key)) _pickedKeys.add(text.key);
+  });
+
+  void _stopPicking() {
+    if (mounted) setState(_pickedKeys.clear);
+  }
+
+  /// Give [texts] a star, or take the stars away when all of them have one.
+  Future<void> _switchStars(List<TextMessage> texts) async {
+    final turnOn = !texts.every(_hasStar);
+    try {
+      for (final text in texts) {
+        await widget.api.setStar(text, turnOn);
+      }
+    } catch (_) {
+      _say('That did not save. Try again.');
+    }
+    await _loadStars();
+    _stopPicking();
+  }
+
+  Future<void> _copyTexts(List<TextMessage> texts) async {
+    await Clipboard.setData(ClipboardData(text: wordsOfTexts(texts)));
+    _say('Text copied.');
+    _stopPicking();
+  }
+
+  Future<void> _saveMedia(List<TextMessage> texts) async {
+    _stopPicking();
+    _say(await saveToGallery(widget.api, mediaOfTexts(texts)));
+  }
+
+  /// Delete [texts] and the reactions on them, after a yes.
+  Future<void> _deleteTexts(List<TextMessage> texts) async {
+    if (!await askToDeleteTexts(context, texts.length) || !mounted) return;
+    final keys = {for (final text in texts) text.key};
+    final reactions = reactionsOnTexts(_texts ?? const [], _links, keys);
+    var chatIsGone = false;
+    try {
+      chatIsGone = await widget.api.deleteTexts(widget.threadId, [
+        ...texts,
+        ...reactions,
+      ]);
+    } catch (_) {
+      _say('Not everything was deleted. Try again.');
+    }
+    _stopPicking();
+    if (!mounted) return;
+    // The phone gives a new text here another chat id, so this screen would
+    // not show it. Words in the box are kept by staying open.
+    final hasUnsent = _box.text.trim().isNotEmpty || _picked.isNotEmpty;
+    if (chatIsGone && !hasUnsent) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    await _load();
+  }
+
+  /// A text with words, a picture or a video can go to another chat.
+  bool _canForward(List<TextMessage> texts) =>
+      widget.onForward != null &&
+      (wordsOfTexts(texts).isNotEmpty || mediaOfTexts(texts).isNotEmpty);
+
+  /// Forward [texts] as one text: their words, and what fits of their
+  /// pictures. Nothing is sent until the person taps Send in the other chat.
+  Future<void> _forward(List<TextMessage> texts) async {
+    final media = mediaOfTexts(texts);
+    var ready = const Launch(share: true);
+    if (media.isNotEmpty) {
+      final answer = await showDialog<Launch>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => GettingReadyDialog(
+          api: widget.api,
+          work: widget.api.forwardMedia(
+            pictures: [
+              for (final part in media)
+                if (part.isImage) part.id,
+            ],
+            videos: [
+              for (final part in media)
+                if (part.isVideo) part.id,
+            ],
+          ),
+        ),
+      );
+      if (answer == null) return;
+      ready = answer;
+    }
+    final allParts = texts.expand((text) => text.parts).length;
+    final share = Launch(
+      share: true,
+      body: wordsOfTexts(texts),
+      pictures: ready.pictures,
+      videos: ready.videos,
+      alone: ready.alone,
+      more: ready.more,
+      tooLong: ready.tooLong,
+      // Other files, such as contact cards, can't be sent yet.
+      failed: ready.failed + allParts - media.length,
+    );
+    if (!mounted) return;
+    _stopPicking();
+    widget.onForward?.call(
+      share,
+      kevinOff: widget.kevinOff || texts.any(_mayBePrivate),
+    );
+  }
+
+  /// The top bar while texts are picked.
+  PickedTextsBar _pickedTextsBar() {
+    final texts = _pickedTexts();
+    final hasWords = wordsOfTexts(texts).isNotEmpty;
+    final hasMedia = mediaOfTexts(texts).isNotEmpty;
+    return PickedTextsBar(
+      count: texts.length,
+      allStarred: texts.every(_hasStar),
+      onClose: _stopPicking,
+      onStar: () => _switchStars(texts),
+      onDelete: () => _deleteTexts(texts),
+      onCopy: hasWords ? () => _copyTexts(texts) : null,
+      onSave: hasMedia ? () => _saveMedia(texts) : null,
+      onForward: _canForward(texts) ? () => _forward(texts) : null,
+    );
+  }
+
+  /// Press and hold a text: react with an emoji, or pick what to do with the
+  /// text. [marks] are the reactions on it.
   Future<void> _hold(TextMessage t, List<ReactionMark> marks) async {
     final hasWords = t.body.trim().isNotEmpty;
     final k = KevinColors.of(context);
+    final media = mediaOfTexts([t]);
     final pick = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: k.card,
+      // As tall as its lines need: half a screen would hide the last ones.
+      isScrollControlled: true,
+      useSafeArea: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
@@ -490,6 +660,26 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   onTap: () => Navigator.of(context).pop('copy'),
                 ),
               ],
+              if (_canForward([t]))
+                ListTile(
+                  leading: Icon(Icons.forward_outlined, color: k.ink),
+                  title: const Text('Forward'),
+                  onTap: () => Navigator.of(context).pop('forward'),
+                ),
+              if (media.isNotEmpty)
+                ListTile(
+                  leading: Icon(Icons.download_outlined, color: k.ink),
+                  title: Text(saveLabel(media)),
+                  onTap: () => Navigator.of(context).pop('save'),
+                ),
+              ListTile(
+                leading: Icon(
+                  _hasStar(t) ? Icons.star : Icons.star_border,
+                  color: k.ink,
+                ),
+                title: Text(_hasStar(t) ? 'Remove star' : 'Star'),
+                onTap: () => Navigator.of(context).pop('star'),
+              ),
               if (looksLikeReaction(t.body))
                 ListTile(
                   leading: Icon(Icons.add_reaction_outlined, color: k.chipInk),
@@ -502,17 +692,28 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 title: const Text('Details'),
                 onTap: () => Navigator.of(context).pop('details'),
               ),
+              ListTile(
+                leading: Icon(Icons.checklist, color: k.ink),
+                title: const Text('Select more'),
+                onTap: () => Navigator.of(context).pop('select'),
+              ),
+              ListTile(
+                leading: Icon(Icons.delete_outline, color: k.ink),
+                title: const Text('Delete'),
+                onTap: () => Navigator.of(context).pop('delete'),
+              ),
             ],
           ),
         ),
       ),
     );
     if (pick == null || !mounted) return;
-    if (pick == 'copy') {
-      await Clipboard.setData(ClipboardData(text: t.body));
-      _say('Text copied.');
-      return;
-    }
+    if (pick == 'copy') return _copyTexts([t]);
+    if (pick == 'forward') return _forward([t]);
+    if (pick == 'save') return _saveMedia([t]);
+    if (pick == 'star') return _switchStars([t]);
+    if (pick == 'select') return _switchPicked(t);
+    if (pick == 'delete') return _deleteTexts([t]);
     if (pick == 'fix') return _fix(t);
     if (pick == 'details') return _showDetails(t, marks);
     if (!_canSend) return;
@@ -1025,8 +1226,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final now = (widget.now ?? DateTime.now)();
     final title = _title;
     final asPicture = _group || _picked.isNotEmpty;
-    return Scaffold(
-      appBar: AppBar(
+    final chat = Scaffold(
+      appBar: _isPicking ? _pickedTextsBar() : AppBar(
         backgroundColor: k.bg,
         foregroundColor: k.ink,
         elevation: 0,
@@ -1204,16 +1405,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         final at = shown.length - 1 - i;
                         final t = shown[at];
                         final before = at == 0 ? null : shown[at - 1];
-                        return _Bubble(
-                          key: ValueKey(t.key),
+                        final onTap = _tapOn(t);
+                        final bubble = _Bubble(
                           api: widget.api,
                           text: t,
                           marks: marks[t.key] ?? const [],
                           delivered: t.key == lastDelivered,
-                          onHold: () => _fixing != null
-                              ? _pickTarget(t)
-                              : _hold(t, marks[t.key] ?? const []),
-                          onTap: _fixing == null ? null : () => _pickTarget(t),
+                          onHold:
+                              onTap ?? () => _hold(t, marks[t.key] ?? const []),
+                          onTap: onTap,
+                          isStarred: _hasStar(t),
                           writer: _writer(t),
                           // A line with the time after a gap of an hour.
                           header:
@@ -1226,6 +1427,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               askToOpenLink(context, widget.api, url),
                           kevin: widget.kevin,
                           mayLookUp: _mayLookUp(t, newestMine),
+                        );
+                        return PickableText(
+                          key: ValueKey(t.key),
+                          isPicked: _pickedKeys.contains(t.key),
+                          onTap: _isPicking ? onTap : null,
+                          child: bubble,
                         );
                       },
                     ),
@@ -1381,6 +1588,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         ),
       ),
     );
+    // Back first stops the picking, then leaves the chat.
+    return PopScope(
+      canPop: !_isPicking,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _stopPicking();
+      },
+      child: chat,
+    );
+  }
+
+  /// What a tap on [text] does now. Null: nothing special.
+  VoidCallback? _tapOn(TextMessage text) {
+    if (_fixing != null) return () => _pickTarget(text);
+    if (_isPicking) return () => _switchPicked(text);
+    return null;
   }
 }
 
@@ -1406,7 +1628,6 @@ bool canBeCalled(String address) {
 
 class _Bubble extends StatelessWidget {
   const _Bubble({
-    super.key,
     required this.api,
     required this.text,
     required this.writer,
@@ -1416,13 +1637,17 @@ class _Bubble extends StatelessWidget {
     this.onHold,
     this.delivered = false,
     this.onTap,
+    this.isStarred = false,
     required this.onLink,
     required this.kevin,
     required this.mayLookUp,
   });
 
-  /// Tap: only while a reaction is being fixed (picks this text).
+  /// Tap: only while texts are picked, or a reaction is being fixed.
   final VoidCallback? onTap;
+
+  /// The person gave this text a star.
+  final bool isStarred;
 
   /// A tap on a link in the words.
   final void Function(String url) onLink;
@@ -1487,7 +1712,7 @@ class _Bubble extends StatelessWidget {
   /// The emoji reactions on this text.
   final List<ReactionMark> marks;
 
-  /// Press and hold: react with an emoji, copy the words, or see details.
+  /// Press and hold: what the person can do with this text.
   final VoidCallback? onHold;
   final String? writer, header;
   final VoidCallback onRetry;
@@ -1618,14 +1843,19 @@ class _Bubble extends StatelessWidget {
                     ),
                     child: _words(k, words),
                   ),
-                if (mapLink != null && onTap == null)
-                  MapCard(
-                    key: ValueKey(mapLink),
-                    api: api,
-                    url: mapLink,
-                    kevin: kevin,
-                    mayLookUp: mayLookUp,
-                    width: width,
+                if (mapLink != null)
+                  // It stays while texts are picked, so the chat does not
+                  // jump, but a tap on it picks the text.
+                  IgnorePointer(
+                    ignoring: onTap != null,
+                    child: MapCard(
+                      key: ValueKey(mapLink),
+                      api: api,
+                      url: mapLink,
+                      kevin: kevin,
+                      mayLookUp: mayLookUp,
+                      width: width,
+                    ),
                   ),
               ],
             ),
@@ -1633,6 +1863,16 @@ class _Bubble extends StatelessWidget {
         ),
         if (files > 0 && (text.body.isNotEmpty || pictures.isNotEmpty))
           note('And a file that this version can\'t open.'),
+        if (isStarred)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Icon(
+              Icons.star,
+              size: 16,
+              color: k.coralText,
+              semanticLabel: 'Starred',
+            ),
+          ),
         if (text.state == TextState.sending) note('Sending'),
         if (delivered && text.state == TextState.done) note('Delivered'),
         if (failed && text.parts.isNotEmpty) ...[
@@ -1860,12 +2100,25 @@ class _Large extends StatelessWidget {
   final TextPart part;
   final Uint8List small;
 
+  Future<void> _save(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final note = await saveToGallery(api, [part]);
+    messenger.showSnackBar(SnackBar(content: Text(note)));
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.black,
     appBar: AppBar(
       backgroundColor: Colors.black,
       foregroundColor: Colors.white,
+      actions: [
+        IconButton(
+          tooltip: 'Save to gallery',
+          onPressed: () => _save(context),
+          icon: const Icon(Icons.download_outlined),
+        ),
+      ],
     ),
     body: FutureBuilder<Uint8List?>(
       future: api.part(part.id, side: 2000).catchError((_) => null),

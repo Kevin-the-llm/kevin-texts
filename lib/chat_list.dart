@@ -15,6 +15,7 @@ import 'secure_screens.dart';
 import 'settings.dart';
 import 'share.dart';
 import 'spam.dart';
+import 'starred.dart';
 import 'texts.dart';
 import 'when.dart';
 
@@ -1203,10 +1204,16 @@ class _ChatListScreenState extends State<ChatListScreen>
 
   /// Another app shared words or pictures. The person picks the chat (or
   /// tapped its face in the share menu), and it opens with a draft.
-  Future<void> _share(Launch share) async {
+  /// A forward from a chat comes here too ([isForward]). [kevinOff]: see
+  /// ChatScreen.onForward.
+  Future<void> _share(
+    Launch share, {
+    bool isForward = false,
+    bool kevinOff = false,
+  }) async {
     final note = shareNote(share);
     if (shareIsEmpty(share)) {
-      _say(note ?? 'There was nothing to share.');
+      _say(note ?? 'There was nothing to share.', inChat: isForward);
       return;
     }
     // All chats, not the quick first list: an old chat must be there to
@@ -1218,7 +1225,7 @@ class _ChatListScreenState extends State<ChatListScreen>
       archive = await widget.api.archived();
     } catch (_) {
       _dropShared(share);
-      _say('The chats did not load. Share again.');
+      _say('The chats did not load. Try again.', inChat: isForward);
       return;
     }
     await _loadSecure();
@@ -1235,6 +1242,8 @@ class _ChatListScreenState extends State<ChatListScreen>
               texts: threads,
               secure: _secureChats,
               archive: archive,
+              title: isForward ? 'Forward to' : 'Share to',
+              kevinOff: kevinOff,
             ),
           ),
         );
@@ -1247,13 +1256,18 @@ class _ChatListScreenState extends State<ChatListScreen>
         names: picked.names,
         draft: share.body,
         pictures: share.pictures,
+        kevinOff: kevinOff,
       );
     } else if (picked is SecureChat) {
       // The share screen lets a secure chat be picked only with no pictures.
       _dropShared(share);
       _openSecure(picked, draft: share.body);
     } else if (picked is ShareToNew) {
-      final open = await _plainChatFor(share.body, pictures: share.pictures);
+      final open = await _plainChatFor(
+        share.body,
+        pictures: share.pictures,
+        kevinOff: kevinOff,
+      );
       if (open == null) return _dropShared(share);
       open();
     } else {
@@ -1343,6 +1357,8 @@ class _ChatListScreenState extends State<ChatListScreen>
               draft: merged.words,
               pictures: merged.pictures,
               now: widget.now,
+              onForward: (share, {required kevinOff}) =>
+                  _share(share, isForward: true, kevinOff: kevinOff),
             ),
           ),
         )
@@ -1402,6 +1418,18 @@ class _ChatListScreenState extends State<ChatListScreen>
     return null;
   }
 
+  /// "Starred" in Settings: a tap on a text opens its chat.
+  Future<void> _openStarred() async {
+    final starred = await Navigator.of(context).push(
+      MaterialPageRoute<StarredText>(
+        builder: (_) => StarredScreen(api: widget.api, now: widget.now),
+      ),
+    );
+    if (starred == null || !mounted) return;
+    final chat = starred.chat;
+    _open(chat.id, chat.title, chat.addresses, names: chat.names);
+  }
+
   Future<void> _openSettings() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -1413,6 +1441,7 @@ class _ChatListScreenState extends State<ChatListScreen>
           onArchived: () => setState(() => _folder = _Folder.archived),
           newSpam: _newSpam,
           onSpam: _openSpam,
+          onStarred: _openStarred,
         ),
       ),
     );

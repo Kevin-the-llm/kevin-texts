@@ -357,6 +357,7 @@ void main() {
             onOwnNumber: () async {},
             onArchived: () {},
             onSpam: () {},
+            onStarred: () {},
           ),
         ),
       );
@@ -395,6 +396,8 @@ void main() {
       final kevin = FakeKevin()..remembers = false;
       await openSettings(tester, api, kevin);
       await tester.scrollUntilVisible(memorySwitch, 100);
+      await tester.ensureVisible(memorySwitch);
+      await tester.pumpAndSettle();
       expect(tester.widget<SwitchListTile>(memorySwitch).value, isFalse);
       await tester.tap(memorySwitch);
       await tester.pumpAndSettle();
@@ -457,6 +460,8 @@ void main() {
       final kevin = kevinWithInbox()..now = KevinState.away;
       await openSettings(tester, api, kevin);
       await tester.scrollUntilVisible(memorySwitch, 100);
+      await tester.ensureVisible(memorySwitch);
+      await tester.pumpAndSettle();
       expect(tester.widget<SwitchListTile>(memorySwitch).value, isTrue);
       await tester.tap(memorySwitch);
       await tester.pumpAndSettle();

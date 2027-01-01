@@ -192,10 +192,12 @@ String fixedLinkKey(TextMessage t) => 'k:${t.key}';
 /// each shown text (by TextMessage.key). [links]: reactions this phone knows
 /// for sure (my own, and ones fixed by hand); they win over reading the
 /// words. A reaction text whose text can't be found stays a normal text,
-/// so nothing is lost.
+/// so nothing is lost. [onHidden] is told each text that became a reaction,
+/// with the key of the text it is for.
 (List<TextMessage>, Map<String, List<ReactionMark>>) applyReactions(
   List<TextMessage> texts, [
   Map<String, ReactionLink> links = const {},
+  void Function(TextMessage reaction, String targetKey)? onHidden,
 ]) {
   final shown = <TextMessage>[];
   final shownKeys = <String>{};
@@ -212,6 +214,7 @@ String fixedLinkKey(TextMessage t) => 'k:${t.key}';
     l.sort((a, b) => a.at.compareTo(b.at));
   }
   void mark(TextMessage from, String target, Reaction r) {
+    onHidden?.call(from, target);
     final who = from.mine ? '' : from.address;
     final list = marks.putIfAbsent(target, () => []);
     // One reaction for each person on a text: a new one takes the place of
@@ -272,6 +275,20 @@ String fixedLinkKey(TextMessage t) => 'k:${t.key}';
   }
   marks.removeWhere((_, v) => v.isEmpty);
   return (shown, marks);
+}
+
+/// The reaction texts that show as an emoji on one of the texts [targetKeys].
+/// They go when those texts are deleted, or they would show as plain texts.
+List<TextMessage> reactionsOnTexts(
+  List<TextMessage> texts,
+  Map<String, ReactionLink> links,
+  Set<String> targetKeys,
+) {
+  final reactions = <TextMessage>[];
+  applyReactions(texts, links, (reaction, targetKey) {
+    if (targetKeys.contains(targetKey)) reactions.add(reaction);
+  });
+  return reactions;
 }
 
 /// A text that may be a reaction the app could not read: it has quote

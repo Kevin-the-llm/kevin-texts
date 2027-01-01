@@ -457,6 +457,12 @@ class LogicTest {
         assertEquals(SharedKind.OTHER, Logic.sharedKind(null))
     }
 
+    @Test fun aTextsKeyGivesItsIdOnlyForItsKind() {
+        assertEquals(12L, Logic.idInKey("s12", "s"))
+        assertEquals(null, Logic.idInKey("m12", "s"))
+        assertEquals(null, Logic.idInKey("s", "s"))
+    }
+
     @Test fun aShortVideoGetsAGoodRateAndALongOneNone() {
         val megabyte = 1024 * 1024
         // 4 seconds in about 0.9 MB: plenty, so the top rate and height.
