@@ -126,7 +126,7 @@ class ShareIn(private val context: Context) {
         val bytes = reader.forSending(uri, budget)
         val small = if (bytes == null) null else reader.small(uri, 320, 80)
         if (bytes == null || small == null) null
-        else mapOf("token" to keep(Attachment(bytes, isVideo = false)), "small" to small)
+        else mapOf("token" to keep(Attachment(bytes, Attachment.PICTURE)), "small" to small)
     } catch (e: Exception) {
         // A file that is gone, or that is not a picture after all.
         Log.w(Sender.TAG, "a shared picture failed: " + e.javaClass.simpleName)

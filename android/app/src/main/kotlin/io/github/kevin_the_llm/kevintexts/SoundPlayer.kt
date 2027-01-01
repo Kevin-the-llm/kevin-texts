@@ -1,14 +1,50 @@
 // Plays the sounds of picture texts, such as voice messages, inside the app:
-// many phones have no other app that plays them.
+// many phones have no other app that plays them. Also a voice message that is
+// not sent yet.
 package io.github.kevin_the_llm.kevintexts
 
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.net.Uri
 import android.util.Log
+
+/** Something to play. Two sounds with the same [key] are the same sound. */
+class Sound(val key: String, val openIn: (MediaPlayer) -> Unit) {
+    companion object {
+        /** A sound of a picture text. */
+        fun ofPart(context: Context, partId: Long) = Sound("part:$partId") { player ->
+            player.setDataSource(context, Uri.parse("content://mms/part/$partId"))
+        }
+
+        /** A recording that waits in the text box. */
+        fun ofUnsent(token: Int, bytes: ByteArray) = Sound("unsent:$token") { player ->
+            player.setDataSource(BytesSource(bytes))
+        }
+    }
+}
+
+/** Lets the phone's player read a sound from memory. */
+private class BytesSource(private val bytes: ByteArray) : MediaDataSource() {
+    override fun getSize() = bytes.size.toLong()
+
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+        if (position >= bytes.size) return END
+        val start = position.toInt()
+        val count = minOf(size, bytes.size - start)
+        bytes.copyInto(buffer, offset, start, start + count)
+        return count
+    }
+
+    override fun close() {}
+
+    private companion object {
+        const val END = -1
+    }
+}
 
 /** One sound at a time. Call it only on Work.read, so its steps never mix. */
 class SoundPlayer(private val context: Context) {
@@ -29,13 +65,13 @@ class SoundPlayer(private val context: Context) {
         .build()
 
     private var player: MediaPlayer? = null
-    private var loadedPart = -1L
+    private var loadedKey: String? = null
 
     /** Play the sound, or pause it when it plays. False if it can't be played. */
-    fun toggle(partId: Long): Boolean {
-        if (player == null || loadedPart != partId) {
+    fun toggle(sound: Sound): Boolean {
+        if (player == null || loadedKey != sound.key) {
             stop()
-            if (!load(partId)) return false
+            if (!load(sound)) return false
         } else if (player?.isPlaying == true) {
             pause()
             return true
@@ -46,16 +82,16 @@ class SoundPlayer(private val context: Context) {
     }
 
     /** Where the sound is, or null when it is not loaded (never played, or ended). */
-    fun state(partId: Long): Map<String, Any?>? {
+    fun state(key: String): Map<String, Any?>? {
         val current = player ?: return null
-        if (loadedPart != partId) return null
+        if (loadedKey != key) return null
         return mapOf("playing" to current.isPlaying, "position" to current.currentPosition)
     }
 
     fun stop() {
         player?.release()
         player = null
-        loadedPart = -1L
+        loadedKey = null
         audio.abandonAudioFocusRequest(focus)
     }
 
@@ -65,11 +101,11 @@ class SoundPlayer(private val context: Context) {
         audio.abandonAudioFocusRequest(focus)
     }
 
-    private fun load(partId: Long): Boolean {
+    private fun load(sound: Sound): Boolean {
         val next = MediaPlayer()
         try {
             next.setAudioAttributes(speech)
-            next.setDataSource(context, Uri.parse("content://mms/part/$partId"))
+            sound.openIn(next)
             next.prepare()
         } catch (e: Exception) {
             Log.w(Sender.TAG, "a sound can't be played: " + e.javaClass.simpleName)
@@ -81,7 +117,7 @@ class SoundPlayer(private val context: Context) {
             Work.read.execute { if (ended === player) stop() }
         }
         player = next
-        loadedPart = partId
+        loadedKey = sound.key
         return true
     }
 }

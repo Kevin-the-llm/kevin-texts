@@ -48,6 +48,10 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     /** Plays voice messages. Used only on Work.read. */
     private val sounds = SoundPlayer(activity.applicationContext)
 
+    /** Records a voice message. Used only on Work.read. */
+    private val recorder = VoiceRecorder(activity.applicationContext)
+    private var microphoneAnswer: MethodChannel.Result? = null
+
     private val tell = Runnable { sink?.success(null) }
     private val observer = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
@@ -64,7 +68,11 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         ScheduledTexts.watchers.add(scheduledChanged)
         changes.setStreamHandler(this)
         // A copy for another app is not kept past the visit it was opened in.
-        Work.read.execute { forgetViewCopies() }
+        // Nor is a recording that the app was stopped in the middle of.
+        Work.read.execute {
+            forgetViewCopies()
+            recorder.cancel()
+        }
         // On Work.media, so it never runs while a video is being encoded.
         Work.media.execute { Videos(activity).forgetLeftoverEncodes() }
         // A send report is lost if the phone restarts or the app is stopped
@@ -113,7 +121,10 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     }
 
     fun dispose() {
-        Work.read.execute { sounds.stop() }
+        Work.read.execute {
+            sounds.stop()
+            recorder.cancel()
+        }
         Notifier.openThread.clear(this)
         ScheduledTexts.watchers.remove(scheduledChanged)
         methods.setMethodCallHandler(null)
@@ -214,8 +225,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     val pictures = tokens.mapNotNull { picked[it] }
                     val ok = when {
                         pictures.size != tokens.size -> false
-                        // A video fills the text: it goes on its own.
-                        pictures.size > 1 && pictures.any { it.isVideo } -> false
+                        pictures.size > 1 && pictures.any { it.goesAlone } -> false
                         // One person and only words: a plain text.
                         to.size == 1 && pictures.isEmpty() -> sender.send(to[0], body) != null
                         else -> sender.sendMms(to, body, pictures)
@@ -281,16 +291,29 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 }
             }
             "toggleSound" -> {
-                val id = (call.argument<Number>("id") ?: -1).toLong()
-                background(result, Work.read) { sounds.toggle(id) }
+                background(result, Work.read) {
+                    val sound = soundOf(call)
+                    sound != null && sounds.toggle(sound)
+                }
             }
             "soundState" -> {
-                val id = (call.argument<Number>("id") ?: -1).toLong()
-                background(result, Work.read) { sounds.state(id) }
+                background(result, Work.read) { soundOf(call)?.let { sounds.state(it.key) } }
             }
             "stopSound" -> background(result, Work.read) {
                 sounds.stop()
                 true
+            }
+            "startRecording" -> startRecording(result)
+            "finishRecording" -> {
+                keepScreenOn(false)
+                background(result, Work.read) { finishRecording() }
+            }
+            "cancelRecording" -> {
+                keepScreenOn(false)
+                background(result, Work.read) {
+                    recorder.cancel()
+                    true
+                }
             }
             "openVideo" -> {
                 val id = (call.argument<Number>("id") ?: -1).toLong()
@@ -575,8 +598,9 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 "title" to TextStore(activity).who(textThread).title,
                 "body" to text.body,
                 "sendAt" to text.sendAt,
-                "pictures" to text.attachmentIsVideo.count { isVideo -> !isVideo },
-                "videos" to text.attachmentIsVideo.count { isVideo -> isVideo },
+                "pictures" to text.attachmentTypes.count { it.startsWith("image/") },
+                "videos" to text.attachmentTypes.count { it.startsWith("video/") },
+                "voiceMessages" to text.attachmentTypes.count { it.startsWith("audio/") },
                 "mayHaveFailed" to text.mayHaveFailed,
             ))
         }
@@ -940,10 +964,64 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 val pictures = Pictures(activity)
                 val bytes = pictures.forSending(uri, budget)
                     ?: throw IllegalStateException("picture")
-                val token = keepPicture(Attachment(bytes, isVideo = false))
+                val token = keepPicture(Attachment(bytes, Attachment.PICTURE))
                 mapOf("token" to token, "small" to pictures.small(uri, 320, 80), "bytes" to bytes.size)
             }
         }
+    }
+
+    /** The sound Flutter asks for. Null: it is an unsent one that is gone. */
+    private fun soundOf(call: MethodCall): Sound? {
+        val id = (call.argument<Number>("id") ?: -1).toLong()
+        if (call.argument<Boolean>("unsent") != true) return Sound.ofPart(activity, id)
+        val token = id.toInt()
+        val recording = picked[token] ?: return null
+        return Sound.ofUnsent(token, recording.bytes)
+    }
+
+    /**
+     * Record a voice message, after the person allowed the microphone. Gives
+     * the longest one that fits in a text, or why there is no recording.
+     */
+    private fun startRecording(result: MethodChannel.Result) {
+        if (!granted(Manifest.permission.RECORD_AUDIO)) {
+            if (microphoneAnswer != null) {
+                result.error("busy", "The question is already open.", null)
+                return
+            }
+            microphoneAnswer = result
+            activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ASK_MICROPHONE)
+            return
+        }
+        // The phone would lock in the middle of a long message and end it.
+        keepScreenOn(true)
+        background(result, Work.read) {
+            sounds.stop()
+            val limit = Sender(activity.applicationContext).maxTextBytes()
+            val budget = Logic.bytesPerPicture(limit, 1)
+            val isRecording = recorder.start(budget)
+            if (!isRecording) main.post { keepScreenOn(false) }
+            mapOf("recording" to isRecording, "longestSeconds" to Logic.longestVoiceSeconds(budget))
+        }
+    }
+
+    private fun onMicrophoneAnswer() {
+        val result = microphoneAnswer ?: return
+        microphoneAnswer = null
+        if (granted(Manifest.permission.RECORD_AUDIO)) startRecording(result)
+        else result.success(mapOf("notAllowed" to true))
+    }
+
+    /** The recording for Flutter: its token and length. Null if it is empty. */
+    private fun finishRecording(): Map<String, Any?>? {
+        val recording = recorder.finish() ?: return null
+        val token = keepPicture(Attachment(recording.bytes, Attachment.VOICE))
+        return mapOf("token" to token, "lengthMs" to recording.lengthMs)
+    }
+
+    private fun keepScreenOn(on: Boolean) {
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
     }
 
     /** A video for Flutter: its token and little picture, or why it can't go. */
@@ -994,6 +1072,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
 
     fun onPermissionsResult(requestCode: Int) {
         if (requestCode == ASK_SAVE) return onSaveAnswer()
+        if (requestCode == ASK_MICROPHONE) return onMicrophoneAnswer()
         if (requestCode != ASK_PERMISSIONS) return
         Contacts.forget()
         permissionAnswer?.success(granted(Manifest.permission.READ_SMS))
@@ -1091,6 +1170,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         private const val ASK_PICTURE = 4103
         private const val ASK_UNLOCK = 4104
         private const val ASK_SAVE = 4105
+        private const val ASK_MICROPHONE = 4106
         // A share holds up to 5, and a chat can pick 5 more.
         private const val MAX_PICKED = 10
         private val LINKS = setOf("sms", "smsto", "mms", "mmsto")

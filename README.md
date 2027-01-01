@@ -86,6 +86,14 @@ for reading, changing and building the app and its servers.
   minute after it starts and is unlocked. Android can send it up to an hour
   late until you allow "Alarms & reminders", which the app offers when you
   pick a time. Secure chats can't schedule yet.
+- **Voice messages.** While the text box is empty, a microphone is where Send
+  is. Tap it, talk, and tap stop. Listen to the message first if you like,
+  add words, then tap Send. The phone asks to use the microphone the first
+  time. The sound is AMR, as clear as a phone call, because that is the one
+  format every phone with picture texts must play. How long it can be depends
+  on your phone company: about 9 minutes when a picture text may be 1 MB.
+  Leaving the app stops the recording and keeps it. Secure chats do not have
+  this yet.
 - **Attachments.** Pictures show in the chat, and videos play in the phone's
   video player. Voice messages and other sounds play right in the chat. A
   contact card shows its name and opens in the contacts app, and any other
