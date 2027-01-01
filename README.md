@@ -59,7 +59,8 @@ for reading, changing and building the app and its servers.
 - **Spam & blocked.** At the top of Settings. The settings button shows how
   many chats in it have new texts since you last looked there.
 - **Spam protection** (off until you turn it on in Settings). See below.
-- **Reactions.** Press and hold a text and pick an emoji. It goes out as
+- **Reactions.** Press and hold a text and pick an emoji, or tap the button
+  after them to search every emoji the phone can show. It goes out as
   a short text in the iPhone pattern (`Liked “…”`), which Google Messages
   and iPhones show as a reaction. The phone remembers which text each of
   your reactions is for, so it always shows as a round badge on that

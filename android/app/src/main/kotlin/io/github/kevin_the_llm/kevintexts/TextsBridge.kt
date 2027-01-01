@@ -506,6 +506,13 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     call.argument<String>("value"))
                 result.success(null)
             }
+            "drawableEmoji" -> {
+                val emoji = call.argument<List<String>>("emoji") ?: emptyList()
+                background(result, Work.read) {
+                    val paint = android.graphics.Paint()
+                    emoji.filter { paint.hasGlyph(it) }
+                }
+            }
             "archived" -> result.success(Archive(activity).all())
             "setArchived" -> {
                 val key = call.argument<String>("key") ?: ""
