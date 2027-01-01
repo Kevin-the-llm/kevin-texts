@@ -43,6 +43,9 @@ for reading, changing and building the app and its servers.
 - **Mark as unread.** Press and hold a chat and tap Mark as unread. It makes
   no notification. An archived chat can't be marked, because a new unread
   message is what brings a chat out of the archive.
+- **Snooze.** Press and hold a chat, or tap the three dots in it, and tap
+  Snooze chat: for 1 hour, 8 hours, 24 hours or always. New texts still come
+  in, with no notification, and a small clock shows next to the chat's name.
 - **Select several chats.** Press and hold a chat and tap Select chats, then
   tap more chats. The buttons at the top pin, mark as read or unread, archive
   or delete all of them. Secure chats can't be deleted this way.

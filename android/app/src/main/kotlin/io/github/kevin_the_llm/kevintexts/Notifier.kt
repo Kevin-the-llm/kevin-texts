@@ -152,6 +152,10 @@ class Notifier(private val context: Context) {
             cancel(threadId)
             return
         }
+        if (Snoozes(context).isSnoozed(Logic.textKey(threadId))) {
+            cancel(threadId)
+            return
+        }
         if (!allowed()) return
         channel()
         val who = store.who(threadId)
@@ -235,6 +239,12 @@ class Notifier(private val context: Context) {
 
     fun cancel(threadId: Long) = manager.cancel(TAG_THREAD, Logic.notificationId(threadId))
 
+    /** Take away the notification of the chat with this archive [key]. */
+    fun cancelChat(key: String) {
+        val threadId = Logic.archivedThread(key)
+        if (threadId != null) cancel(threadId) else cancelSecure(key.removePrefix("s:"))
+    }
+
     /** Tell the person that a text did not go out. */
     fun showFailed(text: Uri) {
         val store = TextStore(context)
@@ -286,6 +296,7 @@ class Notifier(private val context: Context) {
      * there is one, and for a secure chat, from whom.
      */
     fun showSecure(roomId: String, who: String, private: Boolean) {
+        if (Snoozes(context).isSnoozed(Logic.secureKey(roomId))) return
         if (!allowed()) return
         channel()
         val n = NotificationCompat.Builder(context, CHANNEL)

@@ -128,6 +128,13 @@ class LogicTest {
         assertEquals("On my way", Logic.secureSnippet(false, "On my way"))
     }
 
+    @Test fun snoozeCountsUntilItsEnd() {
+        assertFalse(Logic.isSnoozed(null, 1000))
+        assertTrue(Logic.isSnoozed(1001, 1000))
+        assertFalse(Logic.isSnoozed(1000, 1000))
+        assertTrue(Logic.isSnoozed(Snoozes.ALWAYS, 1000))
+    }
+
     @Test fun secureNoticeRules() {
         // The first look after a start only records.
         assertEquals(Logic.Notice.NONE, Logic.secureNotice(null, 3, false))

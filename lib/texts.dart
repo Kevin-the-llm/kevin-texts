@@ -737,6 +737,13 @@ abstract interface class TextsApi {
 
   /// Archive a chat with its unread count now, or bring it back (null).
   Future<void> setArchived(String key, int? unread);
+
+  /// The snoozed chats: key (see archiveKey) to the time the snooze ends, in
+  /// milliseconds, or snoozedAlways.
+  Future<Map<String, int>> snoozes();
+
+  /// Snooze a chat until [until], or end its snooze (null).
+  Future<void> setSnoozed(String key, int? until);
   Future<void> deleteMessage(int id, {bool mms});
 
   /// Delete these texts of one chat, with their stars and reaction links.
@@ -1231,6 +1238,16 @@ class Texts implements TextsApi {
   @override
   Future<void> setArchived(String key, int? unread) =>
       _methods.invokeMethod<void>('setArchived', {'key': key, 'date': unread});
+
+  @override
+  Future<Map<String, int>> snoozes() async {
+    final snoozes = await _methods.invokeMapMethod<String, int>('snoozes');
+    return snoozes ?? const {};
+  }
+
+  @override
+  Future<void> setSnoozed(String key, int? until) =>
+      _methods.invokeMethod<void>('setSnoozed', {'key': key, 'until': until});
 
   @override
   Future<String?> groupName(int threadId) =>

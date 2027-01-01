@@ -172,6 +172,15 @@ object Logic {
         return chats
     }
 
+    /**
+     * True: a snooze that ends at [until] (Snoozes.ALWAYS: never) still
+     * counts at [now]. The same rule as isSnoozed in lib/snooze.dart.
+     */
+    fun isSnoozed(until: Long?, now: Long): Boolean {
+        if (until == null) return false
+        return until == Snoozes.ALWAYS || until > now
+    }
+
     /** The text chat an archive key ("t:12") is for, or null. */
     fun archivedThread(key: String): Long? =
         if (key.startsWith("t:")) key.removePrefix("t:").toLongOrNull() else null
