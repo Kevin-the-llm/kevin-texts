@@ -89,6 +89,7 @@ class SecureBridge(private val context: Context, messenger: BinaryMessenger) :
             "send" -> run(result) { Secure.send(room, call.argument<String>("body") ?: ""); null }
             "cancel" -> run(result) { Secure.cancel(room, call.argument<String>("id") ?: ""); null }
             "markRead" -> run(result) { Secure.markRead(room); null }
+            "markUnread" -> run(result) { Secure.markUnread(room); null }
             "typing" -> run(result) { Secure.typing(room, call.argument<Boolean>("on") ?: false); null }
             "close" -> { Secure.close(room); result.success(null) }
             "create" -> run(result) {

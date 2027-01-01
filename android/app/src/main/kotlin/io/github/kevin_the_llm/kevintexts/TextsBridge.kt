@@ -282,6 +282,10 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     true
                 }
             }
+            "markUnread" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                background(result) { TextStore(activity).markThreadUnread(thread) }
+            }
             "deleteThread" -> {
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()
                 background(result) {

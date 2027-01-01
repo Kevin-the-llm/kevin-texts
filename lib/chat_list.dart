@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'chat_screen.dart';
 import 'chat_search.dart';
+import 'chat_selection.dart';
 import 'kevin.dart';
 import 'kevin_screens.dart';
 import 'look.dart';
@@ -275,6 +276,10 @@ class _ChatListScreenState extends State<ChatListScreen>
   /// The pinned chats' keys (see archiveKey), top first.
   List<String> _pinOrder = const [];
   _Folder _folder = _Folder.chats;
+
+  /// The keys (see archiveKey) of the selected chats. Not empty: the person
+  /// is selecting, and a tap on a chat selects it or lets it go.
+  Set<String> _selectedKeys = const {};
 
   /// The row a drag started on, so a hold with no move opens the menu.
   int? _dragFrom;
@@ -849,7 +854,11 @@ class _ChatListScreenState extends State<ChatListScreen>
     }
   }
 
-  /// Archive a chat, or bring it back. A pinned chat is unpinned first.
+  /// The person said [chat] is spam.
+  bool _isConfirmedSpam(Object chat) =>
+      chat is ChatThread && _spamMarks[chat.id] == 'confirmed';
+
+  /// Archive a chat, or bring it back, and load the list again.
   /// [undo]: show a short "Undo" (after a swipe or the menu).
   /// [asSpam]: Undo of an Unarchive of a spam chat: it goes back as spam.
   Future<void> _setArchived(
@@ -858,10 +867,45 @@ class _ChatListScreenState extends State<ChatListScreen>
     bool undo = true,
     bool asSpam = false,
   }) async {
+    final wasSpam = !on && _isConfirmedSpam(chat);
+    final worked = await _changeArchive(chat, on, asSpam: asSpam);
+    if (!mounted) return;
+    if (!worked) {
+      _say('That did not work. Try again.');
+      return;
+    }
+    if (undo) {
+      _sayWithUndo(
+        on ? 'Chat archived' : 'Chat back in the list',
+        () => _setArchived(chat, !on, undo: false, asSpam: wasSpam),
+      );
+    }
+    _load();
+  }
+
+  /// A short note with an "Undo" button.
+  void _sayWithUndo(String words, VoidCallback onUndo) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(words),
+        // A bar with a button stays for good if this is not said.
+        persist: false,
+        action: SnackBarAction(label: 'Undo', onPressed: onUndo),
+      ),
+    );
+  }
+
+  /// Archive a chat, or bring it back. A pinned chat is unpinned first.
+  /// False if the phone did not save it: then the chat is as it was.
+  Future<bool> _changeArchive(
+    Object chat,
+    bool on, {
+    bool asSpam = false,
+  }) async {
     final key = archiveKey(chat);
     final before = _archive[key];
-    final wasSpam =
-        !on && chat is ChatThread && _spamMarks[chat.id] == 'confirmed';
     final value = asSpam ? spamArchived : _unreadOf(chat);
     setState(() {
       _archive = {..._archive};
@@ -896,7 +940,7 @@ class _ChatListScreenState extends State<ChatListScreen>
       if (order != null) {
         _pinAt(key, order).catchError((_) {});
       }
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _archive = {..._archive};
         if (before == null) {
@@ -905,76 +949,239 @@ class _ChatListScreenState extends State<ChatListScreen>
           _archive[key] = before;
         }
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('That did not work. Try again.')),
-      );
-      return;
+      return false;
     } finally {
       if (unarchiving) _unarchiving.remove(chat.id);
     }
-    if (!mounted) return;
-    if (undo) {
-      final messenger = ScaffoldMessenger.of(context);
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(on ? 'Chat archived' : 'Chat back in the list'),
-          // A bar with a button stays for good if this is not said.
-          persist: false,
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () =>
-                _setArchived(chat, !on, undo: false, asSpam: wasSpam),
-          ),
-        ),
-      );
-    }
-    _load();
+    return true;
   }
 
-  /// Press and hold a secure chat: pin it, archive it, or bring it back.
+  /// Select [chat], or let it go if it is selected.
+  void _toggleSelected(Object chat) {
+    final key = archiveKey(chat);
+    final selected = {..._selectedKeys};
+    if (!selected.remove(key)) selected.add(key);
+    setState(() => _selectedKeys = selected);
+  }
+
+  void _stopSelecting() => setState(() => _selectedKeys = const {});
+
+  /// Stop selecting, do [change] to each of [chats], and load the list again.
+  /// [change] gives false, or throws, for a chat it could not change.
+  Future<void> _changeEach(
+    List<Object> chats,
+    Future<bool> Function(Object chat) change,
+  ) async {
+    _stopSelecting();
+    var failed = 0;
+    for (final chat in chats) {
+      try {
+        if (!await change(chat)) failed++;
+      } catch (_) {
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    if (failed > 0) _sayNotChanged(failed, chats.length);
+    _load();
+    _loadSecure();
+  }
+
+  void _sayNotChanged(int failed, int all) {
+    if (all == 1) {
+      _say('That did not work. Try again.');
+    } else {
+      _say('That did not work for $failed of $all chats.');
+    }
+  }
+
+  /// Show [chats] as unread, or as read.
+  Future<void> _setUnread(List<Object> chats, bool unread) async {
+    var onlySent = 0;
+    await _changeEach(chats, (chat) async {
+      if (!unread) {
+        await _markRead(chat);
+      } else if (!await _markUnread(chat)) {
+        onlySent++;
+      }
+      return true;
+    });
+    if (onlySent > 0) {
+      _say('A chat with no text from someone else can\'t be unread.');
+    }
+  }
+
+  Future<void> _markRead(Object chat) async {
+    if (chat is SecureChat) {
+      await widget.secure!.markRead(chat.id);
+    } else {
+      await widget.api.markRead((chat as ChatThread).id);
+    }
+  }
+
+  /// False if no text ever came in on [chat].
+  Future<bool> _markUnread(Object chat) async {
+    if (chat is SecureChat) {
+      await widget.secure!.markUnread(chat.id);
+      return true;
+    }
+    return widget.api.markUnread((chat as ChatThread).id);
+  }
+
+  Future<void> _setPinned(List<Object> chats, bool pinned) =>
+      _changeEach(chats, (chat) async {
+        await widget.api.setPinned(archiveKey(chat), pinned);
+        return true;
+      });
+
+  /// Archive [chats], or bring them back, with one "Undo" for all of them.
+  Future<void> _archiveSelected(List<Object> chats, bool on) async {
+    final changed = <Object>[];
+    final wasSpam = <Object>{};
+    await _changeEach(chats, (chat) async {
+      if (!on && _isConfirmedSpam(chat)) wasSpam.add(chat);
+      final worked = await _changeArchive(chat, on);
+      if (worked) changed.add(chat);
+      return worked;
+    });
+    // A note about a chat that failed is more important than "Undo".
+    if (!mounted || changed.length < chats.length) return;
+    final count = changed.length == 1 ? 'Chat' : '${changed.length} chats';
+    _sayWithUndo(
+      on ? '$count archived' : '$count back in the list',
+      // Last one first, so each pin finds its old place again.
+      () => _changeEach(
+        changed.reversed.toList(),
+        (chat) => _changeArchive(chat, !on, asSpam: wasSpam.contains(chat)),
+      ),
+    );
+  }
+
+  Future<void> _deleteSelected(List<Object> chats) async {
+    if (chats.any((chat) => chat is SecureChat)) {
+      _say('Secure chats can\'t be deleted here. Tap them to let them go.');
+      return;
+    }
+    final threads = chats.cast<ChatThread>();
+    final sure = threads.length == 1
+        ? await _sure(threads.single)
+        : await _sureOfAll(threads.length);
+    if (!sure || !mounted) return;
+    await _changeEach(chats, (chat) async {
+      await widget.api.deleteThread((chat as ChatThread).id);
+      return true;
+    });
+  }
+
+  /// What the person can do with the [selected] chats in this folder.
+  List<SelectionAction> _selectionActions(List<Object> selected) {
+    final anyUnread = selected.any((chat) => _unreadOf(chat) > 0);
+    final allPinned = selected.every(isPinned);
+    final archived = _folder == _Folder.archived;
+    return [
+      if (_folder == _Folder.chats)
+        SelectionAction(
+          allPinned ? 'Unpin' : 'Pin to the top',
+          allPinned ? Icons.push_pin_outlined : Icons.push_pin,
+          () => _setPinned(selected, !allPinned),
+        ),
+      if (anyUnread)
+        SelectionAction(
+          'Mark as read',
+          Icons.mark_chat_read_outlined,
+          () => _setUnread(selected, false),
+        )
+      else if (_canBeUnread)
+        SelectionAction(
+          'Mark as unread',
+          Icons.mark_chat_unread_outlined,
+          () => _setUnread(selected, true),
+        ),
+      if (_folder != _Folder.spam)
+        SelectionAction(
+          archived ? 'Unarchive' : 'Archive',
+          archived ? Icons.unarchive_outlined : Icons.archive_outlined,
+          () => _archiveSelected(selected, !archived),
+        ),
+      SelectionAction(
+        'Delete',
+        Icons.delete_outline,
+        () => _deleteSelected(selected),
+      ),
+    ];
+  }
+
+  /// An archived chat can't be marked as unread: one more unread text is what
+  /// takes a chat out of the archive (see isArchived).
+  bool get _canBeUnread => _folder != _Folder.archived;
+
+  /// The choices for [chat] that text chats and secure chats share.
+  List<Widget> _unreadAndSelectTiles(Object chat) {
+    final unread = _unreadOf(chat) > 0;
+    return [
+      if (unread)
+        const _ChoiceTile(Icons.mark_chat_read_outlined, 'Mark as read', 'read')
+      else if (_canBeUnread)
+        const _ChoiceTile(
+          Icons.mark_chat_unread_outlined,
+          'Mark as unread',
+          'unread',
+        ),
+      const _ChoiceTile(Icons.checklist, 'Select chats', 'select'),
+    ];
+  }
+
+  /// Press and hold a secure chat: pin it, mark it as unread, select it,
+  /// archive it, or bring it back.
   Future<void> _secureMenu(SecureChat c) async {
     final k = KevinColors.of(context);
     final archived = isArchived(_archive, c);
     final pick = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: k.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-              child: Text(
-                c.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: k.ink,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                child: Text(
+                  c.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: k.ink,
+                  ),
                 ),
               ),
-            ),
-            // An archived chat is not pinned (it would stay hidden here).
-            if (_folder == _Folder.chats) _PinTile(pinned: c.pinned),
-            ListTile(
-              leading: Icon(
-                archived ? Icons.unarchive_outlined : Icons.archive_outlined,
-                color: k.ink,
+              // An archived chat is not pinned (it would stay hidden here).
+              if (_folder == _Folder.chats) _PinTile(pinned: c.pinned),
+              ..._unreadAndSelectTiles(c),
+              ListTile(
+                leading: Icon(
+                  archived ? Icons.unarchive_outlined : Icons.archive_outlined,
+                  color: k.ink,
+                ),
+                title: Text(archived ? 'Unarchive' : 'Archive'),
+                onTap: () => Navigator.of(context).pop('archive'),
               ),
-              title: Text(archived ? 'Unarchive' : 'Archive'),
-              onTap: () => Navigator.of(context).pop('archive'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
     if (!mounted || pick == null) return;
     if (pick == 'archive') return _setArchived(c, !archived);
+    if (pick == 'select') return _toggleSelected(c);
+    if (pick == 'read') return _setUnread([c], false);
+    if (pick == 'unread') return _setUnread([c], true);
     try {
       await widget.api.setPinned(archiveKey(c), !c.pinned);
     } catch (_) {
@@ -1008,63 +1215,73 @@ class _ChatListScreenState extends State<ChatListScreen>
     }
   }
 
-  /// Press and hold a chat: pin it, archive it, or delete it.
+  /// Press and hold a chat: pin it, mark it as unread, select it, archive
+  /// it, or delete it.
   Future<void> _menu(ChatThread t) async {
     final k = KevinColors.of(context);
     final pick = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: k.card,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-              child: Text(
-                t.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: k.ink,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                child: Text(
+                  t.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: k.ink,
+                  ),
                 ),
               ),
-            ),
-            if (_folder == _Folder.spam)
-              ListTile(
-                leading: Icon(Icons.check_circle_outline, color: k.ink),
-                title: const Text('Not spam'),
-                onTap: () => Navigator.of(context).pop('not spam'),
-              ),
-            // An archived chat is not pinned (it would stay hidden here).
-            if (_folder == _Folder.chats) _PinTile(pinned: t.pinned),
-            if (_folder != _Folder.spam)
-              ListTile(
-                leading: Icon(
-                  isArchived(_archive, t)
-                      ? Icons.unarchive_outlined
-                      : Icons.archive_outlined,
-                  color: k.ink,
+              if (_folder == _Folder.spam)
+                ListTile(
+                  leading: Icon(Icons.check_circle_outline, color: k.ink),
+                  title: const Text('Not spam'),
+                  onTap: () => Navigator.of(context).pop('not spam'),
                 ),
-                title: Text(isArchived(_archive, t) ? 'Unarchive' : 'Archive'),
-                onTap: () => Navigator.of(context).pop('archive'),
+              // An archived chat is not pinned (it would stay hidden here).
+              if (_folder == _Folder.chats) _PinTile(pinned: t.pinned),
+              ..._unreadAndSelectTiles(t),
+              if (_folder != _Folder.spam)
+                ListTile(
+                  leading: Icon(
+                    isArchived(_archive, t)
+                        ? Icons.unarchive_outlined
+                        : Icons.archive_outlined,
+                    color: k.ink,
+                  ),
+                  title: Text(
+                    isArchived(_archive, t) ? 'Unarchive' : 'Archive',
+                  ),
+                  onTap: () => Navigator.of(context).pop('archive'),
+                ),
+              ListTile(
+                leading: Icon(Icons.delete_outline, color: k.chipInk),
+                title: const Text('Delete chat'),
+                onTap: () => Navigator.of(context).pop('delete'),
               ),
-            ListTile(
-              leading: Icon(Icons.delete_outline, color: k.chipInk),
-              title: const Text('Delete chat'),
-              onTap: () => Navigator.of(context).pop('delete'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
     if (!mounted || pick == null) return;
     if (pick == 'archive') return _setArchived(t, !isArchived(_archive, t));
     if (pick == 'not spam') return _notSpam(t);
+    if (pick == 'select') return _toggleSelected(t);
+    if (pick == 'read') return _setUnread([t], false);
+    if (pick == 'unread') return _setUnread([t], true);
     try {
       if (pick == 'pin') {
         await widget.api.setPinned(archiveKey(t), !t.pinned);
@@ -1081,15 +1298,24 @@ class _ChatListScreenState extends State<ChatListScreen>
     _load();
   }
 
-  Future<bool> _sure(ChatThread t) async =>
+  Future<bool> _sure(ChatThread t) => _askToDelete(
+    'Delete this chat?',
+    'Every text in the chat with ${t.title} goes away from this '
+        'phone. You can\'t get them back.',
+  );
+
+  Future<bool> _sureOfAll(int count) => _askToDelete(
+    'Delete $count chats?',
+    'Every text in these $count chats goes away from this phone. You can\'t '
+        'get them back.',
+  );
+
+  Future<bool> _askToDelete(String title, String words) async =>
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Delete this chat?'),
-          content: Text(
-            'Every text in the chat with ${t.title} goes away from this '
-            'phone. You can\'t get them back.',
-          ),
+          title: Text(title),
+          content: Text(words),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
@@ -1451,6 +1677,48 @@ class _ChatListScreenState extends State<ChatListScreen>
     _load();
   }
 
+  /// The title of the folder, with Settings and Kevin on the main list.
+  Widget _titleRow(KevinColors k) {
+    return Row(
+      children: [
+        if (_folder != _Folder.chats)
+          IconButton(
+            tooltip: 'Back to the chats',
+            icon: Icon(Icons.arrow_back, color: k.ink),
+            onPressed: () => setState(() => _folder = _Folder.chats),
+          ),
+        Expanded(
+          child: Text(
+            _folderTitle(_folder),
+            style: TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w800,
+              color: k.ink,
+            ),
+          ),
+        ),
+        if (_folder == _Folder.chats) _settingsButton(k),
+        // Kevin: one tap opens the talk with him, like the
+        // Gemini button in Google's texting app.
+        if (_k != null && _folder == _Folder.chats)
+          IconButton(
+            tooltip: switch (_kevin) {
+              KevinState.away => 'Kevin (away from home)',
+              KevinState.signedOut => 'Kevin (sign in)',
+              _ => 'Kevin',
+            },
+            onPressed: _openKevin,
+            iconSize: 44,
+            padding: const EdgeInsets.all(4),
+            icon: KevinMark(
+              size: 44,
+              away: _kevin == KevinState.away || _kevin == KevinState.signedOut,
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final k = KevinColors.of(context);
@@ -1472,10 +1740,21 @@ class _ChatListScreenState extends State<ChatListScreen>
             for (final c in every)
               if (_folderOf(c) == _folder) c,
           ];
+    // From the rows on the screen, so a chat that went away meanwhile is not
+    // changed or counted.
+    final selected = [
+      for (final chat in rows ?? const <Object>[])
+        if (_selectedKeys.contains(archiveKey(chat))) chat,
+    ];
+    final selecting = selected.isNotEmpty;
     // Pins can be dragged into a new order, but not while a search hides
-    // some of them. Archived chats are never pinned.
+    // some of them, or while the person selects chats. Archived chats are
+    // never pinned.
     final pins =
-        rows == null || _folder != _Folder.chats || _query.trim().isNotEmpty
+        rows == null ||
+            selecting ||
+            _folder != _Folder.chats ||
+            _query.trim().isNotEmpty
         ? const <Object>[]
         : rows.takeWhile(isPinned).toList();
     final archivedCount = _folder != _Folder.chats || every == null
@@ -1484,7 +1763,7 @@ class _ChatListScreenState extends State<ChatListScreen>
     final now = (widget.now ?? DateTime.now)();
     Widget swipe(Object chat, Widget row) {
       // Spam leaves its folder only with "Not spam", never with a swipe.
-      if (_folder == _Folder.spam) return row;
+      if (_folder == _Folder.spam || selecting) return row;
       final back = _folder == _Folder.archived;
       Widget side(Alignment a) => Container(
         color: k.coralDeep,
@@ -1506,15 +1785,20 @@ class _ChatListScreenState extends State<ChatListScreen>
 
     // [holdDrags]: the row is in the part of the list that can be dragged.
     Widget chatRow(Object chat, {bool holdDrags = false}) {
+      final isSelected = selecting ? selected.contains(chat) : null;
+      void toggle() => _toggleSelected(chat);
       if (chat is SecureChat) {
         return swipe(
           chat,
           _SecureRow(
             chat: chat,
             now: now,
-            onTap: () => _openSecure(chat, search: _searchInSecure(chat)),
-            onHold: () => _secureMenu(chat),
+            onTap: selecting
+                ? toggle
+                : () => _openSecure(chat, search: _searchInSecure(chat)),
+            onHold: selecting ? toggle : () => _secureMenu(chat),
             holdDrags: holdDrags,
+            selected: isSelected,
           ),
         );
       }
@@ -1524,27 +1808,32 @@ class _ChatListScreenState extends State<ChatListScreen>
         _Row(
           thread: t,
           now: now,
-          onTap: () => _open(
-            t.id,
-            t.title,
-            t.addresses,
-            names: t.names,
-            search: _searchInTexts(t),
-          ),
-          onHold: () => _menu(t),
+          onTap: selecting
+              ? toggle
+              : () => _open(
+                  t.id,
+                  t.title,
+                  t.addresses,
+                  names: t.names,
+                  search: _searchInTexts(t),
+                ),
+          onHold: selecting ? toggle : () => _menu(t),
           holdDrags: holdDrags,
+          selected: isSelected,
           spam: _isSpam(t),
         ),
       );
     }
 
     return PopScope(
-      canPop: _folder == _Folder.chats,
+      canPop: _folder == _Folder.chats && !selecting,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) setState(() => _folder = _Folder.chats);
+        if (popped) return;
+        if (selecting) return _stopSelecting();
+        setState(() => _folder = _Folder.chats);
       },
       child: Scaffold(
-        floatingActionButton: _folder != _Folder.chats
+        floatingActionButton: _folder != _Folder.chats || selecting
             ? null
             : FloatingActionButton.extended(
                 onPressed: _new,
@@ -1563,51 +1852,19 @@ class _ChatListScreenState extends State<ChatListScreen>
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
-                child: Row(
-                  children: [
-                    if (_folder != _Folder.chats)
-                      IconButton(
-                        tooltip: 'Back to the chats',
-                        icon: Icon(Icons.arrow_back, color: k.ink),
-                        onPressed: () =>
-                            setState(() => _folder = _Folder.chats),
-                      ),
-                    Expanded(
-                      child: Text(
-                        _folderTitle(_folder),
-                        style: TextStyle(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w800,
-                          color: k.ink,
-                        ),
-                      ),
-                    ),
-                    if (_folder == _Folder.chats) _settingsButton(k),
-                    // Kevin: one tap opens the talk with him, like the
-                    // Gemini button in Google's texting app.
-                    if (_k != null && _folder == _Folder.chats)
-                      IconButton(
-                        tooltip: switch (_kevin) {
-                          KevinState.away => 'Kevin (away from home)',
-                          KevinState.signedOut => 'Kevin (sign in)',
-                          _ => 'Kevin',
-                        },
-                        onPressed: _openKevin,
-                        iconSize: 44,
-                        padding: const EdgeInsets.all(4),
-                        icon: KevinMark(
-                          size: 44,
-                          away:
-                              _kevin == KevinState.away ||
-                              _kevin == KevinState.signedOut,
-                        ),
-                      ),
-                  ],
-                ),
+                child: selecting
+                    ? SelectionBar(
+                        count: selected.length,
+                        actions: _selectionActions(selected),
+                        onClose: _stopSelecting,
+                      )
+                    : _titleRow(k),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                 child: TextField(
+                  // A new search would hide chats that are selected.
+                  enabled: !selecting,
                   onChanged: _search,
                   textInputAction: TextInputAction.search,
                   style: TextStyle(fontSize: 16, color: k.ink),
@@ -1619,6 +1876,10 @@ class _ChatListScreenState extends State<ChatListScreen>
                     fillColor: k.card,
                     contentPadding: const EdgeInsets.symmetric(vertical: 12),
                     enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(99),
+                      borderSide: BorderSide(color: k.edge),
+                    ),
+                    disabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(99),
                       borderSide: BorderSide(color: k.edge),
                     ),
@@ -1739,9 +2000,11 @@ class _ChatListScreenState extends State<ChatListScreen>
                                           color: k.ink,
                                         ),
                                       ),
-                                      onTap: () => setState(
-                                        () => _folder = _Folder.archived,
-                                      ),
+                                      onTap: selecting
+                                          ? null
+                                          : () => setState(
+                                              () => _folder = _Folder.archived,
+                                            ),
                                     );
                                   }
                                   if (i >= rows.length) {
@@ -1845,6 +2108,7 @@ class _Row extends StatelessWidget {
     required this.onHold,
     this.holdDrags = false,
     this.spam = false,
+    this.selected,
   });
   final ChatThread thread;
   final DateTime now;
@@ -1853,7 +2117,11 @@ class _Row extends StatelessWidget {
   /// Kevin, or the person, said this chat is spam: an orange spam badge.
   final bool spam;
 
-  /// Press and hold: the menu with Pin, Archive and Delete.
+  /// The person selects chats, and this one is selected or not. Null: they
+  /// do not select now.
+  final bool? selected;
+
+  /// Press and hold: the menu with Pin, Archive, Delete and more.
   final VoidCallback onHold;
 
   /// A pinned row: press and hold picks it up to drag it. The list opens
@@ -1875,7 +2143,8 @@ class _Row extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       onLongPress: onHold,
-      onLongPressHint: 'pin, archive or delete',
+      selected: selected,
+      onLongPressHint: selected == null ? 'more choices' : null,
       child: InkWell(
         onTap: onTap,
         onLongPress: holdDrags ? null : onHold,
@@ -1883,10 +2152,13 @@ class _Row extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           child: Row(
             children: [
-              Avatar(
-                name: thread.title,
-                seed: thread.addresses.isEmpty ? '' : thread.addresses.first,
-              ),
+              if (selected == true)
+                const SelectedMark()
+              else
+                Avatar(
+                  name: thread.title,
+                  seed: thread.addresses.isEmpty ? '' : thread.addresses.first,
+                ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -1992,6 +2264,20 @@ class _PinTile extends StatelessWidget {
   );
 }
 
+/// One choice in a chat's press and hold menu. The menu closes with [pick].
+class _ChoiceTile extends StatelessWidget {
+  const _ChoiceTile(this.icon, this.words, this.pick);
+  final IconData icon;
+  final String words, pick;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: Icon(icon, color: KevinColors.of(context).ink),
+    title: Text(words),
+    onTap: () => Navigator.of(context).pop(pick),
+  );
+}
+
 /// The small tilted pin next to a pinned chat's name.
 class _PinMark extends StatelessWidget {
   const _PinMark();
@@ -2041,12 +2327,16 @@ class _SecureRow extends StatelessWidget {
     required this.onTap,
     required this.onHold,
     this.holdDrags = false,
+    this.selected,
   });
   final SecureChat chat;
   final DateTime now;
   final VoidCallback onTap;
 
-  /// Press and hold: the menu with Pin and Archive.
+  /// See _Row.selected.
+  final bool? selected;
+
+  /// Press and hold: the menu with Pin, Archive and more.
   final VoidCallback onHold;
 
   /// A pinned row that can be dragged (see _Row.holdDrags).
@@ -2068,7 +2358,8 @@ class _SecureRow extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       onLongPress: onHold,
-      onLongPressHint: 'pin or archive',
+      selected: selected,
+      onLongPressHint: selected == null ? 'more choices' : null,
       child: InkWell(
         onTap: onTap,
         onLongPress: holdDrags ? null : onHold,
@@ -2076,7 +2367,9 @@ class _SecureRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           child: Row(
             children: [
-              if (chat.private)
+              if (selected == true)
+                const SelectedMark()
+              else if (chat.private)
                 Container(
                   width: 48,
                   height: 48,

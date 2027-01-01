@@ -81,6 +81,13 @@ class SecureChats(context: Context) {
         chat(chatId).unread = 0
     }
 
+    /** Show the chat as unread again. One that is unread keeps its count. */
+    @Synchronized
+    fun markUnread(chatId: String) {
+        val chat = chat(chatId)
+        if (chat.unread == 0) chat.unread = 1
+    }
+
     @Synchronized
     fun setState(chatId: String, messageId: String, state: String) {
         for (message in chat(chatId).messages) {

@@ -270,6 +270,9 @@ abstract interface class SecureApi {
   /// Take back a message that did not go out yet.
   Future<void> cancel(String chatId, String messageId);
   Future<void> markRead(String chatId);
+
+  /// Show a chat as unread again, with no notification.
+  Future<void> markUnread(String chatId);
   Future<void> setTyping(String chatId, bool on);
 
   /// The person looks at this chat now ([chatId]), or at none (null). The
@@ -413,6 +416,10 @@ class SecureChannel implements SecureApi {
 
   @override
   Future<void> markRead(String chatId) => _do('markRead', {'room': chatId});
+
+  @override
+  Future<void> markUnread(String chatId) =>
+      _do('markUnread', {'room': chatId});
 
   @override
   Future<void> setTyping(String chatId, bool on) =>

@@ -519,6 +519,10 @@ abstract interface class TextsApi {
     int? thread,
   });
   Future<void> markRead(int threadId);
+
+  /// Mark the newest text that came in on a chat as not read. False if no
+  /// text ever came in on it.
+  Future<bool> markUnread(int threadId);
   Future<void> deleteThread(int threadId);
 
   /// Hide the app from screenshots and screen recorders, or show it again.
@@ -783,6 +787,11 @@ class Texts implements TextsApi {
   @override
   Future<void> markRead(int threadId) =>
       _methods.invokeMethod<void>('markRead', {'thread': threadId});
+
+  @override
+  Future<bool> markUnread(int threadId) async =>
+      await _methods.invokeMethod<bool>('markUnread', {'thread': threadId}) ??
+      false;
 
   @override
   Future<Set<int>> chatsWithWords(String words) async {
