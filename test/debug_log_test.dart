@@ -160,6 +160,7 @@ void main() {
           onOwnNumber: () async {},
           onArchived: () {},
           onSpam: () {},
+          onStarred: () {},
         ),
       ),
     );

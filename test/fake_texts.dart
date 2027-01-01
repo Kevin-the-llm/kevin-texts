@@ -536,6 +536,75 @@ class FakeTexts implements TextsApi {
   @override
   Future<void> deleteMessage(int id, {bool mms = false}) async =>
       deleted.add(id);
+
+  /// The phone refuses [deleteTexts].
+  bool deleteFails = false;
+
+  @override
+  Future<bool> deleteTexts(int threadId, List<TextMessage> gone) async {
+    if (deleteFails) throw Exception('not deleted');
+    final keys = {for (final text in gone) text.key};
+    deleted.addAll([for (final text in gone) text.id]);
+    texts[threadId]?.removeWhere((text) => keys.contains(text.key));
+    return texts[threadId]?.isEmpty ?? true;
+  }
+
+  /// The texts with a star.
+  final starred = <TextMessage>[];
+
+  @override
+  Future<Map<String, int>> stars(int threadId) async => {
+    for (final text in starred)
+      if (text.threadId == threadId)
+        text.key: text.date.millisecondsSinceEpoch,
+  };
+
+  @override
+  Future<void> setStar(TextMessage text, bool on) async {
+    starred.removeWhere((other) => other.key == text.key);
+    if (on) starred.add(text);
+  }
+
+  @override
+  Future<List<StarredText>> starredTexts() async => [
+    for (final text in starred)
+      StarredText(
+        text,
+        threadList.firstWhere((chat) => chat.id == text.threadId),
+      ),
+  ];
+
+  /// The part ids saved to the gallery. [saveWorks] false: none can be.
+  final savedMedia = <int>[];
+  bool saveWorks = true;
+
+  @override
+  Future<int> saveMedia(List<int> partIds) async {
+    if (!saveWorks) return 0;
+    savedMedia.addAll(partIds);
+    return partIds.length;
+  }
+
+  /// Set: making a forward ready waits until the test ends it.
+  Completer<void>? forwardWaits;
+
+  @override
+  Future<Launch> forwardMedia({
+    required List<int> pictures,
+    required List<int> videos,
+  }) async {
+    await forwardWaits?.future;
+    return Launch(
+      share: true,
+      pictures: [
+        for (final id in videos) Picked(id, onePixel, video: true),
+        if (videos.isEmpty)
+          for (final id in pictures) Picked(id, onePixel),
+      ],
+      alone: videos.isEmpty ? 0 : pictures.length,
+    );
+  }
+
   @override
   Future<int> threadFor(List<String> addresses) async {
     threadsAsked.add(addresses);

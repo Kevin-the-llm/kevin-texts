@@ -27,6 +27,15 @@ class ReactionLinks(context: Context) {
         e.apply()
     }
 
+    /** Remove the links from and to deleted texts: Android may give their ids to new texts. */
+    fun forgetTexts(threadId: Long, textKeys: Set<String>) {
+        for ((link, value) in of(threadId)) {
+            val isFromText = link.startsWith("k:") && link.removePrefix("k:") in textKeys
+            val isToText = value.substringBefore('|') in textKeys
+            if (isFromText || isToText) set(threadId, link, null)
+        }
+    }
+
     /** [value] null: remove the link. */
     fun set(threadId: Long, link: String, value: String?) {
         if (link.length !in 3..2000 || !(link.startsWith("b:") || link.startsWith("k:"))) return

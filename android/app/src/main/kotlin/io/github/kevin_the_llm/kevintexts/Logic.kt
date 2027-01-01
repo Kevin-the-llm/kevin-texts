@@ -540,6 +540,12 @@ object Logic {
     /** At most this many pictures go in one picture text (chat_screen.dart). */
     const val MAX_SHARED_PICTURES = 5
 
+    /** The id in a text's key ("s12"), or null if it is not of this [kind] ("s" or "m"). */
+    fun idInKey(textKey: String, kind: String): Long? {
+        if (!textKey.startsWith(kind)) return null
+        return textKey.removePrefix(kind).toLongOrNull()
+    }
+
     /** Shared words longer than this are cut: no one types a text this long. */
     const val MAX_SHARED_CHARS = 5000
 

@@ -68,6 +68,13 @@ for reading, changing and building the app and its servers.
   read: press and hold it, tap "This is a reaction", and pick its text.
   "Copy the shape" there copies its pattern with every letter as x and
   every digit as 0, so it can be shared with no words in it.
+- **More for one text, or several.** Press and hold a text to forward it,
+  give it a star, save its pictures and videos to the phone's gallery, or
+  delete it. "Select more" picks several texts at once. A forward opens the
+  other chat with the words and pictures in the box; nothing goes out until
+  you tap Send. A delete takes only your copy. Texts with a star are listed
+  under Starred at the top of Settings; stars stay on this phone. Secure and
+  private chats do not have these yet.
 - **Message details.** Press and hold a message and tap Details to see who
   sent it, when it was sent and received, its type, how the sending went,
   what is attached and who reacted. In a secure chat, Details is in the bar

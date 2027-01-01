@@ -1216,7 +1216,13 @@ void main() {
     final api = FakeTexts();
     await tester.pumpWidget(
       app(
-        SettingsScreen(api: api, onOwnNumber: () async {}, onArchived: () {}, onSpam: () {}),
+        SettingsScreen(
+          api: api,
+          onOwnNumber: () async {},
+          onArchived: () {},
+          onSpam: () {},
+          onStarred: () {},
+        ),
       ),
     );
     final row = find.byKey(const Key('blocked-numbers'));
@@ -1426,7 +1432,11 @@ void main() {
     expect(findTooltip('Kevin'), findsOneWidget);
     await tester.tap(findTooltip('Settings'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Show "Sum up"'));
+    final sumUp = find.text('Show "Sum up"');
+    await tester.scrollUntilVisible(sumUp, 100);
+    await tester.ensureVisible(sumUp);
+    await tester.pumpAndSettle();
+    await tester.tap(sumUp);
     await tester.pumpAndSettle();
     expect(api.settings[kevinButtonsSetting], 'replies,write');
     await tester.pageBack();
@@ -1725,6 +1735,7 @@ void main() {
             onOwnNumber: () async {},
             onArchived: () {},
             onSpam: () {},
+            onStarred: () {},
           ),
         ),
       );
@@ -1759,6 +1770,7 @@ void main() {
             onOwnNumber: () async {},
             onArchived: () {},
             onSpam: () {},
+            onStarred: () {},
           ),
         ),
       );
@@ -1810,6 +1822,7 @@ void main() {
             onOwnNumber: () async {},
             onArchived: () {},
             onSpam: () {},
+            onStarred: () {},
           ),
         ),
       );
@@ -1843,6 +1856,7 @@ void main() {
             onOwnNumber: () async {},
             onArchived: () {},
             onSpam: () {},
+            onStarred: () {},
           ),
         ),
       );
@@ -1874,6 +1888,7 @@ void main() {
             onOwnNumber: () async {},
             onArchived: () {},
             onSpam: () {},
+            onStarred: () {},
           ),
         ),
       );
@@ -1902,6 +1917,7 @@ void main() {
             onOwnNumber: () async {},
             onArchived: () {},
             onSpam: () {},
+            onStarred: () {},
           ),
         ),
       );
@@ -1934,6 +1950,7 @@ void main() {
             onOwnNumber: () async {},
             onArchived: () {},
             onSpam: () {},
+            onStarred: () {},
           ),
         ),
       );
@@ -1955,6 +1972,7 @@ void main() {
             onOwnNumber: () async {},
             onArchived: () {},
             onSpam: () {},
+            onStarred: () {},
           ),
         ),
       );

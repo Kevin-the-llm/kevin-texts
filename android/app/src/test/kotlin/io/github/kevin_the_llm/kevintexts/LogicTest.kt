@@ -457,6 +457,12 @@ class LogicTest {
         assertEquals(SharedKind.OTHER, Logic.sharedKind(null))
     }
 
+    @Test fun aTextsKeyGivesItsIdOnlyForItsKind() {
+        assertEquals(12L, Logic.idInKey("s12", "s"))
+        assertEquals(null, Logic.idInKey("m12", "s"))
+        assertEquals(null, Logic.idInKey("s", "s"))
+    }
+
     @Test fun anAttachedFileOpensWithItsRealType() {
         val typeOfExtension = { extension: String ->
             if (extension == "pdf") "application/pdf" else null
