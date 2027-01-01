@@ -249,6 +249,7 @@ class Notifier(private val context: Context) {
             threadId = thread
             name = Contacts(context).nameFor(address) ?: address
         }
+        if (store.isInTrash(text, threadId)) return
         showNotSent(threadId, "Your text to $name did not go out. Tap to try again.")
     }
 

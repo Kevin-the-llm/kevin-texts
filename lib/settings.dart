@@ -18,6 +18,7 @@ import 'secure.dart';
 import 'secure_screens.dart';
 import 'spam.dart';
 import 'texts.dart';
+import 'trash.dart';
 
 /// Setting keys that the phone side (Kotlin, AppSettings) reads.
 const lockWordsSetting = 'lock_words'; // "hide"
@@ -543,6 +544,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
           onTap: () => _showFolder(widget.onSpam),
+        ),
+        ListTile(
+          leading: const Icon(Icons.delete_outline),
+          title: const Text('Trash'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => TrashScreen(api: widget.api),
+            ),
+          ),
         ),
         ListTile(
           leading: const Icon(Icons.schedule),

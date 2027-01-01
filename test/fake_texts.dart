@@ -211,15 +211,50 @@ class FakeTexts implements TextsApi {
     markedUnread.add(threadId);
     return true;
   }
-  final threadsDeleted = <int>[];
+
+  /// The chats in the trash, and those that left it for good.
+  final trash = <TrashedChat>[];
+  final goneForGood = <int>[];
+
+  /// The phone refuses [deleteForGood].
+  bool deleteForGoodFails = false;
+
   @override
-  Future<void> deleteThread(int threadId) async {
-    threadsDeleted.add(threadId);
+  Future<void> moveToTrash(int threadId) async {
+    final chat = threadList.firstWhere((t) => t.id == threadId);
     threadList = [
       for (final t in threadList)
         if (t.id != threadId) t,
     ];
+    trash.add(
+      TrashedChat(
+        chat: chat,
+        count: texts[threadId]?.length ?? 1,
+        snippet: chat.snippet,
+        goneAt: DateTime.now().add(const Duration(days: 30)),
+      ),
+    );
   }
+
+  @override
+  Future<List<TrashedChat>> trashedChats() async => List.of(trash);
+
+  @override
+  Future<void> restoreChat(int threadId) async {
+    final trashed = trash.firstWhere((t) => t.chat.id == threadId);
+    trash.remove(trashed);
+    threadList = [...threadList, trashed.chat];
+    change();
+  }
+
+  @override
+  Future<void> deleteForGood(int threadId) async {
+    if (deleteForGoodFails) throw Exception('not deleted');
+    trash.removeWhere((t) => t.chat.id == threadId);
+    goneForGood.add(threadId);
+  }
+
+  List<int> get idsInTrash => [for (final t in trash) t.chat.id];
 
   /// As TextStore.threadsWithWords on the phone.
   @override

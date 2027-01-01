@@ -915,7 +915,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Keep it'));
     await tester.pumpAndSettle();
-    expect(api.threadsDeleted, isEmpty);
+    expect(api.idsInTrash, isEmpty);
     expect(find.text('Robin'), findsOneWidget);
 
     await tester.longPress(find.text('Robin'));
@@ -924,7 +924,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
-    expect(api.threadsDeleted, [1]);
+    expect(api.idsInTrash, [1]);
     expect(find.text('Robin'), findsNothing);
   });
 
