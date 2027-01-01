@@ -1,10 +1,13 @@
 // Screen 2: one chat.
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'chat_search.dart';
 import 'drafts.dart';
+import 'file_tiles.dart';
 import 'group_details.dart';
 import 'kevin.dart';
 import 'kevin_ask.dart';
@@ -35,8 +38,12 @@ class ChatScreen extends StatefulWidget {
     this.kevinButtons = const {'replies', 'write', 'sumup'},
     required this.kind,
     this.kevinOff = false,
+    this.search,
   });
   final TextsApi api;
+
+  /// The search this chat was opened from. Null: it was not.
+  final ChatSearch? search;
 
   /// Kevin, for the Kevin buttons. Null: this app has no Kevin.
   final Kevin? kevin;
@@ -213,7 +220,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (widget.kind == ChatKind.private) _hide(true);
     SpamScan.thinking.addListener(_spamThinks);
     _onScreen(true);
-    _load();
+    _openChat();
     _loadGroupName();
     _loadPrivateMarks();
     _loadSpamFolderMark();
@@ -374,8 +381,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     for (final p in _picked) {
       widget.api.dropPicture(p.token).catchError((_) {});
     }
-    // A video copy for the player stays no longer than the chat is open.
-    widget.api.forgetVideoCopies().catchError((_) {});
+    // A copy for another app stays no longer than the chat is open.
+    widget.api.forgetViewCopies().catchError((_) {});
+    widget.api.stopSound().catchError((_) {});
     _draft?.close();
     _box.dispose();
     super.dispose();
@@ -413,9 +421,96 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     widget.api.setOpenThread(on ? widget.threadId : null).catchError((_) {});
   }
 
-  Future<void> _load() async {
+  /// The searched words in this chat, while the bar for them shows.
+  FoundTexts? _found;
+
+  /// How many of the newest texts are read. A search can need more.
+  int _textLimit = _usualTextLimit;
+  static const _usualTextLimit = 200;
+
+  /// As TextStore.MAX_TEXTS on the phone.
+  static const _mostTexts = 20000;
+
+  /// Read the texts. From a search: look up its matches first, so the chat
+  /// does not show its newest texts for a moment and then jump.
+  Future<void> _openChat() async {
+    final search = widget.search;
+    if (search != null) _found = await _findTexts(search);
+    if (mounted) await _load();
+  }
+
+  Future<FoundTexts?> _findTexts(ChatSearch search) async {
     try {
-      final texts = await widget.api.messages(widget.threadId);
+      final matches = await widget.api.textsWithWords(
+        widget.threadId,
+        search.words,
+      );
+      await _loadLinks();
+      final keys = [
+        for (final text in matches.reversed)
+          if (!_isHiddenReaction(text)) text.key,
+      ];
+      if (keys.isEmpty) return null;
+      return FoundTexts(
+        search.words,
+        keys,
+        position: search.startsAtMatch ? 0 : null,
+      );
+    } catch (_) {
+      // The chat still opens, at its newest text.
+      return null;
+    }
+  }
+
+  /// "Liked “…”" quotes the searched words but shows as an emoji, so there
+  /// is no text to go to.
+  bool _isHiddenReaction(TextMessage text) =>
+      _links.containsKey(fixedLinkKey(text)) ||
+      parseReaction(text.body) != null;
+
+  /// The chat's texts, far enough back to have the one named [key] in them.
+  Future<List<TextMessage>> _readTexts(String? key) async {
+    while (true) {
+      final texts = await widget.api.messages(
+        widget.threadId,
+        limit: _textLimit,
+      );
+      final hasKey = key == null || texts.any((text) => text.key == key);
+      final isAll = texts.length < _textLimit || _textLimit >= _mostTexts;
+      if (hasKey || isAll) return texts;
+      _textLimit = min(_textLimit * 4, _mostTexts);
+    }
+  }
+
+  /// An arrow in the search bar: go to another match.
+  Future<void> _goToMatch(FoundTexts next) async {
+    final before = _found;
+    final List<TextMessage> texts;
+    try {
+      texts = await _readTexts(next.currentKey);
+    } catch (_) {
+      return _say('The app could not read this chat.');
+    }
+    // The person closed the search or tapped an arrow again meanwhile.
+    if (!mounted || _found != before) return;
+    setState(() {
+      _texts = texts;
+      _found = next;
+    });
+  }
+
+  /// Back to the newest texts.
+  void _closeSearch() => setState(() {
+    _found = null;
+    _textLimit = _usualTextLimit;
+  });
+
+  Future<void> _load() async {
+    final key = _found?.currentKey;
+    try {
+      final texts = await _readTexts(key);
+      // An arrow moved the search meanwhile: these may not reach its text.
+      if (mounted && key != _found?.currentKey) return await _load();
       await _loadLinks();
       if (!mounted) return;
       setState(() {
@@ -839,6 +934,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     // A reply means the person knows this number: no spam card any more.
     if (ok && _spamAsks) _spamChoice(false);
+    // The new text is at the bottom, so show that end of the chat.
+    if (ok && _found != null) _closeSearch();
     setState(() {
       _sending = false;
       // The words and pictures go back if the phone refused them.
@@ -1004,6 +1101,28 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return number;
   }
 
+  List<TextMessage>? _appliedTexts;
+  Map<String, ReactionLink>? _appliedLinks;
+  (List<TextMessage>, Map<String, List<ReactionMark>>) _lastApplied = (
+    const [],
+    const {},
+  );
+
+  /// [applyReactions], once for each read. A search can load thousands of
+  /// texts, and the screen builds again with each letter the person types.
+  (List<TextMessage>, Map<String, List<ReactionMark>>) _applied(
+    List<TextMessage> texts,
+  ) {
+    final isSame =
+        identical(texts, _appliedTexts) && identical(_links, _appliedLinks);
+    if (!isSame) {
+      _lastApplied = applyReactions(texts, _links);
+      _appliedTexts = texts;
+      _appliedLinks = _links;
+    }
+    return _lastApplied;
+  }
+
   @override
   Widget build(BuildContext context) {
     final k = KevinColors.of(context);
@@ -1011,7 +1130,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // Reaction texts become small emoji on the text they are for.
     final (shown, marks) = texts == null
         ? (const <TextMessage>[], const <String, List<ReactionMark>>{})
-        : applyReactions(texts, _links);
+        : _applied(texts);
+    final found = _found;
+    final foundAt = shown.indexWhere((t) => t.key == found?.currentKey);
     final newestMine = _newestMine(texts ?? const []);
     // "Delivered" shows under my newest text that the phone company
     // reported as delivered, not under each one.
@@ -1170,6 +1291,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   ],
                 ),
               ),
+            if (found != null)
+              FoundTextsBar(
+                found: found,
+                onMove: _goToMatch,
+                onClose: _closeSearch,
+              ),
             if (isInSpamFolder(_spamFolderMark))
               _InSpamCard(
                 blocked: _spamFolderMark == 'blocked',
@@ -1196,9 +1323,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         style: TextStyle(fontSize: 16, color: k.soft),
                       ),
                     )
-                  : ListView.builder(
-                      reverse: true,
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  : ChatRows(
+                      targetKey: found?.currentKey,
+                      targetIndex: foundAt < 0
+                          ? null
+                          : shown.length - 1 - foundAt,
                       itemCount: shown.length,
                       itemBuilder: (_, i) {
                         final at = shown.length - 1 - i;
@@ -1226,6 +1355,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               askToOpenLink(context, widget.api, url),
                           kevin: widget.kevin,
                           mayLookUp: _mayLookUp(t, newestMine),
+                          markedWords: found?.words,
+                          isCurrentMatch: at == foundAt,
                         );
                       },
                     ),
@@ -1419,7 +1550,15 @@ class _Bubble extends StatelessWidget {
     required this.onLink,
     required this.kevin,
     required this.mayLookUp,
+    this.markedWords,
+    this.isCurrentMatch = false,
   });
+
+  /// The words the person searched for, to mark them.
+  final String? markedWords;
+
+  /// The search is at this text: it gets a thick line around it.
+  final bool isCurrentMatch;
 
   /// Tap: only while a reaction is being fixed (picks this text).
   final VoidCallback? onTap;
@@ -1502,6 +1641,7 @@ class _Bubble extends StatelessWidget {
       style: style,
       linkColor: k.chipInk,
       onLink: onLink,
+      markedWords: markedWords,
     );
   }
 
@@ -1510,12 +1650,18 @@ class _Bubble extends StatelessWidget {
     final k = KevinColors.of(context);
     final mine = text.mine;
     final failed = text.state == TextState.failed;
+    var line = Border.all(color: mine ? k.peach : k.edge);
+    if (failed) line = Border.all(color: k.coralText, width: 2);
+    if (isCurrentMatch) line = Border.all(color: k.ink, width: 3);
     final pictures = [
       for (final p in text.parts)
         if (p.isImage || p.isVideo) p,
     ];
     final hasVideo = text.parts.any((p) => p.isVideo);
-    final files = text.parts.length - pictures.length;
+    final files = [
+      for (final part in text.parts)
+        if (!part.isImage && !part.isVideo) part,
+    ];
     const round = Radius.circular(20), tight = Radius.circular(6);
     final shape = BorderRadius.only(
       topLeft: round,
@@ -1540,11 +1686,7 @@ class _Bubble extends StatelessWidget {
         ),
       ),
     );
-    final words = text.waiting
-        ? 'A picture text is on its way.'
-        : files > 0 && text.body.isEmpty && pictures.isEmpty
-        ? 'A file that this version can\'t open.'
-        : text.body;
+    final words = text.waiting ? 'A picture text is on its way.' : text.body;
     final mapLink = words == text.body ? firstMapLink(words) : null;
     return Column(
       crossAxisAlignment: mine
@@ -1600,6 +1742,18 @@ class _Bubble extends StatelessWidget {
                       ),
                     ),
                   ),
+                for (final file in files)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: ClipRRect(
+                      borderRadius: shape,
+                      // As for a picture: a tap may pick this text instead.
+                      child: IgnorePointer(
+                        ignoring: onTap != null,
+                        child: FileTile(api: api, part: file, width: width),
+                      ),
+                    ),
+                  ),
                 if (words.isNotEmpty)
                   Container(
                     margin: const EdgeInsets.only(bottom: 4),
@@ -1610,10 +1764,7 @@ class _Bubble extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: mine ? k.peach : k.card,
-                      border: Border.all(
-                        color: failed ? k.coralText : (mine ? k.peach : k.edge),
-                        width: failed ? 2 : 1,
-                      ),
+                      border: line,
                       borderRadius: shape,
                     ),
                     child: _words(k, words),
@@ -1631,8 +1782,6 @@ class _Bubble extends StatelessWidget {
             ),
           ),
         ),
-        if (files > 0 && (text.body.isNotEmpty || pictures.isNotEmpty))
-          note('And a file that this version can\'t open.'),
         if (text.state == TextState.sending) note('Sending'),
         if (delivered && text.state == TextState.done) note('Delivered'),
         if (failed && text.parts.isNotEmpty) ...[
