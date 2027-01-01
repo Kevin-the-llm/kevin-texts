@@ -22,6 +22,7 @@ import 'reaction_fix.dart';
 import 'reactions.dart';
 import 'remember.dart';
 import 'scheduled.dart';
+import 'snooze.dart';
 import 'spam.dart';
 import 'texts.dart';
 import 'voice.dart';
@@ -188,6 +189,43 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// When this chat's snooze ends (see TextsApi.snoozes). Null: it is not
+  /// snoozed.
+  int? _snoozedUntil;
+
+  DateTime _now() => (widget.now ?? DateTime.now)();
+
+  Future<void> _loadSnooze() async {
+    try {
+      final snoozes = await widget.api.snoozes();
+      if (!mounted) return;
+      setState(() => _snoozedUntil = snoozes['t:${widget.threadId}']);
+    } catch (_) {
+      // The menu offers to snooze.
+    }
+  }
+
+  Future<void> _changeSnooze() async {
+    final until = await changeSnooze(
+      context,
+      widget.api,
+      key: 't:${widget.threadId}',
+      until: _snoozedUntil,
+      now: _now,
+      say: _say,
+    );
+    if (mounted) setState(() => _snoozedUntil = until);
+  }
+
+  PopupMenuItem<String> _snoozeItem() => PopupMenuItem(
+    value: 'snooze',
+    child: SnoozeTile(
+      until: _snoozedUntil,
+      now: _now(),
+      contentPadding: EdgeInsets.zero,
+    ),
+  );
+
   Future<void> _details() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -236,6 +274,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _onScreen(true);
     _openChat();
     _loadGroupName();
+    _loadSnooze();
     _loadPrivateMarks();
     _loadSpamFolderMark();
     _loadMemory();
@@ -1545,6 +1584,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               icon: const Icon(Icons.more_vert),
               onSelected: (pick) {
                 if (pick == 'details') _details();
+                if (pick == 'snooze') _changeSnooze();
                 if (pick == 'memory') _switchMemory();
               },
               itemBuilder: (context) => [
@@ -1556,6 +1596,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     title: Text('Group details'),
                   ),
                 ),
+                _snoozeItem(),
                 ..._memoryMenu(),
               ],
             ),
@@ -1566,6 +1607,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               onSelected: (pick) {
                 if (pick == 'rename') _renameOneOnOne();
                 if (pick == 'spam') _markSpam();
+                if (pick == 'snooze') _changeSnooze();
                 if (pick == 'memory') _switchMemory();
               },
               itemBuilder: (context) => [
@@ -1585,6 +1627,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     title: Text('Mark as spam'),
                   ),
                 ),
+                _snoozeItem(),
                 ..._memoryMenu(),
               ],
             ),
@@ -1683,6 +1726,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           onRetry: () => _retry(t),
                           onLink: (url) =>
                               askToOpenLink(context, widget.api, url),
+                          onPhoneNumber: (number) =>
+                              callPhoneNumber(context, widget.api, number),
                           kevin: widget.kevin,
                           mayLookUp: _mayLookUp(t, newestMine),
                           markedWords: found?.words,
@@ -1932,6 +1977,7 @@ class _Bubble extends StatelessWidget {
     this.onTap,
     this.isStarred = false,
     required this.onLink,
+    required this.onPhoneNumber,
     required this.kevin,
     required this.mayLookUp,
     this.markedWords,
@@ -1952,6 +1998,9 @@ class _Bubble extends StatelessWidget {
 
   /// A tap on a link in the words.
   final void Function(String url) onLink;
+
+  /// A tap on a phone number in the words.
+  final void Function(String number) onPhoneNumber;
 
   /// For the place card of a short map link (see [MapCard]) and the website
   /// preview (see [WebCard]).
@@ -2029,6 +2078,7 @@ class _Bubble extends StatelessWidget {
       style: style,
       linkColor: k.chipInk,
       onLink: onLink,
+      onPhoneNumber: onPhoneNumber,
       markedWords: markedWords,
     );
   }
@@ -2158,6 +2208,12 @@ class _Bubble extends StatelessWidget {
                       borderRadius: shape,
                     ),
                     child: _words(k, words),
+                  ),
+                if (text.code case final code?)
+                  // As for the map card: a tap may pick this text instead.
+                  IgnorePointer(
+                    ignoring: onTap != null,
+                    child: CopyCodeButton(code: code),
                   ),
                 if (mapLink != null)
                   // It stays while texts are picked, so the chat does not

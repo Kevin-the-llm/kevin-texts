@@ -347,6 +347,7 @@ class TextMessage {
     this.parts = const [],
     this.sentDate,
     this.size = 0,
+    this.code,
   });
 
   final int id, threadId;
@@ -378,6 +379,9 @@ class TextMessage {
   /// A picture text's size in bytes; 0 if the phone does not know.
   final int size;
 
+  /// The sign-in code in a text that came in (VerificationCode.kt), or null.
+  final String? code;
+
   /// One name for this text in a list, different for a plain text and a
   /// picture text with the same [id].
   String get key => '${mms ? 'm' : 's'}$id';
@@ -407,6 +411,7 @@ class TextMessage {
         ? DateTime.fromMillisecondsSinceEpoch(_int(m['sentDate']))
         : null,
     size: _int(m['size']),
+    code: m['code'] is String ? m['code'] as String : null,
   );
 }
 
@@ -763,6 +768,13 @@ abstract interface class TextsApi {
 
   /// Archive a chat with its unread count now, or bring it back (null).
   Future<void> setArchived(String key, int? unread);
+
+  /// The snoozed chats: key (see archiveKey) to the time the snooze ends, in
+  /// milliseconds, or snoozedAlways.
+  Future<Map<String, int>> snoozes();
+
+  /// Snooze a chat until [until], or end its snooze (null).
+  Future<void> setSnoozed(String key, int? until);
   Future<void> deleteMessage(int id, {bool mms});
 
   /// Delete these texts of one chat, with their stars and reaction links.
@@ -1277,6 +1289,16 @@ class Texts implements TextsApi {
   @override
   Future<void> setArchived(String key, int? unread) =>
       _methods.invokeMethod<void>('setArchived', {'key': key, 'date': unread});
+
+  @override
+  Future<Map<String, int>> snoozes() async {
+    final snoozes = await _methods.invokeMapMethod<String, int>('snoozes');
+    return snoozes ?? const {};
+  }
+
+  @override
+  Future<void> setSnoozed(String key, int? until) =>
+      _methods.invokeMethod<void>('setSnoozed', {'key': key, 'until': until});
 
   @override
   Future<String?> groupName(int threadId) =>

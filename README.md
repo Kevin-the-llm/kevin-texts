@@ -43,6 +43,9 @@ for reading, changing and building the app and its servers.
 - **Mark as unread.** Press and hold a chat and tap Mark as unread. It makes
   no notification. An archived chat can't be marked, because a new unread
   message is what brings a chat out of the archive.
+- **Snooze.** Press and hold a chat, or tap the three dots in it, and tap
+  Snooze chat: for 1 hour, 8 hours, 24 hours or always. New texts still come
+  in, with no notification, and a small clock shows next to the chat's name.
 - **Select several chats.** Press and hold a chat and tap Select chats, then
   tap more chats. The buttons at the top pin, mark as read or unread, archive
   or delete all of them. Secure chats can't be deleted this way.
@@ -52,6 +55,11 @@ for reading, changing and building the app and its servers.
 - **Calls.** In a plain text chat with one person, the phone button at the
   top opens the phone's own call app with the number filled in. The call
   starts when you tap call there.
+  A phone number inside a text works the same way: tap it. Numbers from
+  outside North America need their "+" and country code.
+- **Sign-in codes.** A text with a sign-in code gets a button that copies the
+  code with one tap, under the text and on its notification. The phone finds
+  the code by itself; nothing is sent anywhere.
 - **Archive.** Swipe a chat, or press and hold it and tap Archive. A new
   message that comes in brings it back for good (the app compares unread
   counts, not times: the phone moves a chat's time without a new message).
