@@ -463,6 +463,30 @@ class LogicTest {
         assertEquals(null, Logic.idInKey("s", "s"))
     }
 
+    @Test fun anAttachedFileOpensWithItsRealType() {
+        val typeOfExtension = { extension: String ->
+            if (extension == "pdf") "application/pdf" else null
+        }
+        assertEquals("text/x-vcard", Logic.fileType("text/vcard; charset=utf-8", "", typeOfExtension))
+        assertEquals("text/calendar", Logic.fileType("Text/Calendar", "a.pdf", typeOfExtension))
+        assertEquals("application/pdf", Logic.fileType("application/octet-stream", "Bill.PDF", typeOfExtension))
+        assertEquals("application/octet-stream", Logic.fileType("", "bill", typeOfExtension))
+    }
+
+    @Test fun anAppInATextIsKnownByItsTypeOrName() {
+        assertEquals(true, Logic.isAndroidApp("application/vnd.android.package-archive", ""))
+        assertEquals(true, Logic.isAndroidApp("application/zip", "Game.APK"))
+        assertEquals(false, Logic.isAndroidApp("application/pdf", "bill.pdf"))
+    }
+
+    @Test fun aCopysNameStaysInItsFolder() {
+        assertEquals("Bill.pdf", Logic.copyName("Bill.pdf", "pdf", 4))
+        assertEquals("_.._shared_prefs_a.xml", Logic.copyName("../../shared_prefs/a.xml", "xml", 4))
+        assertEquals("file_4.pdf", Logic.copyName("..", "pdf", 4))
+        assertEquals("card.vcf", Logic.copyName("card", "vcf", 4))
+        assertEquals("file_4", Logic.copyName("", null, 4))
+    }
+
     @Test fun aShortVideoGetsAGoodRateAndALongOneNone() {
         val megabyte = 1024 * 1024
         // 4 seconds in about 0.9 MB: plenty, so the top rate and height.

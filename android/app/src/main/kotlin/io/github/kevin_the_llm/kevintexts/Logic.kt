@@ -590,6 +590,43 @@ object Logic {
         return !holdsProviderPermission
     }
 
+    private val CONTACT_CARD_TYPES = setOf("text/x-vcard", "text/vcard", "text/directory")
+    private val UNKNOWN_TYPES = setOf("", "*/*", "application/octet-stream")
+    private const val ANDROID_APP_TYPE = "application/vnd.android.package-archive"
+
+    /**
+     * The type to open an attached file with. A phone may send a file with no
+     * real type; then the end of its name tells ([typeOfExtension]).
+     */
+    fun fileType(mime: String, name: String, typeOfExtension: (String) -> String?): String {
+        val type = mime.substringBefore(';').trim().lowercase()
+        if (type in CONTACT_CARD_TYPES) return "text/x-vcard"
+        if (type !in UNKNOWN_TYPES) return type
+        val extension = name.substringAfterLast('.', "").lowercase()
+        return typeOfExtension(extension) ?: "application/octet-stream"
+    }
+
+    /** True for an app file (APK): a text is no safe place to get an app from. */
+    fun isAndroidApp(type: String, name: String): Boolean =
+        type == ANDROID_APP_TYPE || name.trim().lowercase().endsWith(".apk")
+
+    /** True for a contact card, from its type or its name. */
+    fun isContactCard(mime: String, name: String): Boolean =
+        mime.substringBefore(';').trim().lowercase() in CONTACT_CARD_TYPES ||
+            name.lowercase().endsWith(".vcf")
+
+    /**
+     * A safe file name for the copy of an attached file. The sender chose
+     * [name], so it must not point to another folder.
+     */
+    fun copyName(name: String, extension: String?, partId: Long): String {
+        val safe = name.map { if (it.isLetterOrDigit() || it in " ._-") it else '_' }
+            .joinToString("").trim().trimStart('.').takeLast(80)
+        val base = safe.ifBlank { "file_$partId" }
+        if ('.' in base || extension == null) return base
+        return "$base.$extension"
+    }
+
     /** What a shared file is, from its type. */
     fun sharedKind(type: String?): SharedKind {
         val t = type?.lowercase() ?: return SharedKind.OTHER

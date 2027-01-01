@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'agents.dart';
+import 'chat_search.dart';
 import 'drafts.dart';
 import 'group_details.dart';
 import 'kevin.dart';
@@ -278,8 +279,13 @@ class SecureChatScreen extends StatefulWidget {
     this.onPlainText,
     this.draft,
     this.now,
+    this.search,
   });
   final SecureApi api;
+
+  /// The search this chat was opened from. Null: it was not. Never set for
+  /// a private chat: the search does not look in those.
+  final ChatSearch? search;
 
   /// For hiding a private chat from screen recorders.
   final TextsApi texts;
@@ -617,13 +623,38 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     }
   }
 
+  /// The searched words in this chat, while the bar for them shows.
+  FoundTexts? _found;
+
+  /// Back to the newest messages.
+  void _closeSearch() => setState(() => _found = null);
+
+  FoundTexts? _findMessages(List<SecureMessage> messages) {
+    final search = widget.search;
+    if (search == null || _private) return null;
+    final ids = [
+      for (final message in messages.reversed)
+        if (hasWords(message.body, search.words)) message.id,
+    ];
+    if (ids.isEmpty) return null;
+    return FoundTexts(
+      search.words,
+      ids,
+      position: search.startsAtMatch ? 0 : null,
+    );
+  }
+
   Future<void> _load() async {
     // A locked private chat gets no messages, also when a new one comes.
     if (_locked) return;
     try {
       final m = await widget.api.messages(chat.id);
       if (!mounted || _locked) return;
-      setState(() => _messages = m);
+      setState(() {
+        // Only the first time: after that the person moves through them.
+        if (_messages == null) _found = _findMessages(m);
+        _messages = m;
+      });
       if (_front) await widget.api.markRead(chat.id);
     } catch (_) {
       if (mounted) setState(() => _messages ??= const []);
@@ -648,6 +679,8 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     _box.clear();
     try {
       await widget.api.send(chat.id, body);
+      // The new message is at the bottom, so show that end of the chat.
+      if (mounted && _found != null) _closeSearch();
     } on SecureProblem catch (e) {
       if (mounted && _box.text.isEmpty) _box.text = body;
       _say(e.words);
@@ -742,6 +775,12 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     final mineColor = _private ? k.ink : k.coralDeep;
     final onMine = _private ? k.bg : Colors.white;
     final group = chat.members.length > 1;
+    final found = _found;
+    final foundAt = messages == null
+        ? -1
+        : messages.indexWhere((m) => m.id == found?.currentKey);
+    final showsTyping = _typing.isNotEmpty && !_agentIsOff;
+    final rowsUnderMessages = showsTyping ? 1 : 0;
     if (_locked) {
       return Scaffold(
         backgroundColor: k.ink,
@@ -892,6 +931,12 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                 name: chat.nameOf(account),
                 onTap: () => _openSafetyNumber(account),
               ),
+            if (found != null)
+              FoundTextsBar(
+                found: found,
+                onMove: (next) => setState(() => _found = next),
+                onClose: _closeSearch,
+              ),
             if (away)
               Container(
                 width: double.infinity,
@@ -914,11 +959,13 @@ class _SecureChatScreenState extends State<SecureChatScreen>
             Expanded(
               child: messages == null
                   ? const Center(child: CircularProgressIndicator())
-                  : ListView(
-                      reverse: true,
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  : ChatRows.children(
+                      targetKey: found?.currentKey,
+                      targetIndex: foundAt < 0
+                          ? null
+                          : rowsUnderMessages + messages.length - 1 - foundAt,
                       children: [
-                        if (_typing.isNotEmpty && !_agentIsOff)
+                        if (showsTyping)
                           Padding(
                             padding: const EdgeInsets.only(top: 6),
                             child: Text(
@@ -960,6 +1007,8 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                             // a Kevin login on your server. Never a private
                             // chat. With Kevin off, kevin is null.
                             kevin: _kevinMayHelp ? widget.kevin : null,
+                            markedWords: found?.words,
+                            isCurrentMatch: i == foundAt,
                           ),
                         Padding(
                           padding: const EdgeInsets.only(bottom: 12),
@@ -1142,8 +1191,16 @@ class _SecureBubble extends StatelessWidget {
     required this.onPlainText,
     required this.texts,
     required this.kevin,
+    this.markedWords,
+    this.isCurrentMatch = false,
   });
   final SecureMessage message;
+
+  /// The words the person searched for, to mark them.
+  final String? markedWords;
+
+  /// The search is at this text: it gets a thick line around it.
+  final bool isCurrentMatch;
 
   /// For opening links and the place card.
   final TextsApi texts;
@@ -1177,6 +1234,7 @@ class _SecureBubble extends StatelessWidget {
       selectable: true,
       onDetails: onDetails,
       onLink: (url) => askToOpenLink(context, texts, url),
+      markedWords: markedWords,
     );
   }
 
@@ -1185,6 +1243,11 @@ class _SecureBubble extends StatelessWidget {
     final k = KevinColors.of(context);
     final mine = message.mine;
     final failed = message.state == SecureSend.failed;
+    var line = Border.all(
+      color: mine ? mineColor : k.edge,
+      width: waiting || failed ? 2 : 1,
+    );
+    if (isCurrentMatch) line = Border.all(color: k.ink, width: 3);
     final ink = mine && !(waiting || failed) ? onMine : k.ink;
     final width = MediaQuery.sizeOf(context).width * 0.72;
     final mapLink = message.unreadable ? null : firstMapLink(message.body);
@@ -1239,10 +1302,7 @@ class _SecureBubble extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: mine ? (waiting || failed ? k.card : mineColor) : k.card,
-              border: Border.all(
-                color: mine ? mineColor : k.edge,
-                width: waiting || failed ? 2 : 1,
-              ),
+              border: line,
               borderRadius: BorderRadius.only(
                 topLeft: round,
                 topRight: round,

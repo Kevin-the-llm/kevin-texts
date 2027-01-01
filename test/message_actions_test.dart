@@ -210,7 +210,11 @@ void main() {
     final code = text(1, 'Door code 4411');
     final api = FakeTexts()
       ..threadList = [thread(7, 'Sam', 'Hi')]
-      ..texts[7] = [code]
+      ..texts[7] = [
+        code,
+        for (var id = 2; id < 60; id++)
+          text(id, 'Later text $id', date: DateTime(2026, 11, 21, 10, id)),
+      ]
       ..starred.add(code);
     await tester.pumpWidget(app(ChatListScreen(api: api, now: now)));
     await tester.pumpAndSettle();
@@ -222,6 +226,9 @@ void main() {
     await tester.tap(find.textContaining('Door code 4411'));
     await tester.pumpAndSettle();
     expect(find.byType(ChatScreen), findsOneWidget);
+    // The chat opens at that text, not at the newest one.
+    expect(find.text('Door code 4411'), findsOneWidget);
+    expect(find.text('Later text 59'), findsNothing);
   });
 
   testWidgets('save: from the menu, and a failed one says so', (tester) async {

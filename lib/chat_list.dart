@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat_screen.dart';
+import 'chat_search.dart';
 import 'kevin.dart';
 import 'kevin_screens.dart';
 import 'look.dart';
@@ -195,20 +196,27 @@ List<ChatThread> filterThreads(
 }) {
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return all;
-  final digits = q.replaceAll(RegExp(r'[^0-9]'), '');
   return [
     for (final t in all)
       if (found.contains(t.id) ||
-          t.title.toLowerCase().contains(q) ||
-          // A group with a name is still found by its people.
-          t.names.any((n) => n.toLowerCase().contains(q)) ||
-          t.snippet.toLowerCase().contains(q) ||
-          (digits.length >= 3 &&
-              t.addresses.any(
-                (a) => a.replaceAll(RegExp(r'[^0-9]'), '').contains(digits),
-              )))
+          nameHasWords(t, q) ||
+          t.snippet.toLowerCase().contains(q))
         t,
   ];
+}
+
+/// True if [words] are in the chat's name, or in the name or number of a
+/// person in it.
+bool nameHasWords(ChatThread chat, String words) {
+  if (hasWords(chat.title, words)) return true;
+  // A group with a name is still found by its people.
+  if (chat.names.any((name) => hasWords(name, words))) return true;
+  final notDigits = RegExp(r'[^0-9]');
+  final digits = words.replaceAll(notDigits, '');
+  if (digits.length < 3) return false;
+  return chat.addresses.any(
+    (address) => address.replaceAll(notDigits, '').contains(digits),
+  );
 }
 
 class ChatListScreen extends StatefulWidget {
@@ -544,6 +552,21 @@ class _ChatListScreenState extends State<ChatListScreen>
     }
   }
 
+  /// What the chat screen looks for when [chat] is opened from the search.
+  /// Null: no search, or one letter, which is in almost every text.
+  ChatSearch? _searchInTexts(ChatThread chat) {
+    final words = _query.trim();
+    if (words.length < 2) return null;
+    return ChatSearch(words, startsAtMatch: !nameHasWords(chat, words));
+  }
+
+  /// The same for a secure chat. Never for a private one.
+  ChatSearch? _searchInSecure(SecureChat chat) {
+    final words = _query.trim();
+    if (words.length < 2 || chat.private) return null;
+    return ChatSearch(words, startsAtMatch: !hasWords(chat.title, words));
+  }
+
   /// Find the chats with [words] in any of their texts.
   Future<void> _searchTexts(String words) async {
     var texts = const <int>{};
@@ -657,7 +680,11 @@ class _ChatListScreenState extends State<ChatListScreen>
   /// the next screen.
   void _clearBar() => ScaffoldMessenger.of(context).clearSnackBars();
 
-  Future<void> _openSecure(SecureChat chat, {String? draft}) async {
+  Future<void> _openSecure(
+    SecureChat chat, {
+    String? draft,
+    ChatSearch? search,
+  }) async {
     _clearBar();
     // The chat may be open with words typed: keep them.
     final merged = mergeDraft(
@@ -681,6 +708,7 @@ class _ChatListScreenState extends State<ChatListScreen>
           onPlainText: (words) =>
               _plainChatFor(words, kevinOff: chat.private || !chat.kevinOn),
           draft: merged.words,
+          search: search,
           now: widget.now,
         ),
       ),
@@ -1329,6 +1357,8 @@ class _ChatListScreenState extends State<ChatListScreen>
     String? draft,
     List<Picked> pictures = const [],
     bool kevinOff = false,
+    ChatSearch? search,
+    String? startKey,
   }) {
     _clearBar();
     // The chat may be open with words typed: keep them (before it closes).
@@ -1355,6 +1385,8 @@ class _ChatListScreenState extends State<ChatListScreen>
               kind: ChatKind.plain,
               kevinOff: kevinOff,
               draft: merged.words,
+              search: search,
+              startKey: startKey,
               pictures: merged.pictures,
               now: widget.now,
               onForward: (share, {required kevinOff}) =>
@@ -1427,7 +1459,13 @@ class _ChatListScreenState extends State<ChatListScreen>
     );
     if (starred == null || !mounted) return;
     final chat = starred.chat;
-    _open(chat.id, chat.title, chat.addresses, names: chat.names);
+    _open(
+      chat.id,
+      chat.title,
+      chat.addresses,
+      names: chat.names,
+      startKey: starred.text.key,
+    );
   }
 
   Future<void> _openSettings() async {
@@ -1511,7 +1549,7 @@ class _ChatListScreenState extends State<ChatListScreen>
           _SecureRow(
             chat: chat,
             now: now,
-            onTap: () => _openSecure(chat),
+            onTap: () => _openSecure(chat, search: _searchInSecure(chat)),
             onHold: () => _secureMenu(chat),
             holdDrags: holdDrags,
           ),
@@ -1523,7 +1561,13 @@ class _ChatListScreenState extends State<ChatListScreen>
         _Row(
           thread: t,
           now: now,
-          onTap: () => _open(t.id, t.title, t.addresses, names: t.names),
+          onTap: () => _open(
+            t.id,
+            t.title,
+            t.addresses,
+            names: t.names,
+            search: _searchInTexts(t),
+          ),
           onHold: () => _menu(t),
           holdDrags: holdDrags,
           spam: _isSpam(t),
