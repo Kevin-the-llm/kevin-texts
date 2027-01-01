@@ -578,6 +578,24 @@ class FakeTexts implements TextsApi {
     }
   }
 
+  /// The snoozed chats, as the phone keeps them. [snoozeFails]: saving one
+  /// throws.
+  final snoozed = <String, int>{};
+  bool snoozeFails = false;
+
+  @override
+  Future<Map<String, int>> snoozes() async => Map.of(snoozed);
+
+  @override
+  Future<void> setSnoozed(String key, int? until) async {
+    if (snoozeFails) throw Exception('snooze failed');
+    if (until == null) {
+      snoozed.remove(key);
+    } else {
+      snoozed[key] = until;
+    }
+  }
+
   /// Group names, by chat. [nameFails]: saving one throws.
   final groupNames = <int, String>{};
   bool nameFails = false;

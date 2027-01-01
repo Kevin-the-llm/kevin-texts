@@ -554,6 +554,14 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 Archive(activity).change(key, date)
                 result.success(null)
             }
+            "snoozes" -> result.success(Snoozes(activity).all())
+            "setSnoozed" -> {
+                val key = call.argument<String>("key") ?: ""
+                val until = call.argument<Number>("until")?.toLong()
+                Snoozes(activity).set(key, until)
+                if (until != null) Notifier(activity).cancelChat(key)
+                result.success(null)
+            }
             "pins" -> result.success(Pins(activity).order())
             "setPinned" -> {
                 val key = call.argument<String>("key") ?: ""
@@ -676,6 +684,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         ReactionLinks(activity).clear(thread)
         Stars(activity).clear(thread)
         Drafts(activity).forget("t:$thread")
+        Snoozes(activity).set(Logic.textKey(thread), null)
         AppSettings(activity).forgetMemory(thread)
         Sims(activity).choose(thread, Sims.PHONE_CHOICE)
         TextStore(activity).deleteThread(thread)
