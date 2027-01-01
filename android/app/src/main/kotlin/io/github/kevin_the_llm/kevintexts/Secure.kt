@@ -140,6 +140,7 @@ object Secure {
         SecureChats(context).wipe()
         Pins(context).dropSecure()
         ChatColors(context).dropSecure()
+        Snoozes(context).dropSecure()
         Drafts(context).forgetSecure()
         // A new login may be another relay, or a fresh inbox numbered from 1.
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("after").apply()
@@ -821,6 +822,7 @@ object Secure {
             Notifier(it).cancelSecure(chatId)
             Pins(it).setPinned(Logic.secureKey(chatId), false)
             ChatColors(it).set(Logic.secureKey(chatId), null)
+            Snoozes(it).set(Logic.secureKey(chatId), null)
         }
         synchronized(told) { told.remove(chatId) }
         watch.changed("rooms")

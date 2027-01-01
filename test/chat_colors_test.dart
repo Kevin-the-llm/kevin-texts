@@ -23,6 +23,8 @@ ChatScreen _chat(FakeTexts api, {bool isGroup = false}) => ChatScreen(
   kind: ChatKind.plain,
   threadId: 7,
   title: 'Dana',
+  // Send shows only with words in the box.
+  draft: 'On my way',
   addresses: ['+15550101', if (isGroup) '+15550102'],
   names: ['Dana', if (isGroup) 'Lee'],
 );
