@@ -66,6 +66,10 @@ for reading, changing and building the app and its servers.
   sent it, when it was sent and received, its type, how the sending went,
   what is attached and who reacted. In a secure chat, Details is in the bar
   with Copy.
+- **Attachments.** Pictures show in the chat, and videos play in the phone's
+  video player. Voice messages and other sounds play right in the chat. A
+  contact card shows its name and opens in the contacts app, and any other
+  file opens in the phone's app for it. An app file (APK) is never opened.
 - **Settings.** The gear at the top: Kevin on or off, Kevin's login and
   address, which Kevin buttons show, spam protection, default texting app,
   words in notifications, delivery reports (plain texts), your

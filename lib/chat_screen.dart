@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'drafts.dart';
+import 'file_tiles.dart';
 import 'group_details.dart';
 import 'kevin.dart';
 import 'kevin_ask.dart';
@@ -374,8 +375,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     for (final p in _picked) {
       widget.api.dropPicture(p.token).catchError((_) {});
     }
-    // A video copy for the player stays no longer than the chat is open.
-    widget.api.forgetVideoCopies().catchError((_) {});
+    // A copy for another app stays no longer than the chat is open.
+    widget.api.forgetViewCopies().catchError((_) {});
+    widget.api.stopSound().catchError((_) {});
     _draft?.close();
     _box.dispose();
     super.dispose();
@@ -1515,7 +1517,10 @@ class _Bubble extends StatelessWidget {
         if (p.isImage || p.isVideo) p,
     ];
     final hasVideo = text.parts.any((p) => p.isVideo);
-    final files = text.parts.length - pictures.length;
+    final files = [
+      for (final part in text.parts)
+        if (!part.isImage && !part.isVideo) part,
+    ];
     const round = Radius.circular(20), tight = Radius.circular(6);
     final shape = BorderRadius.only(
       topLeft: round,
@@ -1540,11 +1545,7 @@ class _Bubble extends StatelessWidget {
         ),
       ),
     );
-    final words = text.waiting
-        ? 'A picture text is on its way.'
-        : files > 0 && text.body.isEmpty && pictures.isEmpty
-        ? 'A file that this version can\'t open.'
-        : text.body;
+    final words = text.waiting ? 'A picture text is on its way.' : text.body;
     final mapLink = words == text.body ? firstMapLink(words) : null;
     return Column(
       crossAxisAlignment: mine
@@ -1600,6 +1601,18 @@ class _Bubble extends StatelessWidget {
                       ),
                     ),
                   ),
+                for (final file in files)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: ClipRRect(
+                      borderRadius: shape,
+                      // As for a picture: a tap may pick this text instead.
+                      child: IgnorePointer(
+                        ignoring: onTap != null,
+                        child: FileTile(api: api, part: file, width: width),
+                      ),
+                    ),
+                  ),
                 if (words.isNotEmpty)
                   Container(
                     margin: const EdgeInsets.only(bottom: 4),
@@ -1631,8 +1644,6 @@ class _Bubble extends StatelessWidget {
             ),
           ),
         ),
-        if (files > 0 && (text.body.isNotEmpty || pictures.isNotEmpty))
-          note('And a file that this version can\'t open.'),
         if (text.state == TextState.sending) note('Sending'),
         if (delivered && text.state == TextState.done) note('Delivered'),
         if (failed && text.parts.isNotEmpty) ...[

@@ -718,7 +718,7 @@ void main() {
     expect(api.partsAsked, isNot(contains(42)));
     expect(find.text('Look at this'), findsOneWidget);
     expect(find.text('A picture text is on its way.'), findsOneWidget);
-    expect(find.text('A file that this version can\'t open.'), findsOneWidget);
+    expect(find.text('p'), findsOneWidget);
     expect(
       find.text('Not sent. Add the picture again and send it.'),
       findsOneWidget,

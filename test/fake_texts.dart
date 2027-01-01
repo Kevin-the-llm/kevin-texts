@@ -537,9 +537,46 @@ class FakeTexts implements TextsApi {
   Future<void> dropPicture(int token) async => dropped.add(token);
 
   final videosOpened = <int>[];
-  var videoCopiesForgotten = 0;
+  var viewCopiesForgotten = 0;
   @override
-  Future<void> forgetVideoCopies() async => videoCopiesForgotten++;
+  Future<void> forgetViewCopies() async => viewCopiesForgotten++;
+
+  /// Attached files by their id, as the phone keeps them.
+  final files = <int, Uint8List>{};
+  @override
+  Future<Uint8List?> smallFile(int id) async => files[id];
+
+  final filesOpened = <int>[];
+  var fileOpens = FileOpened.opened;
+  @override
+  Future<FileOpened> openFile(int id) async {
+    filesOpened.add(id);
+    return fileOpens;
+  }
+
+  /// The sound that is loaded, and where it is. A test moves it along.
+  int? loadedSound;
+  SoundState? sound;
+  var soundsWork = true;
+  @override
+  Future<Duration?> soundLength(int id) async => const Duration(seconds: 8);
+  @override
+  Future<bool> toggleSound(int id) async {
+    if (!soundsWork) return false;
+    final current = loadedSound == id ? sound : null;
+    loadedSound = id;
+    sound = SoundState(
+      playing: !(current?.playing ?? false),
+      position: current?.position ?? Duration.zero,
+    );
+    return true;
+  }
+
+  @override
+  Future<SoundState?> soundState(int id) async =>
+      loadedSound == id ? sound : null;
+  @override
+  Future<void> stopSound() async => loadedSound = null;
   @override
   Future<Uint8List?> videoThumb(int id) async => thumb;
   Uint8List? thumb;

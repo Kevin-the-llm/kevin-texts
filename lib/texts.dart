@@ -153,6 +153,29 @@ class TextPart {
   final String mime, name;
   bool get isImage => mime.startsWith('image/');
   bool get isVideo => mime.startsWith('video/');
+  bool get isAudio => mime.startsWith('audio/');
+  bool get isContactCard =>
+      const ['text/x-vcard', 'text/vcard', 'text/directory'].contains(mime) ||
+      name.toLowerCase().endsWith('.vcf');
+}
+
+/// How it went to open a file in another app (AttachedFiles.kt).
+enum FileOpened {
+  opened,
+
+  /// The phone has no app for this kind of file.
+  noApp,
+
+  /// The file is itself an app, so it is not opened.
+  isApp,
+  failed,
+}
+
+/// A sound that the phone has loaded: it plays, or is paused.
+class SoundState {
+  const SoundState({required this.playing, required this.position});
+  final bool playing;
+  final Duration position;
 }
 
 /// A picture or a video the person chose to send. The phone keeps the file
@@ -642,8 +665,28 @@ abstract interface class TextsApi {
   /// could not be read.
   Future<bool> openVideo(int id);
 
-  /// Delete the copies made for the video player (a chat closes).
-  Future<void> forgetVideoCopies();
+  /// Delete the copies of videos and files made for other apps (a chat
+  /// closes).
+  Future<void> forgetViewCopies();
+
+  /// The bytes of an attached file. Null if it can't be read.
+  Future<Uint8List?> smallFile(int id);
+
+  /// Open an attached file in the phone's app for it.
+  Future<FileOpened> openFile(int id);
+
+  /// How long a sound is. Null if the phone can't read it.
+  Future<Duration?> soundLength(int id);
+
+  /// Play a sound, or pause it when it plays. Any other sound stops. False
+  /// if it can't be played.
+  Future<bool> toggleSound(int id);
+
+  /// Where a sound is. Null when it did not start or has ended.
+  Future<SoundState?> soundState(int id);
+
+  /// Stop any sound (a chat closes).
+  Future<void> stopSound();
 
   /// This phone's own number, typed by the person. Null forgets it.
   Future<void> setOwnNumber(String? number);
@@ -1048,8 +1091,44 @@ class Texts implements TextsApi {
       _methods.invokeMethod<Uint8List>('videoThumb', {'id': id});
 
   @override
-  Future<void> forgetVideoCopies() =>
-      _methods.invokeMethod<void>('forgetVideoCopies');
+  Future<void> forgetViewCopies() =>
+      _methods.invokeMethod<void>('forgetViewCopies');
+
+  @override
+  Future<Uint8List?> smallFile(int id) =>
+      _methods.invokeMethod<Uint8List>('smallFile', {'id': id});
+
+  @override
+  Future<FileOpened> openFile(int id) async {
+    final answer = await _methods.invokeMethod<String>('openFile', {'id': id});
+    return FileOpened.values.asNameMap()[answer] ?? FileOpened.failed;
+  }
+
+  @override
+  Future<Duration?> soundLength(int id) async {
+    final length = await _methods.invokeMethod<int>('soundLength', {'id': id});
+    return length == null ? null : Duration(milliseconds: length);
+  }
+
+  @override
+  Future<bool> toggleSound(int id) async =>
+      await _methods.invokeMethod<bool>('toggleSound', {'id': id}) ?? false;
+
+  @override
+  Future<SoundState?> soundState(int id) async {
+    final sound = await _methods.invokeMapMethod<String, Object?>(
+      'soundState',
+      {'id': id},
+    );
+    if (sound == null) return null;
+    return SoundState(
+      playing: sound['playing'] == true,
+      position: Duration(milliseconds: _int(sound['position'])),
+    );
+  }
+
+  @override
+  Future<void> stopSound() => _methods.invokeMethod<void>('stopSound');
 
   @override
   Future<bool> openVideo(int id) async =>
