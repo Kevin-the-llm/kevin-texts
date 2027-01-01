@@ -169,6 +169,7 @@ List<MessageDetail> secureDetails(
       notSentYet ? 'Written' : 'Sent',
       longWhen(message.date, now),
     ),
+    if (message.picture != null) const MessageDetail('Attached', '1 picture'),
     if (message.mine)
       MessageDetail('Status', _secureStatus(message.state, waiting)),
   ];

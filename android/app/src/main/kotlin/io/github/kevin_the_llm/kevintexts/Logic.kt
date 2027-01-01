@@ -241,7 +241,24 @@ object Logic {
 
     /** The words under a secure chat in the list. The list is not hidden
      *  from screen recorders, so a private chat shows none. */
-    fun secureSnippet(private: Boolean, snippet: String): String = if (private) "" else snippet
+    fun secureSnippet(private: Boolean, words: String, hasPicture: Boolean): String {
+        if (private) return ""
+        if (words.isBlank() && hasPicture) return "Picture"
+        return words
+    }
+
+    /** What an app from before pictures in secure chats shows in place of one. */
+    fun pictureForOldApps(words: String): String {
+        val note = "Sent a picture. Update Kevin Texts to see it."
+        if (words.isBlank()) return note
+        return words + "\n\n" + note
+    }
+
+    /** A picture for a secure chat: sharper than a picture text, as no phone company limits it. */
+    const val SECURE_MAX_SIDE = 2048
+
+    /** The relay takes a little more than this (MAX_FILE_BYTES in sealed_files.py). */
+    const val SECURE_PICTURE_BYTES = 700 * 1024
 
     enum class Notice { SHOW, CANCEL, NONE }
 

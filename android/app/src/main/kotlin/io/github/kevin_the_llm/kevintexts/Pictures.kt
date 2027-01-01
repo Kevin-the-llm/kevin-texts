@@ -31,6 +31,12 @@ class Pictures(private val context: Context) {
         return squeeze(bitmap, maxBytes)
     }
 
+    /** The picture at [uri] as a JPEG for a secure chat. */
+    fun forSecureChat(uri: Uri): ByteArray? {
+        val bitmap = read(uri, Logic.SECURE_MAX_SIDE) ?: return null
+        return squeeze(bitmap, Logic.SECURE_PICTURE_BYTES)
+    }
+
     /** A JPEG that is already small, made smaller: at most [maxBytes]. */
     fun shrink(jpeg: ByteArray, maxBytes: Int): ByteArray? {
         if (jpeg.size <= maxBytes) return jpeg

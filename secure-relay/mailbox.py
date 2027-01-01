@@ -10,6 +10,7 @@ live on the phones. What it keeps:
   chat_members  who may change each chat: its starter and everyone welcomed
   claims        who took whose key package in the last hour, to cap it
   inbox         sealed messages waiting for one person's phone
+  files         sealed pictures, and who still has to fetch each (sealed_files.py)
 """
 import contextlib
 import hashlib
@@ -96,6 +97,18 @@ CREATE TABLE IF NOT EXISTS claims (
     account TEXT NOT NULL,
     claimed_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS files (
+    id TEXT PRIMARY KEY,
+    sender TEXT NOT NULL,
+    body BLOB NOT NULL,
+    added_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS file_recipients (
+    file_id TEXT NOT NULL,
+    account TEXT NOT NULL,
+    PRIMARY KEY (file_id, account)
+);
+CREATE INDEX IF NOT EXISTS files_by_sender ON files (sender);
 CREATE INDEX IF NOT EXISTS claims_by_claimer ON claims (claimer, claimed_at);
 CREATE INDEX IF NOT EXISTS inbox_by_account ON inbox (account, id);
 CREATE INDEX IF NOT EXISTS key_packages_by_account ON key_packages (account, id);
@@ -112,6 +125,13 @@ def connect():
             yield connection
     finally:
         connection.close()
+
+
+@contextlib.contextmanager
+def locked_connection():
+    """A connection for another module, with the same one-at-a-time lock."""
+    with _lock, connect() as connection:
+        yield connection
 
 
 def init():
@@ -347,11 +367,16 @@ def waiting_bytes_from(sender):
 def post_message(sender, group_id, body, recipients, ephemeral):
     """Queue one sealed chat message for each recipient. Gives the newest inbox id."""
     with _lock, connect() as connection:
-        known_members = _members_of(connection, group_id)
-        # A chat from before 0.2.1 has no member list until its next change.
-        if known_members and not _all_in(known_members, [sender] + recipients):
-            raise NotInChat()
+        check_members(connection, group_id, [sender] + recipients)
         return _queue(connection, sender, group_id, "message", body, recipients, ephemeral)
+
+
+def check_members(connection, group_id, accounts):
+    """Raise NotInChat unless every one of `accounts` is in the chat."""
+    known_members = _members_of(connection, group_id)
+    # A chat from before 0.2.1 has no member list until its next change.
+    if known_members and not _all_in(known_members, accounts):
+        raise NotInChat()
 
 
 def post_commit(sender, group_id, epoch, commit, recipients, welcome, welcome_recipients,

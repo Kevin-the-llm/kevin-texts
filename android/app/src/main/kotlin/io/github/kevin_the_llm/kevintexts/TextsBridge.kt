@@ -39,6 +39,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     private var permissionAnswer: MethodChannel.Result? = null
     private var launch: Map<String, Any?>? = null
     private var pictureAnswer: MethodChannel.Result? = null
+    private var pictureForSecureChat = false
     private var unlockAnswer: MethodChannel.Result? = null
 
     /** Pictures the person chose and has not sent yet, ready to send. */
@@ -249,7 +250,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             }
             "maySendOnTime" -> result.success(ScheduledSender(activity).mayBeExact())
             "askToSendOnTime" -> result.success(askToSendOnTime())
-            "pickPicture" -> pickPicture(result)
+            "pickPicture" -> pickPicture(result, call.argument<Boolean>("secure") ?: false)
             "dropPicture" -> {
                 picked.remove((call.argument<Number>("token") ?: -1).toInt())
                 result.success(null)
@@ -894,17 +895,20 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     }
 
     /** Let the person choose one picture or video. It is made small, kept in
-     *  memory under a number, and a little copy goes back for the screen. */
-    private fun pickPicture(result: MethodChannel.Result) {
+     *  memory under a number, and a little copy goes back for the screen.
+     *  [forSecureChat]: pictures only, and not as small as for a text. */
+    private fun pickPicture(result: MethodChannel.Result, forSecureChat: Boolean) {
         if (pictureAnswer != null) {
             result.error("busy", "The question is already open.", null)
             return
         }
+        val types = if (forSecureChat) arrayOf("image/*") else arrayOf("image/*", "video/*")
         val intent = Intent(Intent.ACTION_GET_CONTENT)
-            .setType("*/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+            .setType(if (forSecureChat) "image/*" else "*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, types)
             .addCategory(Intent.CATEGORY_OPENABLE)
         pictureAnswer = result
+        pictureForSecureChat = forSecureChat
         try {
             activity.startActivityForResult(intent, ASK_PICTURE)
         } catch (e: RuntimeException) {
@@ -920,6 +924,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             answer.success(null)
             return
         }
+        val forSecureChat = pictureForSecureChat
         // The picker app could hand back any link, also one to this app's own files.
         if (!OtherAppsLink(activity).mayRead(uri)) {
             answer.error("failed", "link", null)
@@ -927,6 +932,11 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         }
         // Media, not the text store's thread: a video takes many seconds.
         background(answer, Work.media) {
+            if (forSecureChat) {
+                val bytes = Pictures(activity).forSecureChat(uri)
+                    ?: throw IllegalStateException("picture")
+                return@background pickedPicture(uri, bytes)
+            }
             val limit = Sender(activity.applicationContext).maxTextBytes()
             val budget = Logic.bytesPerPicture(limit, 1)
             val type = try {
@@ -937,13 +947,28 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             if (Logic.sharedKind(type) == SharedKind.VIDEO) {
                 ready(Videos(activity).prepare(uri, budget, ::keepPicture))
             } else {
-                val pictures = Pictures(activity)
-                val bytes = pictures.forSending(uri, budget)
+                val bytes = Pictures(activity).forSending(uri, budget)
                     ?: throw IllegalStateException("picture")
-                val token = keepPicture(Attachment(bytes, isVideo = false))
-                mapOf("token" to token, "small" to pictures.small(uri, 320, 80), "bytes" to bytes.size)
+                pickedPicture(uri, bytes)
             }
         }
+    }
+
+    /** A picture for Flutter: its token and little copy. */
+    private fun pickedPicture(uri: Uri, bytes: ByteArray): Map<String, Any?> {
+        val token = keepPicture(Attachment(bytes, isVideo = false))
+        return mapOf("token" to token, "small" to Pictures(activity).small(uri, 320, 80), "bytes" to bytes.size)
+    }
+
+    /** The picked pictures with these tokens, for a secure chat. Null if one is no longer here. */
+    fun pickedForSecureChat(tokens: List<Int>): List<ByteArray>? {
+        val pictures = ArrayList<ByteArray>()
+        for (token in tokens) {
+            val attachment = picked[token] ?: return null
+            if (attachment.isVideo) return null
+            pictures.add(attachment.bytes)
+        }
+        return pictures
     }
 
     /** A video for Flutter: its token and little picture, or why it can't go. */

@@ -771,7 +771,8 @@ abstract interface class TextsApi {
   /// Let the person choose a picture or a video to send. Null if they chose
   /// none. A video is made small first (it takes some seconds); one that
   /// can't fit even then throws [VideoTooLong].
-  Future<Picked?> pickPicture();
+  /// [secure]: for a secure chat, so pictures only, and not made as small.
+  Future<Picked?> pickPicture({bool secure = false});
 
   /// Forget a chosen picture that will not be sent.
   Future<void> dropPicture(int token);
@@ -1318,8 +1319,10 @@ class Texts implements TextsApi {
       -1;
 
   @override
-  Future<Picked?> pickPicture() async {
-    final m = await _methods.invokeMapMethod<Object?, Object?>('pickPicture');
+  Future<Picked?> pickPicture({bool secure = false}) async {
+    final m = await _methods.invokeMapMethod<Object?, Object?>('pickPicture', {
+      'secure': secure,
+    });
     final token = m?['token'], small = m?['small'];
     if (m?['tooLong'] == true) throw VideoTooLong(_int(m?['seconds']));
     if (token is! int || small is! Uint8List) return null;

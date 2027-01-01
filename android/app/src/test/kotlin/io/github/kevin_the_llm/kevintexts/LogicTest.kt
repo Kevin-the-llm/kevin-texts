@@ -124,8 +124,11 @@ class LogicTest {
     }
 
     @Test fun privateChatShowsNoWordsInTheList() {
-        assertEquals("", Logic.secureSnippet(true, "It is a surprise."))
-        assertEquals("On my way", Logic.secureSnippet(false, "On my way"))
+        assertEquals("", Logic.secureSnippet(true, "It is a surprise.", false))
+        assertEquals("", Logic.secureSnippet(true, "", true))
+        assertEquals("On my way", Logic.secureSnippet(false, "On my way", false))
+        assertEquals("Look at this", Logic.secureSnippet(false, "Look at this", true))
+        assertEquals("Picture", Logic.secureSnippet(false, "", true))
     }
 
     @Test fun secureNoticeRules() {
