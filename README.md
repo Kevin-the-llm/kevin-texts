@@ -91,8 +91,9 @@ for reading, changing and building the app and its servers.
   the debug log.
 - **Send debug log.** At the end of Settings: shows recent errors, texts that
   did not go out, spam check steps, versions and the phone's signal state.
-  You read it first, then pick the app to send it with. It holds no messages,
-  names or phone numbers.
+  You read it first, then send it to your Kevin server or share it with
+  another app. It holds no messages, names or phone numbers. The server needs
+  errand runner 0.3.58 or newer.
 
 Picture and group texts use the `org.fossify:mmslib` library (Apache-2.0),
 the same one Fossify Messages uses.

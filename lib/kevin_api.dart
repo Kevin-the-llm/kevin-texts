@@ -586,12 +586,34 @@ class KevinApi {
     }
   }
 
+  /// Gives the home server a debug log. An older server has no place for one
+  /// and answers with a 400, 401 or 404.
+  Future<void> sendDebugLog(String log) async {
+    // Throws SignedOut when the login has ended, so a 401 below can only mean
+    // an older server.
+    await freshToken();
+    try {
+      await _callInbox(
+        'POST',
+        '/api/debug-logs',
+        body: {'app': 'Kevin Texts', 'log': log},
+      );
+    } on KevinError catch (e) {
+      if (!const [400, 401, 404].contains(e.status)) rethrow;
+      throw KevinError(
+        e.status,
+        'Kevin\'s server did not take the debug log. It may need an update.',
+      );
+    }
+  }
+
   bool? _textSwitch(dynamic json) {
     final on = json is Map ? json['text'] : null;
     return on is bool ? on : null;
   }
 
-  /// One call to Kevin's inbox. It runs with no tap, so a "no login" from it
+  /// One call to the errands address, where Kevin's inbox is too. Most run
+  /// with no tap, so a "no login" from it
   /// never ends the person's Kevin login, as in [peekLink].
   Future<dynamic> _callInbox(
     String method,
