@@ -247,13 +247,25 @@ class Notifier(private val context: Context) {
             threadId = thread
             name = Contacts(context).nameFor(address) ?: address
         }
+        showNotSent(threadId, "Your text to $name did not go out. Tap to try again.")
+    }
+
+    /** A scheduled text did not go out at its time. It still waits in its chat. */
+    fun showScheduledFailed(threadId: Long) {
+        // The person is looking at this chat, which shows it too.
+        if (openThread.thread == threadId) return
+        val title = TextStore(context).who(threadId).title
+        showNotSent(threadId, "Your scheduled text to $title did not go out. Tap to see it.")
+    }
+
+    private fun showNotSent(threadId: Long, words: String) {
         if (!allowed()) return
         channel()
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_text)
             .setColor(0xFFB5401F.toInt())
             .setContentTitle("Not sent")
-            .setContentText("Your text to $name did not go out. Tap to try again.")
+            .setContentText(words)
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setContentIntent(open(threadId))
             .setAutoCancel(true)

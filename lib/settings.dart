@@ -13,6 +13,7 @@ import 'look.dart';
 import 'memory_choice.dart';
 import 'parts.dart' show quietCountColor;
 import 'remember.dart';
+import 'scheduled.dart';
 import 'secure.dart';
 import 'secure_screens.dart';
 import 'spam.dart';
@@ -521,6 +522,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
           onTap: () => _showFolder(widget.onSpam),
+        ),
+        ListTile(
+          leading: const Icon(Icons.schedule),
+          title: const Text('Scheduled texts'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ScheduledScreen(api: widget.api),
+            ),
+          ),
         ),
       ],
     ),

@@ -16,6 +16,7 @@ import 'parts.dart';
 import 'reaction_fix.dart';
 import 'reactions.dart';
 import 'remember.dart';
+import 'scheduled.dart';
 import 'spam.dart';
 import 'texts.dart';
 import 'when.dart';
@@ -849,6 +850,43 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     });
   }
 
+  /// Hold Send: pick a time, and the text waits on the phone until then.
+  Future<void> _sendLater() async {
+    if (widget.kevinOff) {
+      // Its private mark (_rememberPrivate) could be dropped before the text
+      // goes out, and then Kevin could read it.
+      return _say('Words from a private chat can\'t be scheduled.');
+    }
+    final now = widget.now ?? DateTime.now;
+    final sendAt = await askSendTime(context, widget.api, now);
+    if (sendAt == null || !mounted || _sending) return;
+    final body = _box.text.trim();
+    final pictures = [for (final p in _picked) p.token];
+    setState(() => _sending = true);
+    var ok = false;
+    try {
+      ok = await widget.api.scheduleText(
+        widget.threadId,
+        widget.addresses,
+        body,
+        sendAt,
+        pictures: pictures,
+      );
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      if (!ok) return;
+      _box.clear();
+      _picked.clear();
+    });
+    _say(
+      ok
+          ? 'Scheduled for ${sendWhen(sendAt, now())}.'
+          : 'The text was not scheduled. Try again.',
+    );
+  }
+
   /// True while one more picture or video can go in this text.
   bool get _canAdd => _picked.length < 5 && !_picked.any((p) => p.video);
 
@@ -1243,6 +1281,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 ),
               )
             else ...[
+              ConstrainedBox(
+                // Many scheduled texts scroll; the chat stays in view.
+                constraints: const BoxConstraints(maxHeight: 180),
+                child: ScheduledList(
+                  api: widget.api,
+                  now: widget.now ?? DateTime.now,
+                  threadId: widget.threadId,
+                  onEdit: (words) => _useWords(words, replace: false),
+                ),
+              ),
               if (widget.kevin != null &&
                   widget.kevinButtons.isNotEmpty &&
                   !widget.kevinOff &&
@@ -1372,6 +1420,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               (_box.text.trim().isEmpty && _picked.isEmpty)
                           ? null
                           : _send,
+                      onHold: _sendLater,
+                      holdHint: 'send later',
                     ),
                   ],
                 ),

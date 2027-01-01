@@ -1426,6 +1426,9 @@ void main() {
     expect(findTooltip('Kevin'), findsOneWidget);
     await tester.tap(findTooltip('Settings'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Show "Sum up"'), 100);
+    await tester.ensureVisible(find.text('Show "Sum up"'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Show "Sum up"'));
     await tester.pumpAndSettle();
     expect(api.settings[kevinButtonsSetting], 'replies,write');

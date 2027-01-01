@@ -110,6 +110,92 @@ class FakeTexts implements TextsApi {
     return sendWorks;
   }
 
+  /// The texts that wait, as the phone keeps them, by chat.
+  final scheduled = <int, List<ScheduledText>>{};
+  final scheduledPictures = <List<int>>[];
+  bool scheduleWorks = true, onTime = true;
+  int onTimeAsked = 0;
+
+  @override
+  Future<bool> scheduleText(
+    int threadId,
+    List<String> addresses,
+    String body,
+    DateTime sendAt, {
+    List<int> pictures = const [],
+  }) async {
+    if (!scheduleWorks) return false;
+    scheduledPictures.add(pictures);
+    final waiting = scheduled.putIfAbsent(threadId, () => []);
+    waiting.add(
+      ScheduledText(
+        id: waiting.length + 1,
+        title: addresses.join(', '),
+        body: body,
+        sendAt: sendAt,
+        pictures: pictures.length,
+      ),
+    );
+    change();
+    return true;
+  }
+
+  @override
+  Future<List<ScheduledText>> scheduledTexts({int? threadId}) async => [
+    for (final chat in scheduled.entries)
+      if (threadId == null || chat.key == threadId) ...chat.value,
+  ];
+
+  ScheduledText? _takeScheduled(int id) {
+    for (final waiting in scheduled.values) {
+      for (final text in waiting) {
+        if (text.id != id) continue;
+        waiting.remove(text);
+        return text;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<bool> moveScheduledText(int id, DateTime sendAt) async {
+    for (final waiting in scheduled.values) {
+      final at = waiting.indexWhere((text) => text.id == id);
+      if (at < 0) continue;
+      final old = waiting[at];
+      waiting[at] = ScheduledText(
+        id: id,
+        title: old.title,
+        body: old.body,
+        sendAt: sendAt,
+        pictures: old.pictures,
+      );
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  Future<bool> sendScheduledText(int id) async {
+    if (!sendWorks) return false;
+    final text = _takeScheduled(id);
+    if (text == null) return false;
+    sent.add((text.title, text.body));
+    return true;
+  }
+
+  @override
+  Future<bool> deleteScheduledText(int id) async => _takeScheduled(id) != null;
+
+  @override
+  Future<bool> maySendOnTime() async => onTime;
+
+  @override
+  Future<bool> askToSendOnTime() async {
+    onTimeAsked++;
+    return true;
+  }
+
   @override
   Future<void> markRead(int threadId) async => read.add(threadId);
   final threadsDeleted = <int>[];

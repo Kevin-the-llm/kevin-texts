@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.provider.Telephony
 import android.util.Log
 import android.view.WindowManager
@@ -53,8 +54,11 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         }
     }
 
+    private val scheduledChanged = Runnable { main.post(tell) }
+
     init {
         methods.setMethodCallHandler(this)
+        ScheduledTexts.watchers.add(scheduledChanged)
         changes.setStreamHandler(this)
         // A video copy for the player is not kept past the visit it was opened in.
         Work.read.execute { Videos(activity).forgetViewCopies() }
@@ -78,6 +82,16 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 Log.i(Sender.TAG, "no tidy of old sends: " + e.javaClass.simpleName)
             }
         }
+        // Android drops the alarm when the person stops the app in the phone's
+        // settings. Send what is late, and set it again.
+        Work.thread.execute {
+            try {
+                ScheduledSender(app).sendDue()
+            } catch (e: Exception) {
+                Log.w(Sender.TAG, "scheduled texts not looked at: " + e.javaClass.simpleName)
+                ErrorLog(app).add("scheduled texts not looked at", e)
+            }
+        }
         // The app can be stopped before every notification followed the
         // "Hide words" choice. Finish that now.
         Work.thread.execute {
@@ -91,6 +105,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
 
     fun dispose() {
         Notifier.openThread.clear(this)
+        ScheduledTexts.watchers.remove(scheduledChanged)
         methods.setMethodCallHandler(null)
         changes.setStreamHandler(null)
         onCancel(null)
@@ -192,6 +207,30 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     ok
                 }
             }
+            "scheduleText" -> scheduleText(call, result)
+            "scheduledTexts" -> {
+                val thread = call.argument<Number>("thread")?.toLong()
+                background(result, Work.read) { scheduledTexts(thread) }
+            }
+            "moveScheduledText" -> {
+                val id = (call.argument<Number>("id") ?: -1).toLong()
+                val sendAt = (call.argument<Number>("sendAt") ?: 0).toLong()
+                background(result) { moveScheduledText(id, sendAt) }
+            }
+            "sendScheduledText" -> {
+                val id = (call.argument<Number>("id") ?: -1).toLong()
+                background(result) { ScheduledSender(activity).sendNow(id) }
+            }
+            "deleteScheduledText" -> {
+                val id = (call.argument<Number>("id") ?: -1).toLong()
+                background(result) {
+                    val wasThere = ScheduledTexts(activity).remove(id)
+                    ScheduledSender(activity).setAlarm()
+                    wasThere
+                }
+            }
+            "maySendOnTime" -> result.success(ScheduledSender(activity).mayBeExact())
+            "askToSendOnTime" -> result.success(askToSendOnTime())
             "pickPicture" -> pickPicture(result)
             "dropPicture" -> {
                 picked.remove((call.argument<Number>("token") ?: -1).toInt())
@@ -246,6 +285,8 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     ChatShortcuts(activity.applicationContext).remove(thread)
                     ReactionLinks(activity).clear(thread)
                     Drafts(activity).forget("t:$thread")
+                    ScheduledTexts(activity).removeThread(thread)
+                    ScheduledSender(activity).setAlarm()
                     AppSettings(activity).forgetMemory(thread)
                     TextStore(activity).deleteThread(thread)
                     Notifier(activity).cancel(thread)
@@ -434,6 +475,66 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             }
             "contacts" -> background(result) { Contacts(activity).all() }
             else -> result.notImplemented()
+        }
+    }
+
+    /** Keep a text on the phone until its time. False: a picture is gone. */
+    private fun scheduleText(call: MethodCall, result: MethodChannel.Result) {
+        val thread = (call.argument<Number>("thread") ?: -1).toLong()
+        val addresses = call.argument<List<String>>("addresses") ?: emptyList()
+        val body = call.argument<String>("body") ?: ""
+        val tokens = (call.argument<List<Number>>("pictures") ?: emptyList()).map { it.toInt() }
+        val sendAt = (call.argument<Number>("sendAt") ?: 0).toLong()
+        background(result) {
+            val attachments = tokens.mapNotNull { picked[it] }
+            if (addresses.isEmpty() || attachments.size != tokens.size) return@background false
+            ScheduledTexts(activity).add(thread, addresses, body, attachments, sendAt)
+            ScheduledSender(activity).setAlarm()
+            for (token in tokens) picked.remove(token)
+            true
+        }
+    }
+
+    /** The scheduled texts of one chat (null: of all chats), for Flutter. */
+    private fun scheduledTexts(thread: Long?): List<Map<String, Any?>> {
+        val found = ArrayList<Map<String, Any?>>()
+        for (text in ScheduledTexts(activity).all()) {
+            if (thread != null && text.threadId != thread) continue
+            found.add(mapOf(
+                "id" to text.id,
+                "title" to TextStore(activity).who(text.threadId).title,
+                "body" to text.body,
+                "sendAt" to text.sendAt,
+                "pictures" to text.attachmentIsVideo.count { isVideo -> !isVideo },
+                "videos" to text.attachmentIsVideo.count { isVideo -> isVideo },
+                "mayHaveFailed" to text.mayHaveFailed,
+            ))
+        }
+        return found
+    }
+
+    /** Give a scheduled text another time. False: it is gone. */
+    private fun moveScheduledText(id: Long, sendAt: Long): Boolean {
+        val texts = ScheduledTexts(activity)
+        val text = texts.find(id) ?: return false
+        texts.replace(text.copy(sendAt = sendAt, mayHaveFailed = false))
+        ScheduledSender(activity).setAlarm()
+        return true
+    }
+
+    /**
+     * Open the phone's own switch that lets this app wake up at an exact
+     * time. False if the phone has no such screen.
+     */
+    private fun askToSendOnTime(): Boolean {
+        if (Build.VERSION.SDK_INT < 31) return false
+        val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+            Uri.fromParts("package", activity.packageName, null))
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            false
         }
     }
 

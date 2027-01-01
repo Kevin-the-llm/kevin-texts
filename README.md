@@ -66,10 +66,17 @@ for reading, changing and building the app and its servers.
   sent it, when it was sent and received, its type, how the sending went,
   what is attached and who reacted. In a secure chat, Details is in the bar
   with Copy.
+- **Scheduled texts.** Press and hold Send to pick when a text goes out, also
+  with pictures or to a group. It waits above the text box: tap it to send it
+  now, change its time, edit it or delete it. Settings lists all of them. The
+  phone must be on at that time; if it was off, the text goes out about a
+  minute after it starts and is unlocked. Android can send it up to an hour
+  late until you allow "Alarms & reminders", which the app offers when you
+  pick a time. Secure chats can't schedule yet.
 - **Settings.** The gear at the top: Kevin on or off, Kevin's login and
   address, which Kevin buttons show, spam protection, default texting app,
   words in notifications, delivery reports (plain texts), your
-  phone number, archived chats, secure chat on or off and its address, read
+  phone number, archived chats, scheduled texts, secure chat on or off and its address, read
   marks and typing dots, blocked numbers, light or dark, the version, and
   the debug log.
 - **Send debug log.** At the end of Settings: shows recent errors, texts that

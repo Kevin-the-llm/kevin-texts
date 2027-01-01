@@ -78,11 +78,18 @@ class RoundButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.onHold,
+    this.holdHint,
     this.filled = false,
   });
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
+
+  /// Press and hold, and what it does, for a screen reader. Without it, a
+  /// hold shows the label.
+  final VoidCallback? onHold;
+  final String? holdHint;
   final bool filled;
 
   @override
@@ -93,8 +100,11 @@ class RoundButton extends StatelessWidget {
       button: true,
       enabled: !off,
       label: label,
+      onLongPressHint: onHold == null ? null : holdHint,
       child: Tooltip(
         message: label,
+        // The label must not show up on top of what a hold opens.
+        triggerMode: onHold == null ? null : TooltipTriggerMode.manual,
         excludeFromSemantics: true,
         child: Material(
           color: filled ? (off ? k.edge : k.coralDeep) : k.card,
@@ -104,6 +114,7 @@ class RoundButton extends StatelessWidget {
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: onTap,
+            onLongPress: off ? null : onHold,
             child: SizedBox(
               width: 48,
               height: 48,
