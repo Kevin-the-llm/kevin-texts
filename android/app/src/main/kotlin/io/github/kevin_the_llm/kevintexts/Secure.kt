@@ -820,6 +820,7 @@ object Secure {
             Drafts(it).forget("s:$chatId")
             Notifier(it).cancelSecure(chatId)
             Pins(it).setPinned(Logic.secureKey(chatId), false)
+            ChatColors(it).set(Logic.secureKey(chatId), null)
         }
         synchronized(told) { told.remove(chatId) }
         watch.changed("rooms")
