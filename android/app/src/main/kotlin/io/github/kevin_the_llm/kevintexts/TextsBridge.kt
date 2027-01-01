@@ -261,6 +261,15 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             "maySendOnTime" -> result.success(ScheduledSender(activity).mayBeExact())
             "askToSendOnTime" -> result.success(askToSendOnTime())
             "pickPicture" -> pickPicture(result, call.argument<Boolean>("secure") ?: false)
+            "pictureLimit" -> background(result, Work.media) { pictureLimit() }
+            "keepPicture" -> {
+                val bytes = call.argument<ByteArray>("bytes") ?: ByteArray(0)
+                background(result, Work.media) { keepForSending(bytes) }
+            }
+            "keepGif" -> {
+                val bytes = call.argument<ByteArray>("bytes") ?: ByteArray(0)
+                result.success(keepPicture(Attachment(bytes, Attachment.GIF)))
+            }
             "dropPicture" -> {
                 picked.remove((call.argument<Number>("token") ?: -1).toInt())
                 result.success(null)
@@ -334,7 +343,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 val id = (call.argument<Number>("id") ?: -1).toLong()
                 val side = (call.argument<Number>("side") ?: 600).toInt().coerceIn(64, 2400)
                 background(result) {
-                    Pictures(activity).small(Uri.parse("content://mms/part/$id"), side)
+                    Pictures(activity).forScreen(Uri.parse("content://mms/part/$id"), side)
                 }
             }
             "markRead" -> {
@@ -972,13 +981,8 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         }
         // Media, not the text store's thread: a video takes many seconds.
         background(answer, Work.media) {
-            if (forSecureChat) {
-                val bytes = Pictures(activity).forSecureChat(uri)
-                    ?: throw IllegalStateException("picture")
-                return@background pickedPicture(uri, bytes)
-            }
-            val limit = Sender(activity.applicationContext).maxTextBytes()
-            val budget = Logic.bytesPerPicture(limit, 1)
+            if (forSecureChat) return@background pickedForSecure(uri)
+            val budget = pictureLimit()
             val type = try {
                 activity.contentResolver.getType(uri)
             } catch (e: RuntimeException) {
@@ -987,17 +991,23 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             if (Logic.sharedKind(type) == SharedKind.VIDEO) {
                 ready(Videos(activity).prepare(uri, budget, ::keepPicture))
             } else {
-                val bytes = Pictures(activity).forSending(uri, budget)
+                val pictures = Pictures(activity)
+                // Flutter finds out if it moves, and makes it fit.
+                val gif = pictures.gif(uri)
+                if (gif != null) return@background mapOf("gif" to gif)
+                val picture = pictures.forSending(uri, budget)
                     ?: throw IllegalStateException("picture")
-                pickedPicture(uri, bytes)
+                mapOf("token" to keepPicture(picture), "small" to pictures.small(uri, 320, 80))
             }
         }
     }
 
-    /** A picture for Flutter: its token and little copy. */
-    private fun pickedPicture(uri: Uri, bytes: ByteArray): Map<String, Any?> {
+    /** A picture for a secure chat, for Flutter: its token and little copy. */
+    private fun pickedForSecure(uri: Uri): Map<String, Any?> {
+        val pictures = Pictures(activity)
+        val bytes = pictures.forSecureChat(uri) ?: throw IllegalStateException("picture")
         val token = keepPicture(Attachment(bytes, Attachment.PICTURE))
-        return mapOf("token" to token, "small" to Pictures(activity).small(uri, 320, 80), "bytes" to bytes.size)
+        return mapOf("token" to token, "small" to pictures.small(uri, 320, 80))
     }
 
     /** The picked pictures with these tokens, for a secure chat. Null if one is no longer here. */
@@ -1009,6 +1019,17 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             pictures.add(attachment.bytes)
         }
         return pictures
+    }
+
+    /** The most bytes that one picture, GIF or video on its own may have. */
+    private fun pictureLimit(): Int =
+        Logic.bytesPerPicture(Sender(activity.applicationContext).maxTextBytes(), 1)
+
+    /** A still picture that Flutter already has, such as a sticker from the keyboard. */
+    private fun keepForSending(bytes: ByteArray): Map<String, Any?> {
+        val picture = Pictures(activity).forSending(bytes, pictureLimit())
+            ?: throw IllegalStateException("picture")
+        return mapOf("token" to keepPicture(picture), "small" to picture.bytes)
     }
 
     /** The sound Flutter asks for. Null: it is an unsent one that is gone. */

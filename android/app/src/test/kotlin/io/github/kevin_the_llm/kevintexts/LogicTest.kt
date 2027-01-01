@@ -496,6 +496,19 @@ class LogicTest {
         assertEquals(SharedKind.OTHER, Logic.sharedKind(null))
     }
 
+    @Test fun aGifIsKnownByItsFirstBytes() {
+        assertEquals(true, Logic.isGif("GIF89a...".toByteArray()))
+        assertEquals(true, Logic.isGif("GIF87a...".toByteArray()))
+        assertEquals(false, Logic.isGif("RIFF....WEBP".toByteArray()))
+        assertEquals(false, Logic.isGif(ByteArray(0)))
+    }
+
+    @Test fun aPictureIsNamedAfterItsType() {
+        assertEquals("gif", Logic.pictureExtension("image/gif"))
+        assertEquals("png", Logic.pictureExtension("image/png"))
+        assertEquals("jpg", Logic.pictureExtension("image/jpeg"))
+    }
+
     @Test fun aTextsKeyGivesItsIdOnlyForItsKind() {
         assertEquals(12L, Logic.idInKey("s12", "s"))
         assertEquals(null, Logic.idInKey("m12", "s"))

@@ -1321,18 +1321,41 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     try {
       final p = await widget.api.pickPicture();
       if (p == null || !mounted) return;
-      if (!fitsWith(_picked, p)) {
-        widget.api.dropPicture(p.token).catchError((_) {});
-        _say('A video goes in a text on its own. Send the pictures first.');
-        return;
-      }
-      setState(() => _picked.add(p));
+      _addPicked(p);
     } on VideoTooLong catch (e) {
       _say(videoTooLongWords(e.seconds));
     } catch (_) {
       _say('That did not work. Try a different picture or video.');
     } finally {
       _inPicker = false;
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  /// Put [p] in the text, or say why it can't go there.
+  void _addPicked(Picked p) {
+    if (!fitsWith(_picked, p)) {
+      widget.api.dropPicture(p.token).catchError((_) {});
+      _say('A ${p.kind} goes in a text on its own. Send the pictures first.');
+      return;
+    }
+    setState(() => _picked.add(p));
+  }
+
+  /// A GIF or a sticker that the person tapped in the keyboard.
+  Future<void> _insertFromKeyboard(KeyboardInsertedContent content) async {
+    if (_picking || _isStartingRecording) return _say('Wait a moment.');
+    if (!_canAdd) return _say('This text is full. Send it first.');
+    setState(() => _picking = true);
+    try {
+      final bytes = content.data;
+      final p = bytes == null ? null : await widget.api.insertPicture(bytes);
+      if (!mounted) return;
+      if (p == null) return _say('That did not work. Try a different one.');
+      _addPicked(p);
+    } catch (_) {
+      if (mounted) _say('That did not work. Try a different one.');
+    } finally {
       if (mounted) setState(() => _picking = false);
     }
   }
@@ -1821,6 +1844,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           minLines: 1,
                           maxLines: 5,
                           textCapitalization: TextCapitalization.sentences,
+                          // Turns on the GIF and sticker buttons of the keyboard.
+                          contentInsertionConfiguration:
+                              ContentInsertionConfiguration(
+                                onContentInserted: _insertFromKeyboard,
+                              ),
                           style: TextStyle(fontSize: 16, color: k.ink),
                           decoration: InputDecoration(
                             hintText: _group
@@ -2429,9 +2457,7 @@ class PickedRow extends StatelessWidget {
                       width: 84,
                       height: 84,
                       fit: BoxFit.cover,
-                      semanticLabel: p.video
-                          ? 'A video to send'
-                          : 'A picture to send',
+                      semanticLabel: 'A ${p.kind} to send',
                     ),
                   ),
                   if (p.video)
@@ -2443,9 +2469,7 @@ class PickedRow extends StatelessWidget {
                     top: 0,
                     child: IconButton(
                       onPressed: () => onDrop(p),
-                      tooltip: p.video
-                          ? 'Take this video out'
-                          : 'Take this picture out',
+                      tooltip: 'Take this ${p.kind} out',
                       style: IconButton.styleFrom(
                         backgroundColor: k.ink,
                         foregroundColor: k.bg,
