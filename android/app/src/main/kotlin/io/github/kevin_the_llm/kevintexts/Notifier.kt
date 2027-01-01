@@ -288,23 +288,29 @@ class Notifier(private val context: Context) {
     fun cancelSecure(roomId: String) = manager.cancel(TAG_SECURE, roomId.hashCode() and 0x3fffffff)
 
     /** A picture or group text is waiting, and the phone could not fetch it. */
-    fun showPictureTextFailed() {
+    fun showPictureTextFailed(advice: String) {
         if (!allowed()) return
         channel()
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_text)
             .setColor(0xFFB5401F.toInt())
             .setContentTitle("A picture text did not arrive")
-            .setContentText("The phone could not fetch it. Check mobile data, then tap to try again.")
+            .setContentText(advice)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(advice))
+            // Each later try that fails only changes the words.
+            .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setContentIntent(PendingIntent.getActivity(context, 1,
                 Intent(context, MainActivity::class.java)
+                    .setAction(FETCH_PICTURES)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setAutoCancel(true)
             .build()
         manager.notify(TAG_PICTURE, 1, n)
     }
+
+    fun cancelPictureTextFailed() = manager.cancel(TAG_PICTURE, 1)
 
     companion object {
         /** The chat that is on the screen right now, or -1. */
@@ -334,6 +340,9 @@ class Notifier(private val context: Context) {
         private const val TAG_THREAD = "thread"
         private const val TAG_FAILED = "failed"
         private const val TAG_PICTURE = "picture"
+
+        /** A tap on "A picture text did not arrive". */
+        const val FETCH_PICTURES = "io.github.kevin_the_llm.kevintexts.FETCH_PICTURES"
         private const val TAG_SECURE = "secure"
     }
 }

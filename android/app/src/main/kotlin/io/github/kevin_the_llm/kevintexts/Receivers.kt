@@ -10,11 +10,10 @@ import android.net.Uri
 import android.os.IBinder
 import android.provider.Telephony
 import android.util.Log
-import android.telephony.SmsManager
 import androidx.core.app.RemoteInput
-import com.android.mms.transaction.DownloadManager
 import com.klinker.android.send_message.MmsReceivedReceiver
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /** A plain text arrived. Only the default texting app gets this. */
 class SmsReceiver : BroadcastReceiver() {
@@ -64,8 +63,13 @@ class MmsDownloaded : MmsReceivedReceiver() {
                 // The library leaves the notice behind (TextStore.dropNoticeOf).
                 if (messageUri != null) store.dropNoticeOf(messageUri)
                 if (messageUri != null) store.fixGroupThread(messageUri)
+                // Opening the app during the first fetch starts a second one.
+                MmsFetch.dropCopies(app)
                 val thread = messageUri?.let { store.threadOfMms(it) }
                 MemoryJob.textChanged(app)
+                if (store.waitingMms(System.currentTimeMillis()).isEmpty()) {
+                    Notifier(app).cancelPictureTextFailed()
+                }
                 if (thread != null) SpamHold.afterSave(app, thread)
             } catch (e: RuntimeException) {
                 Log.e(Sender.TAG, "a picture text was not shown: " + e.javaClass.simpleName)
@@ -75,21 +79,50 @@ class MmsDownloaded : MmsReceivedReceiver() {
     }
 
     override fun onError(context: Context, error: String?) {
+        val app = context.applicationContext
         Log.e(Sender.TAG, "a picture text was not fetched")
         // The library's own words are left out: nobody here knows what they hold.
-        ErrorLog(context).add("a picture text was not fetched", "library error")
-        Notifier(context.applicationContext).showPictureTextFailed()
+        ErrorLog(app).add("a picture text was not fetched", "library error")
+        Work.thread.execute {
+            val started = try {
+                MmsFetch.afterLibraryError(app)
+            } catch (e: RuntimeException) {
+                ErrorLog(app).add("a picture text was not tried again", e)
+                0
+            }
+            if (started == 0) Notifier(app).showPictureTextFailed(Logic.FETCH_ADVICE)
+        }
     }
 }
 
 /**
- * Fetch again the picture texts that the phone company still holds. The
- * first fetch can fail (no mobile data for a moment). The library does not
- * try a second time, and without one the text would be lost.
+ * Fetch again the picture texts that the phone company still holds
+ * (PictureFetch.kt). The first fetch can fail (no mobile data for a moment).
+ * The library does not try a second time, and without one the text would be lost.
  */
 object MmsFetch {
-    /** Returns how many fetches were started. Run it on the work thread. */
-    fun again(context: Context): Int {
+    /** When a fetched file last went to the library. Used on Work.thread only. */
+    private var handedOverAt: Long? = null
+
+    fun handedOver() {
+        handedOverAt = System.nanoTime()
+    }
+
+    /**
+     * The library's fetch failed, so try again now. Not if it just failed to
+     * save a file that was fetched: a new copy would fail for ever.
+     */
+    fun afterLibraryError(context: Context): Int {
+        val last = handedOverAt
+        if (last != null && System.nanoTime() - last < TimeUnit.MINUTES.toNanos(1)) return 0
+        return again(context)
+    }
+
+    /**
+     * Returns how many fetches were started. [tryNumber] counts the tries
+     * that follow each other (Logic.fetchRetryWait). Run it on the work thread.
+     */
+    fun again(context: Context, tryNumber: Int = 0): Int {
         val app = context.applicationContext
         val store = TextStore(app)
         val now = System.currentTimeMillis()
@@ -100,14 +133,11 @@ object MmsFetch {
             val gone = store.deleteMms(saved.map { it.uri })
             Log.i(Sender.TAG, "notices already fetched: ${saved.size}, dropped: $gone")
         }
-        val waiting = store.waitingMms(now)
-        for (w in waiting) {
-            // The library skips a text whose fetch is still running.
-            DownloadManager.getInstance().downloadMultimediaMessage(
-                app, w.location, w.transaction, w.uri, true,
-                if (w.subId >= 0) w.subId else SmsManager.getDefaultSmsSubscriptionId())
+        var started = 0
+        for (waiting in store.waitingMms(now)) {
+            if (PictureFetch.start(app, waiting, tryNumber)) started++
         }
-        return waiting.size
+        return started
     }
 
     /**

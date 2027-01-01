@@ -2,6 +2,9 @@
 // (android/app/src/test).
 package io.github.kevin_the_llm.kevintexts
 
+// Only their numbers are used, which the compiler copies in.
+import android.app.Activity
+import android.telephony.SmsManager
 import java.net.URLDecoder
 
 object Logic {
@@ -311,6 +314,50 @@ object Logic {
         val endsSec = if (arrivedSec > 0 && expirySec < arrivedSec) arrivedSec + expirySec
             else expirySec
         return endsSec * 1000 >= now
+    }
+
+    /** What to do when Android gives no clear reason. */
+    const val FETCH_ADVICE =
+        "The phone could not fetch it. Check mobile data, then tap to try again."
+
+    /** Waits before the tries that follow the first one. */
+    private val FETCH_RETRY_MINUTES = listOf(2, 15, 60)
+
+    /** How long to wait after try [failedTry] (0 is the first), or null to stop. */
+    fun fetchRetryWait(failedTry: Int): Long? =
+        FETCH_RETRY_MINUTES.getOrNull(failedTry)?.let { it * 60_000L }
+
+    /** Why a picture text was not fetched, for the error history. */
+    fun fetchProblem(code: Int, httpStatus: Int): String {
+        val name = when (code) {
+            Activity.RESULT_OK -> "empty file"
+            SmsManager.MMS_ERROR_UNSPECIFIED -> "unspecified"
+            SmsManager.MMS_ERROR_INVALID_APN -> "invalid APN"
+            SmsManager.MMS_ERROR_UNABLE_CONNECT_MMS -> "unable to connect"
+            SmsManager.MMS_ERROR_HTTP_FAILURE -> "HTTP failure"
+            SmsManager.MMS_ERROR_IO_ERROR -> "IO error"
+            SmsManager.MMS_ERROR_RETRY -> "retry"
+            SmsManager.MMS_ERROR_CONFIGURATION_ERROR -> "configuration error"
+            SmsManager.MMS_ERROR_NO_DATA_NETWORK -> "no data network"
+            SmsManager.MMS_ERROR_INVALID_SUBSCRIPTION_ID -> "invalid SIM"
+            SmsManager.MMS_ERROR_INACTIVE_SUBSCRIPTION -> "inactive SIM"
+            SmsManager.MMS_ERROR_DATA_DISABLED -> "data disabled"
+            else -> "other"
+        }
+        return "$name, code $code, HTTP $httpStatus"
+    }
+
+    /** What the person can do about it, for the notification. */
+    fun fetchAdvice(code: Int, httpStatus: Int): String = when {
+        code == SmsManager.MMS_ERROR_NO_DATA_NETWORK || code == SmsManager.MMS_ERROR_DATA_DISABLED ->
+            "Mobile data is off or not working. Picture texts need it, also on Wi-Fi. " +
+                "Turn it on, then tap to try again."
+        code == SmsManager.MMS_ERROR_INVALID_APN || code == SmsManager.MMS_ERROR_CONFIGURATION_ERROR ->
+            "The phone's settings for picture texts (the APN) look wrong. " +
+                "Your phone company can help. Tap to try again."
+        httpStatus == 404 || httpStatus == 410 ->
+            "Your phone company does not have it any more. Ask for the picture again."
+        else -> FETCH_ADVICE
     }
 
     /** One fetched picture text's keys, for [alreadySaved]. */

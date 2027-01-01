@@ -55,7 +55,20 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // A fresh start does this by itself (TextsBridge).
+        if (intent.action == Notifier.FETCH_PICTURES) fetchPictures()
         bridge?.onIntent(intent)
+    }
+
+    private fun fetchPictures() {
+        val app = applicationContext
+        Work.thread.execute {
+            try {
+                MmsFetch.again(app)
+            } catch (e: RuntimeException) {
+                ErrorLog(app).add("a picture text was not tried again", e)
+            }
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
