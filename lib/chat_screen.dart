@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'chat_search.dart';
 import 'drafts.dart';
+import 'emoji_picker.dart';
 import 'file_tiles.dart';
 import 'group_details.dart';
 import 'kevin.dart';
@@ -23,6 +24,7 @@ import 'remember.dart';
 import 'scheduled.dart';
 import 'spam.dart';
 import 'texts.dart';
+import 'voice.dart';
 import 'web_card.dart';
 import 'when.dart';
 
@@ -749,6 +751,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                             ),
                           ),
                         ),
+                      Expanded(
+                        child: IconButton(
+                          tooltip: 'More emoji',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minHeight: 52),
+                          onPressed: () =>
+                              Navigator.of(context).pop('more emoji'),
+                          icon: Icon(
+                            Icons.add_reaction_outlined,
+                            size: 28,
+                            color: k.ink,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -825,7 +841,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (pick == 'fix') return _fix(t);
     if (pick == 'details') return _showDetails(t, marks);
     if (!_canSend) return;
-    final words = reactionText(pick, t.body);
+    if (pick == 'more emoji') {
+      final emoji = await pickEmoji(context, widget.api);
+      // The chat can change while the person looks for an emoji.
+      if (emoji == null || !mounted || !_canSend) return;
+      return _react(t, emoji);
+    }
+    return _react(t, pick);
+  }
+
+  /// Send [emoji] as a reaction to [t].
+  Future<void> _react(TextMessage t, String emoji) async {
+    final words = reactionText(emoji, t.body);
     // A reaction quotes the text's words: if they came from a private chat,
     // the reaction is marked too, or Kevin and link-peek could read them.
     final private = widget.kevinOff || _mayBePrivate(t);
@@ -836,7 +863,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // Remember which text it is for, so it always shows on that text.
     final at = DateTime.now().millisecondsSinceEpoch;
     final key = sentLinkKey(words, at);
-    await _saveLink(key, ReactionLink(t.key, pick, at));
+    await _saveLink(key, ReactionLink(t.key, emoji, at));
     // Not sent: take back only this link.
     if (!await _deliver(words)) _saveLink(key, null);
   }
@@ -1130,8 +1157,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _sending = false;
   Future<void> _send() async {
     final body = _box.text.trim();
-    if ((body.isEmpty && _picked.isEmpty) || !_canSend || _sending) return;
+    if (_isEmpty || !_canSend || _sending) return;
     final pictures = List.of(_picked);
+    if (pictures.any((p) => p.isVoice)) {
+      widget.api.stopSound().catchError((_) {});
+    }
     setState(() {
       _sending = true;
       _box.clear();
@@ -1198,7 +1228,53 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   /// True while one more picture or video can go in this text.
-  bool get _canAdd => _picked.length < 5 && !_picked.any((p) => p.video);
+  bool get _canAdd => _picked.length < 5 && !_picked.any((p) => p.goesAlone);
+
+  /// True while the text box has nothing to send.
+  bool get _isEmpty => _box.text.trim().isEmpty && _picked.isEmpty;
+
+  /// The longest voice message that fits, while one is being recorded.
+  Duration? _longestRecording;
+  bool _isStartingRecording = false;
+
+  Future<void> _startRecording() async {
+    setState(() => _isStartingRecording = true);
+    Duration? longest;
+    try {
+      longest = await widget.api.startRecording();
+      if (longest == null) {
+        _say('The phone can\'t record now. Try again after a call.');
+      }
+    } on MicrophoneNotAllowed {
+      _say(
+        'To record, let Kevin Texts use the microphone in the phone\'s '
+        'settings.',
+      );
+    } catch (_) {
+      _say('That did not work. Try again.');
+    }
+    final appState = WidgetsBinding.instance.lifecycleState;
+    final hasLeft =
+        !mounted ||
+        appState == AppLifecycleState.hidden ||
+        appState == AppLifecycleState.paused;
+    if (hasLeft && longest != null) {
+      // The person left meanwhile, so nothing would stop the recording.
+      widget.api.cancelRecording().catchError((_) {});
+      longest = null;
+    }
+    if (!mounted) return;
+    setState(() {
+      _isStartingRecording = false;
+      _longestRecording = longest;
+    });
+  }
+
+  /// The recording ended. [voice]: what to send. Null: nothing.
+  void _endRecording(Picked? voice) => setState(() {
+    _longestRecording = null;
+    if (voice != null) _picked.add(voice);
+  });
 
   Future<void> _pick() async {
     if (_picking || !_canAdd) return;
@@ -1225,6 +1301,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _drop(Picked p) {
     setState(() => _picked.remove(p));
+    if (p.isVoice) widget.api.stopSound().catchError((_) {});
     widget.api.dropPicture(p.token).catchError((_) {});
   }
 
@@ -1397,6 +1474,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final now = (widget.now ?? DateTime.now)();
     final title = _title;
     final asPicture = _group || _picked.isNotEmpty;
+    final voice = _picked.where((p) => p.isVoice).firstOrNull;
+    final longestRecording = _longestRecording;
     final chat = Scaffold(
       appBar: _isPicking ? _pickedTextsBar() : AppBar(
         backgroundColor: k.bg,
@@ -1652,7 +1731,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   draft: () => _box.text,
                   onUse: _useWords,
                 ),
-              if (_picked.isNotEmpty)
+              if (voice != null)
+                UnsentVoice(
+                  key: ValueKey(voice.token),
+                  api: widget.api,
+                  voice: voice,
+                  onDrop: () => _drop(voice),
+                )
+              else if (_picked.isNotEmpty)
                 SizedBox(
                   height: 92,
                   child: ListView(
@@ -1702,80 +1788,94 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     ],
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (_picking)
-                      const SizedBox(
-                        width: 48,
-                        height: 48,
-                        child: Padding(
-                          padding: EdgeInsets.all(12),
-                          child: CircularProgressIndicator(
-                            strokeWidth: 3,
-                            semanticsLabel: 'Getting it ready',
+              if (longestRecording != null)
+                RecordingBar(
+                  api: widget.api,
+                  longest: longestRecording,
+                  onEnd: _endRecording,
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (_picking)
+                        const SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Padding(
+                            padding: EdgeInsets.all(12),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 3,
+                              semanticsLabel: 'Getting it ready',
+                            ),
                           ),
+                        )
+                      else
+                        RoundButton(
+                          icon: Icons.image_outlined,
+                          label: 'Add a picture or video',
+                          onTap: _canAdd ? _pick : null,
                         ),
-                      )
-                    else
-                      RoundButton(
-                        icon: Icons.image_outlined,
-                        label: 'Add a picture or video',
-                        onTap: _canAdd ? _pick : null,
-                      ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: _box,
-                        minLines: 1,
-                        maxLines: 5,
-                        textCapitalization: TextCapitalization.sentences,
-                        style: TextStyle(fontSize: 16, color: k.ink),
-                        decoration: InputDecoration(
-                          hintText: _group
-                              ? 'Group text'
-                              : asPicture
-                              ? 'Picture text'
-                              : 'Text message',
-                          hintStyle: TextStyle(color: k.soft),
-                          filled: true,
-                          fillColor: k.card,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 12,
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(24),
-                            borderSide: BorderSide(color: k.edge),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(24),
-                            borderSide: BorderSide(
-                              color: k.coralText,
-                              width: 2,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: _box,
+                          minLines: 1,
+                          maxLines: 5,
+                          textCapitalization: TextCapitalization.sentences,
+                          style: TextStyle(fontSize: 16, color: k.ink),
+                          decoration: InputDecoration(
+                            hintText: _group
+                                ? 'Group text'
+                                : voice != null
+                                ? 'Voice message'
+                                : asPicture
+                                ? 'Picture text'
+                                : 'Text message',
+                            hintStyle: TextStyle(color: k.soft),
+                            filled: true,
+                            fillColor: k.card,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 18,
+                              vertical: 12,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(24),
+                              borderSide: BorderSide(color: k.edge),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(24),
+                              borderSide: BorderSide(
+                                color: k.coralText,
+                                width: 2,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    RoundButton(
-                      icon: Icons.arrow_upward,
-                      label: 'Send',
-                      filled: true,
-                      onTap:
-                          _sending ||
-                              (_box.text.trim().isEmpty && _picked.isEmpty)
-                          ? null
-                          : _send,
-                      onHold: _sendLater,
-                      holdHint: 'send later',
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      if (_isEmpty)
+                        RoundButton(
+                          icon: Icons.mic_none,
+                          label: 'Record a voice message',
+                          onTap: _sending || _picking || _isStartingRecording
+                              ? null
+                              : _startRecording,
+                        )
+                      else
+                        RoundButton(
+                          icon: Icons.arrow_upward,
+                          label: 'Send',
+                          filled: true,
+                          onTap: _sending ? null : _send,
+                          onHold: _sendLater,
+                          holdHint: 'send later',
+                        ),
+                    ],
+                  ),
                 ),
-              ),
             ],
           ],
         ),
@@ -1945,7 +2045,6 @@ class _Bubble extends StatelessWidget {
       for (final p in text.parts)
         if (p.isImage || p.isVideo) p,
     ];
-    final hasVideo = text.parts.any((p) => p.isVideo);
     final files = [
       for (final part in text.parts)
         if (!part.isImage && !part.isVideo) part,
@@ -2103,11 +2202,7 @@ class _Bubble extends StatelessWidget {
         if (delivered && text.state == TextState.done) note('Delivered'),
         if (failed && text.parts.isNotEmpty) ...[
           if (text.error == noAnswer) note(whyNotSent(noAnswer)!),
-          note(
-            text.error == noAnswer
-                ? 'To send it again, add the ${hasVideo ? 'video' : 'picture'} again.'
-                : 'Not sent. Add the ${hasVideo ? 'video' : 'picture'} again and send it.',
-          ),
+          note(_howToSendAgain(text)),
         ] else if (failed) ...[
           if (whyNotSent(text.error) case final why?) note(why),
           Padding(
@@ -2135,6 +2230,22 @@ class _Bubble extends StatelessWidget {
       ],
     );
   }
+}
+
+/// What to do with a picture text that failed: its files can't go back to the
+/// text box.
+String _howToSendAgain(TextMessage text) {
+  final mayHaveGoneOut = text.error == noAnswer;
+  if (text.parts.any((part) => part.isAudio)) {
+    return mayHaveGoneOut
+        ? 'To send it again, record it again.'
+        : 'Not sent. Record it again and send it.';
+  }
+  final hasVideo = text.parts.any((part) => part.isVideo);
+  final thing = hasVideo ? 'video' : 'picture';
+  return mayHaveGoneOut
+      ? 'To send it again, add the $thing again.'
+      : 'Not sent. Add the $thing again and send it.';
 }
 
 /// The reactions as one short line: each emoji once, with a count if more

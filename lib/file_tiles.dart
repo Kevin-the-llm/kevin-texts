@@ -30,7 +30,7 @@ class FileTile extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       color: k.chip,
       child: part.isAudio
-          ? _AudioMessage(api: api, part: part)
+          ? AudioMessage(api: api, id: part.id)
           : _OpenableFile(api: api, part: part),
     );
   }
@@ -51,18 +51,34 @@ void _say(BuildContext context, String words) =>
       ),
     );
 
-class _AudioMessage extends StatefulWidget {
-  const _AudioMessage({required this.api, required this.part});
+/// A sound with a play button, its progress and its time.
+class AudioMessage extends StatefulWidget {
+  /// A sound of a picture text, by its part id.
+  const AudioMessage({super.key, required this.api, required this.id})
+    : unsentLength = null;
+
+  /// A voice message that is not sent yet, by its token.
+  const AudioMessage.unsent({
+    super.key,
+    required this.api,
+    required this.id,
+    required Duration length,
+  }) : unsentLength = length;
+
   final TextsApi api;
-  final TextPart part;
+  final int id;
+
+  /// How long an unsent voice message is. Null for a sound of a picture text.
+  final Duration? unsentLength;
+  bool get _isUnsent => unsentLength != null;
 
   @override
-  State<_AudioMessage> createState() => _AudioMessageState();
+  State<AudioMessage> createState() => _AudioMessageState();
 }
 
-class _AudioMessageState extends State<_AudioMessage> {
+class _AudioMessageState extends State<AudioMessage> {
   /// Null: not known, or the phone can't read it.
-  Duration? _length;
+  late Duration? _length = widget.unsentLength;
   SoundState? _sound;
   Timer? _whilePlaying;
 
@@ -71,7 +87,7 @@ class _AudioMessageState extends State<_AudioMessage> {
   @override
   void initState() {
     super.initState();
-    _readLength();
+    if (!widget._isUnsent) _readLength();
     // It may already play: a scroll away and back makes a new tile.
     _readSound();
   }
@@ -84,7 +100,7 @@ class _AudioMessageState extends State<_AudioMessage> {
 
   Future<void> _readLength() async {
     final length = await widget.api
-        .soundLength(widget.part.id)
+        .soundLength(widget.id)
         .catchError((_) => null);
     if (mounted) setState(() => _length = length);
   }
@@ -92,7 +108,7 @@ class _AudioMessageState extends State<_AudioMessage> {
   /// Ask where the sound is, and keep asking only while it plays.
   Future<void> _readSound() async {
     final sound = await widget.api
-        .soundState(widget.part.id)
+        .soundState(widget.id, unsent: widget._isUnsent)
         .catchError((_) => null);
     if (!mounted) return;
     setState(() => _sound = sound);
@@ -109,7 +125,7 @@ class _AudioMessageState extends State<_AudioMessage> {
 
   Future<void> _toggle() async {
     final works = await widget.api
-        .toggleSound(widget.part.id)
+        .toggleSound(widget.id, unsent: widget._isUnsent)
         .catchError((_) => false);
     if (!mounted) return;
     if (!works) _say(context, 'This audio message can\'t be played.');
