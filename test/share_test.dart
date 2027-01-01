@@ -515,7 +515,6 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('A file that this version can\'t open.'), findsNothing);
     expect(
       find.text('Not sent. Add the video again and send it.'),
       findsOneWidget,
@@ -591,7 +590,7 @@ void main() {
     );
   });
 
-  testWidgets('closing a chat deletes the video copies for the player', (
+  testWidgets('closing a chat deletes the copies made for other apps', (
     tester,
   ) async {
     final api = FakeTexts();
@@ -608,9 +607,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(api.videoCopiesForgotten, 0);
+    expect(api.viewCopiesForgotten, 0);
     await tester.pumpWidget(const SizedBox());
-    expect(api.videoCopiesForgotten, 1);
+    expect(api.viewCopiesForgotten, 1);
   });
 
   testWidgets('a note in a chat floats above the text box', (tester) async {

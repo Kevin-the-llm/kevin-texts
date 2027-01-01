@@ -38,6 +38,8 @@ data class StoredText(
         waiting -> "A picture text is on its way"
         parts.any { it.mime.startsWith("image/") } -> "Picture"
         parts.any { it.mime.startsWith("video/") } -> "Video"
+        parts.any { it.mime.startsWith("audio/") } -> "Audio message"
+        parts.any { Logic.isContactCard(it.mime, it.name) } -> "Contact card"
         parts.isNotEmpty() -> "File"
         else -> ""
     }

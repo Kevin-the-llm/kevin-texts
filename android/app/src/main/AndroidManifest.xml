@@ -106,9 +106,10 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts"/>
         </activity>
-        <!-- The phone's video player opens a video of a picture text
-             through this, one copy at a time (Videos.viewIntent). Not
-             exported: only the one link the app hands over can be read. -->
+        <!-- The phone's own apps open a video or file of a picture text
+             through this, one copy at a time (Videos.viewIntent,
+             AttachedFiles.open). Not exported: only the one link the app
+             hands over can be read. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.videos"

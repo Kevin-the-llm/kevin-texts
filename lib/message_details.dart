@@ -101,16 +101,22 @@ String? _textStatus(TextMessage text) {
   return text.delivered ? 'Delivered' : 'Sent';
 }
 
-/// "2 pictures", or "1 picture, 1 file".
+/// "2 pictures", or "1 picture, 1 audio message".
 String _attachedWords(List<TextPart> parts) {
   var pictures = 0;
   var videos = 0;
+  var audioMessages = 0;
+  var contactCards = 0;
   var files = 0;
   for (final part in parts) {
     if (part.isImage) {
       pictures++;
     } else if (part.isVideo) {
       videos++;
+    } else if (part.isAudio) {
+      audioMessages++;
+    } else if (part.isContactCard) {
+      contactCards++;
     } else {
       files++;
     }
@@ -118,6 +124,8 @@ String _attachedWords(List<TextPart> parts) {
   return [
     if (pictures > 0) _count(pictures, 'picture'),
     if (videos > 0) _count(videos, 'video'),
+    if (audioMessages > 0) _count(audioMessages, 'audio message'),
+    if (contactCards > 0) _count(contactCards, 'contact card'),
     if (files > 0) _count(files, 'file'),
   ].join(', ');
 }
