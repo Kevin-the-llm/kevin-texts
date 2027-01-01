@@ -93,7 +93,7 @@ class Sender(private val context: Context) {
             val message = Message(body, to.toTypedArray())
             // All the pictures must fit in ONE text. The limit is for the
             // whole text, so more pictures means each one gets smaller.
-            // A video or a voice message was made to fit, and goes alone.
+            // A video, a GIF or a voice message was made to fit, and goes alone.
             val each = Logic.bytesPerPicture(maxTextBytes(), pictures.size)
             val shrinker = Pictures(context)
             pictures.forEachIndexed { i, attachment ->
@@ -107,13 +107,13 @@ class Sender(private val context: Context) {
                     message.addMedia(attachment.bytes, attachment.mimeType, name, name)
                     return@forEachIndexed
                 }
-                val small = shrinker.shrink(attachment.bytes, each)
+                val small = shrinker.shrink(attachment, each)
                 if (small == null) {
                     SendLog(context).add(true, 0, Logic.BAD_PICTURE)
                     return false
                 }
-                val name = "picture_" + (i + 1) + ".jpg"
-                message.addMedia(small, attachment.mimeType, name, name)
+                val name = "picture_" + (i + 1) + "." + Logic.pictureExtension(small.mimeType)
+                message.addMedia(small.bytes, small.mimeType, name, name)
             }
             newestBeforeSend = store.lastMmsId()
             Transaction(context, settings)
@@ -237,16 +237,19 @@ class SentReceiver : BroadcastReceiver() {
     }
 }
 
-/** A picture, a video or a voice message that is ready to send. */
+/** A picture (JPEG, PNG or GIF), a video or a voice message that is ready to send. */
 class Attachment(val bytes: ByteArray, val mimeType: String) {
     val isVideo get() = mimeType.startsWith("video/")
     val isVoice get() = mimeType.startsWith("audio/")
+    val isGif get() = mimeType == GIF
 
-    /** A video or a voice message can fill a whole text, so it goes on its own. */
-    val goesAlone get() = isVideo || isVoice
+    /** A video, a GIF or a voice message can fill a whole text, so it goes on its own. */
+    val goesAlone get() = isVideo || isVoice || isGif
 
     companion object {
         const val PICTURE = "image/jpeg"
+        const val PNG = "image/png"
+        const val GIF = "image/gif"
         const val VIDEO = "video/mp4"
         const val VOICE = "audio/amr"
     }
