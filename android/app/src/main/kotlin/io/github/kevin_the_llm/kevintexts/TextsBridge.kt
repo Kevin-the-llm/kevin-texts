@@ -530,10 +530,11 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             return true
         }
         val allGone = store.deleteTexts(smsIds, mmsIds)
-        if (!allGone) throw IllegalStateException("texts left")
         val textKeys = smsIds.map { "s$it" } + mmsIds.map { "m$it" }
         ReactionLinks(activity).forgetTexts(thread, textKeys.toSet())
         for (textKey in textKeys) Stars(activity).set(thread, textKey, null)
+        // Last, so a text that is gone leaves no star or link behind.
+        if (!allGone) throw IllegalStateException("texts left")
         return false
     }
 

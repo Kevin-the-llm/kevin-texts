@@ -649,22 +649,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final media = mediaOfTexts(texts);
     var ready = const Launch(share: true);
     if (media.isNotEmpty) {
+      // Started here, not in the builder: that can run more than once.
+      final work = widget.api.forwardMedia(
+        pictures: [
+          for (final part in media)
+            if (part.isImage) part.id,
+        ],
+        videos: [
+          for (final part in media)
+            if (part.isVideo) part.id,
+        ],
+      );
       final answer = await showDialog<Launch>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => GettingReadyDialog(
-          api: widget.api,
-          work: widget.api.forwardMedia(
-            pictures: [
-              for (final part in media)
-                if (part.isImage) part.id,
-            ],
-            videos: [
-              for (final part in media)
-                if (part.isVideo) part.id,
-            ],
-          ),
-        ),
+        builder: (_) => GettingReadyDialog(api: widget.api, work: work),
       );
       if (answer == null) return;
       ready = answer;
