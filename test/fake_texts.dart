@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:kevintexts/chat_list.dart';
@@ -95,8 +96,10 @@ class FakeTexts implements TextsApi {
   }
 
   @override
-  Future<List<TextMessage>> messages(int threadId, {int limit = 200}) async =>
-      List.of(texts[threadId] ?? const []);
+  Future<List<TextMessage>> messages(int threadId, {int limit = 200}) async {
+    final all = texts[threadId] ?? const <TextMessage>[];
+    return all.sublist(max(0, all.length - limit));
+  }
 
   @override
   Future<bool> send(
@@ -131,6 +134,14 @@ class FakeTexts implements TextsApi {
       ))
         chat.key,
   };
+
+  /// As TextStore.textsWithWords on the phone.
+  @override
+  Future<List<TextMessage>> textsWithWords(int threadId, String words) async =>
+      [
+        for (final text in texts[threadId] ?? const <TextMessage>[])
+          if (text.body.toLowerCase().contains(words.toLowerCase())) text,
+      ];
 
   /// Saved reaction links, by chat.
   final links = <int, Map<String, String>>{};

@@ -433,7 +433,7 @@ class TextStore(private val context: Context) {
         val id = arrayOf(threadId.toString())
         val all = query(Telephony.Sms.THREAD_ID + " = ?", id, limit) +
             queryMms(Telephony.Mms.THREAD_ID + " = ?", id, limit)
-        return all.sortedWith(compareBy({ it.date }, { it.id })).takeLast(limit.coerceIn(1, 2000))
+        return all.sortedWith(compareBy({ it.date }, { it.id })).takeLast(limit.coerceIn(1, MAX_TEXTS))
     }
 
     /** The FIRST [limit] plain texts that came in on a thread, oldest first. */
@@ -477,6 +477,24 @@ class TextStore(private val context: Context) {
         return threads
     }
 
+    /** The texts of one chat with [words] in them, also old ones, oldest first. */
+    fun textsWithWords(threadId: Long, words: String): List<StoredText> {
+        val pattern = Logic.likePattern(words)
+        val thread = threadId.toString()
+        val found = ArrayList<StoredText>()
+        found.addAll(query(
+            Telephony.Sms.THREAD_ID + " = ? AND " + Telephony.Sms.BODY + " LIKE ? ESCAPE '\\'",
+            arrayOf(thread, pattern), MAX_TEXTS))
+        for (ids in mmsWithWords(words, arrayOf(pattern)).chunked(500)) {
+            found.addAll(queryMms(
+                Telephony.Mms.THREAD_ID + " = ? AND " + Telephony.Mms._ID +
+                    " IN (" + ids.joinToString(",") + ")",
+                arrayOf(thread), MAX_TEXTS))
+        }
+        return found.filter { it.body.contains(words, ignoreCase = true) }
+            .sortedWith(compareBy({ it.date }, { it.id }))
+    }
+
     /** The picture and group texts with [words] in them. */
     private fun mmsWithWords(words: String, pattern: Array<String>): Set<Long> {
         val found = HashSet<Long>()
@@ -513,7 +531,7 @@ class TextStore(private val context: Context) {
             queryMms(
                 Telephony.Mms.THREAD_ID + " = ? AND " + Telephony.Mms.READ + " = 0 AND " +
                     Telephony.Mms.MESSAGE_BOX + " = " + Telephony.Mms.MESSAGE_BOX_INBOX, id, limit)
-        return all.sortedWith(compareBy({ it.date }, { it.id })).takeLast(limit.coerceIn(1, 2000))
+        return all.sortedWith(compareBy({ it.date }, { it.id })).takeLast(limit.coerceIn(1, MAX_TEXTS))
     }
 
     private fun queryMms(where: String, args: Array<String>, limit: Int): List<StoredText> {
@@ -527,7 +545,7 @@ class TextStore(private val context: Context) {
             ),
             where, args,
             Telephony.Mms.DATE + " DESC, " + Telephony.Mms._ID + " DESC LIMIT " +
-                limit.coerceIn(1, 2000),
+                limit.coerceIn(1, MAX_TEXTS),
         )?.use { c ->
             while (c.moveToNext()) {
                 rows.add(StoredText(
@@ -608,7 +626,7 @@ class TextStore(private val context: Context) {
 
     private fun query(where: String, args: Array<String>, limit: Int): List<StoredText> {
         val out = ArrayList<StoredText>()
-        val n = limit.coerceIn(1, 2000)
+        val n = limit.coerceIn(1, MAX_TEXTS)
         cr.query(
             Telephony.Sms.CONTENT_URI,
             arrayOf(
@@ -755,6 +773,9 @@ class TextStore(private val context: Context) {
     companion object {
         /** A picture chat's last words, with the chat date they are for. */
         private val snippets = HashMap<Long, Pair<Long, String>>()
+
+        /** The most texts one read gives. The same as _mostTexts in lib/chat_screen.dart. */
+        private const val MAX_TEXTS = 20000
 
         /** Who sent each picture text. It never changes, so it is kept. */
         private val senders = android.util.LruCache<Long, String>(2000)

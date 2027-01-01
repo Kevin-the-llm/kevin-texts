@@ -482,6 +482,9 @@ abstract interface class TextsApi {
   /// The chats with [words] in any of their texts, also old ones.
   Future<Set<int>> chatsWithWords(String words);
 
+  /// The texts of one chat with [words] in them, also old ones, oldest first.
+  Future<List<TextMessage>> textsWithWords(int threadId, String words);
+
   /// Send to one person or to a group. With [pictures] (tokens from
   /// [pickPicture]) or more than one person, it goes as a picture text.
   /// [thread]: the chat, so it shows in the phone's share menu.
@@ -744,6 +747,18 @@ class Texts implements TextsApi {
       'words': words,
     });
     return {...?found};
+  }
+
+  @override
+  Future<List<TextMessage>> textsWithWords(int threadId, String words) async {
+    final found = await _methods.invokeListMethod<Object?>('textsWithWords', {
+      'thread': threadId,
+      'words': words,
+    });
+    return [
+      for (final text in found ?? const [])
+        if (text is Map) TextMessage.fromMap(text),
+    ];
   }
 
   @override
