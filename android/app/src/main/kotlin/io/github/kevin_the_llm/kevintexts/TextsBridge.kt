@@ -321,23 +321,45 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     true
                 }
             }
+            "markUnread" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                background(result) { TextStore(activity).markThreadUnread(thread) }
+            }
             "deleteThread" -> {
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()
                 background(result) {
-                    Pins(activity).setPinned(Logic.textKey(thread), false)
-                    // Before the texts go: the widget's title comes from
-                    // the chat's people.
-                    nameGroup(thread, null)
-                    ChatShortcuts(activity.applicationContext).remove(thread)
-                    ReactionLinks(activity).clear(thread)
-                    Drafts(activity).forget("t:$thread")
+                    // Only here: after deleting texts one by one, a scheduled
+                    // text still goes out.
                     ScheduledTexts(activity).removeThread(thread)
                     ScheduledSender(activity).setAlarm()
-                    AppSettings(activity).forgetMemory(thread)
-                    TextStore(activity).deleteThread(thread)
-                    Notifier(activity).cancel(thread)
-                    ChatShortcuts(activity.applicationContext).showRecent()
+                    deleteChat(thread)
                     true
+                }
+            }
+            "deleteTexts" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                val smsIds = numbers(call, "sms")
+                val mmsIds = numbers(call, "mms")
+                background(result) { deleteTexts(thread, smsIds, mmsIds) }
+            }
+            "stars" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                result.success(Stars(activity).of(thread))
+            }
+            "setStar" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                val date = call.argument<Number>("date")?.toLong()
+                Stars(activity).set(thread, call.argument<String>("text") ?: "", date)
+                result.success(null)
+            }
+            "starredTexts" -> background(result, Work.read) { TextStore(activity).starred() }
+            "saveMedia" -> saveMedia(numbers(call, "ids"), result)
+            "forwardMedia" -> {
+                val pictures = numbers(call, "pictures")
+                val videos = numbers(call, "videos")
+                // Media, not the text store's thread: a video takes many seconds.
+                background(result, Work.media) {
+                    ShareIn(activity).forward(pictures, videos, ::keepPicture)
                 }
             }
             "deleteMessage" -> {
@@ -584,6 +606,71 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         } catch (e: android.content.ActivityNotFoundException) {
             false
         }
+    }
+
+    private fun numbers(call: MethodCall, name: String): List<Long> =
+        (call.argument<List<*>>(name) ?: emptyList<Any>()).filterIsInstance<Number>().map { it.toLong() }
+
+    /** Delete a chat with everything the app keeps about it. On Work.thread. */
+    private fun deleteChat(thread: Long) {
+        Pins(activity).setPinned(Logic.textKey(thread), false)
+        // Before the texts go: the widget's title comes from the chat's people.
+        nameGroup(thread, null)
+        ChatShortcuts(activity.applicationContext).remove(thread)
+        ReactionLinks(activity).clear(thread)
+        Stars(activity).clear(thread)
+        Drafts(activity).forget("t:$thread")
+        AppSettings(activity).forgetMemory(thread)
+        TextStore(activity).deleteThread(thread)
+        Notifier(activity).cancel(thread)
+        ChatShortcuts(activity.applicationContext).showRecent()
+    }
+
+    /**
+     * Delete some texts of a chat. True if they were its last ones: Android
+     * drops a chat with no texts, so what the app keeps about it goes too.
+     * On Work.thread, so no new text can come in between.
+     */
+    private fun deleteTexts(thread: Long, smsIds: List<Long>, mmsIds: List<Long>): Boolean {
+        val store = TextStore(activity)
+        val inChat = store.messages(thread, smsIds.size + mmsIds.size + 1).size
+        if (inChat <= smsIds.size + mmsIds.size) {
+            deleteChat(thread)
+            return true
+        }
+        val allGone = store.deleteTexts(smsIds, mmsIds)
+        val textKeys = smsIds.map { "s$it" } + mmsIds.map { "m$it" }
+        ReactionLinks(activity).forgetTexts(thread, textKeys.toSet())
+        for (textKey in textKeys) Stars(activity).set(thread, textKey, null)
+        // Last, so a text that is gone leaves no star or link behind.
+        if (!allGone) throw IllegalStateException("texts left")
+        return false
+    }
+
+    /** What waits for the person's answer about the shared folder (Android 8 and 9). */
+    private var saveAnswer: MethodChannel.Result? = null
+    private var saveIds: List<Long> = emptyList()
+
+    /** Save pictures and videos to the gallery. Before Android 10 that needs a yes first. */
+    private fun saveMedia(partIds: List<Long>, result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT >= 29 || granted(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+            background(result, Work.read) { Gallery(activity).saveAll(partIds) }
+            return
+        }
+        if (saveAnswer != null) {
+            result.error("busy", "The question is already open.", null)
+            return
+        }
+        saveAnswer = result
+        saveIds = partIds
+        activity.requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), ASK_SAVE)
+    }
+
+    private fun onSaveAnswer() {
+        val result = saveAnswer ?: return
+        saveAnswer = null
+        if (granted(Manifest.permission.WRITE_EXTERNAL_STORAGE)) saveMedia(saveIds, result)
+        else result.success(0)
     }
 
     /** Name a chat (null: no name), everywhere its title shows. */
@@ -906,6 +993,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     }
 
     fun onPermissionsResult(requestCode: Int) {
+        if (requestCode == ASK_SAVE) return onSaveAnswer()
         if (requestCode != ASK_PERMISSIONS) return
         Contacts.forget()
         permissionAnswer?.success(granted(Manifest.permission.READ_SMS))
@@ -1002,6 +1090,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         private const val ASK_PERMISSIONS = 4102
         private const val ASK_PICTURE = 4103
         private const val ASK_UNLOCK = 4104
+        private const val ASK_SAVE = 4105
         // A share holds up to 5, and a chat can pick 5 more.
         private const val MAX_PICKED = 10
         private val LINKS = setOf("sms", "smsto", "mms", "mmsto")

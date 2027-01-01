@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.12.1...v0.13.0) (2027-01-01)
+
+
+### Features
+
+* open a chat at the text you searched for ([#70](https://github.com/Kevin-the-llm/kevin-texts/issues/70)) ([9ef0e27](https://github.com/Kevin-the-llm/kevin-texts/commit/9ef0e27120133a7be4a6067e6822f808ac36f627))
+* play voice messages, and open contact cards and other files ([#71](https://github.com/Kevin-the-llm/kevin-texts/issues/71)) ([b366c00](https://github.com/Kevin-the-llm/kevin-texts/commit/b366c001575ad7417d1af2e50f2588dd4778d5b7))
+
 ## [0.12.1](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.12.0...v0.12.1) (2026-12-30)
 
 

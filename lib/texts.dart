@@ -387,6 +387,21 @@ class TextMessage {
   );
 }
 
+/// A text with a star, and the chat it is in.
+class StarredText {
+  const StarredText(this.text, this.chat);
+  final TextMessage text;
+  final ChatThread chat;
+
+  static StarredText fromMap(Map<Object?, Object?> m) {
+    final chat = m['chat'], text = m['text'];
+    return StarredText(
+      TextMessage.fromMap(text is Map ? text : const {}),
+      ChatThread.fromMap(chat is Map ? chat : const {}),
+    );
+  }
+}
+
 /// A failed text's code: the phone never said how it went (Logic.kt).
 const noAnswer = -2;
 
@@ -592,6 +607,10 @@ abstract interface class TextsApi {
   /// Open the phone's switch for that. False if the phone has none.
   Future<bool> askToSendOnTime();
   Future<void> markRead(int threadId);
+
+  /// Mark the newest text that came in on a chat as not read. False if no
+  /// text ever came in on it.
+  Future<bool> markUnread(int threadId);
   Future<void> deleteThread(int threadId);
 
   /// Hide the app from screenshots and screen recorders, or show it again.
@@ -719,6 +738,32 @@ abstract interface class TextsApi {
   /// Archive a chat with its unread count now, or bring it back (null).
   Future<void> setArchived(String key, int? unread);
   Future<void> deleteMessage(int id, {bool mms});
+
+  /// Delete these texts of one chat, with their stars and reaction links.
+  /// True if the chat has no texts left: then the chat is gone too. Throws
+  /// if the phone did not delete all of them.
+  Future<bool> deleteTexts(int threadId, List<TextMessage> texts);
+
+  /// The stars in one chat: a text's key to its time in ms. The phone can
+  /// give a deleted text's id to a new one, so both must match.
+  Future<Map<String, int>> stars(int threadId);
+
+  /// Give a text a star, or take it away.
+  Future<void> setStar(TextMessage text, bool on);
+
+  /// Every text with a star, from all chats.
+  Future<List<StarredText>> starredTexts();
+
+  /// Save pictures and videos of picture texts (part ids) to the phone's
+  /// gallery. Gives how many were saved.
+  Future<int> saveMedia(List<int> partIds);
+
+  /// Make pictures and videos of picture texts (part ids) ready to send
+  /// again. The answer is a share with no words (see [Launch.share]).
+  Future<Launch> forwardMedia({
+    required List<int> pictures,
+    required List<int> videos,
+  });
 
   /// The chat for these phone numbers. The phone makes one if there is none.
   Future<int> threadFor(List<String> addresses);
@@ -910,6 +955,11 @@ class Texts implements TextsApi {
   @override
   Future<void> markRead(int threadId) =>
       _methods.invokeMethod<void>('markRead', {'thread': threadId});
+
+  @override
+  Future<bool> markUnread(int threadId) async =>
+      await _methods.invokeMethod<bool>('markUnread', {'thread': threadId}) ??
+      false;
 
   @override
   Future<Set<int>> chatsWithWords(String words) async {
@@ -1205,6 +1255,62 @@ class Texts implements TextsApi {
   @override
   Future<void> deleteMessage(int id, {bool mms = false}) =>
       _methods.invokeMethod<void>('deleteMessage', {'id': id, 'mms': mms});
+
+  @override
+  Future<bool> deleteTexts(int threadId, List<TextMessage> texts) async {
+    final chatIsGone = await _methods.invokeMethod<bool>('deleteTexts', {
+      'thread': threadId,
+      'sms': [
+        for (final text in texts)
+          if (!text.mms) text.id,
+      ],
+      'mms': [
+        for (final text in texts)
+          if (text.mms) text.id,
+      ],
+    });
+    return chatIsGone ?? false;
+  }
+
+  @override
+  Future<Map<String, int>> stars(int threadId) async =>
+      await _methods.invokeMapMethod<String, int>('stars', {
+        'thread': threadId,
+      }) ??
+      const {};
+
+  @override
+  Future<void> setStar(TextMessage text, bool on) =>
+      _methods.invokeMethod<void>('setStar', {
+        'thread': text.threadId,
+        'text': text.key,
+        'date': on ? text.date.millisecondsSinceEpoch : null,
+      });
+
+  @override
+  Future<List<StarredText>> starredTexts() async {
+    final found = await _methods.invokeListMethod<Object?>('starredTexts');
+    return [
+      for (final starred in found ?? const [])
+        if (starred is Map) StarredText.fromMap(starred),
+    ];
+  }
+
+  @override
+  Future<int> saveMedia(List<int> partIds) async =>
+      await _methods.invokeMethod<int>('saveMedia', {'ids': partIds}) ?? 0;
+
+  @override
+  Future<Launch> forwardMedia({
+    required List<int> pictures,
+    required List<int> videos,
+  }) async {
+    final ready = await _methods.invokeMapMethod<Object?, Object?>(
+      'forwardMedia',
+      {'pictures': pictures, 'videos': videos},
+    );
+    return _shareFromMap(ready ?? const {});
+  }
 
   @override
   Future<int> threadFor(List<String> addresses) async =>

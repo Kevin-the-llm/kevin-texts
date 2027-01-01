@@ -63,7 +63,14 @@ class ShareScreen extends StatefulWidget {
     required this.texts,
     required this.secure,
     required this.archive,
+    this.title = 'Share to',
+    this.kevinOff = false,
   });
+  final String title;
+
+  /// The words may be from a private chat: they can't go to a secure chat
+  /// where Kevin can help, because he could read them there.
+  final bool kevinOff;
   final Launch share;
   final List<ChatThread> texts;
   final List<SecureChat> secure;
@@ -106,9 +113,9 @@ class _ShareScreenState extends State<ShareScreen> {
         foregroundColor: k.ink,
         elevation: 0,
         scrolledUnderElevation: 0,
-        title: const Text(
-          'Share to',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+        title: Text(
+          widget.title,
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
         ),
       ),
       body: SafeArea(
@@ -219,11 +226,20 @@ class _ShareScreenState extends State<ShareScreen> {
     );
   }
 
-  /// One chat. A secure chat can't take pictures yet, so it can't be
-  /// picked for a share with pictures.
+  /// Why the share can't go to this secure chat. Null: it can.
+  String? _whyNot(SecureChat chat) {
+    if (_hasVideo) return 'Videos can\'t go to secure chats yet';
+    if (_hasPictures) return 'Pictures can\'t go to secure chats yet';
+    if (widget.kevinOff && chat.kevinOn) {
+      return 'Kevin can read this chat. These words may be private.';
+    }
+    return null;
+  }
+
   Widget _row(KevinColors k, Object chat) {
     if (chat is SecureChat) {
-      final blocked = _hasPictures;
+      final problem = _whyNot(chat);
+      final blocked = problem != null;
       return ListTile(
         enabled: !blocked,
         leading: Avatar(
@@ -241,11 +257,7 @@ class _ShareScreenState extends State<ShareScreen> {
           ),
         ),
         subtitle: Text(
-          blocked
-              ? (_hasVideo
-                    ? 'Videos can\'t go to secure chats yet'
-                    : 'Pictures can\'t go to secure chats yet')
-              : (chat.private ? 'Private chat' : 'Secure chat'),
+          problem ?? (chat.private ? 'Private chat' : 'Secure chat'),
           style: TextStyle(color: k.soft),
         ),
         trailing: Icon(Icons.lock_outline, color: k.soft, size: 18),

@@ -419,11 +419,75 @@ class TextStore(private val context: Context) {
             arrayOf(threadId.toString()))
     }
 
+    /**
+     * Mark the newest text that came in on a thread as not read, so the chat
+     * shows as unread. False if no text ever came in on it.
+     */
+    fun markThreadUnread(threadId: Long): Boolean {
+        val id = arrayOf(threadId.toString())
+        val newestSms = query(
+            Telephony.Sms.THREAD_ID + " = ? AND " +
+                Telephony.Sms.TYPE + " = " + Telephony.Sms.MESSAGE_TYPE_INBOX, id, 1)
+        val newestMms = queryMms(
+            Telephony.Mms.THREAD_ID + " = ? AND " +
+                Telephony.Mms.MESSAGE_BOX + " = " + Telephony.Mms.MESSAGE_BOX_INBOX, id, 1)
+        val newest = (newestSms + newestMms).maxByOrNull { it.date } ?: return false
+        val table = if (newest.mms) Telephony.Mms.CONTENT_URI else Telephony.Sms.CONTENT_URI
+        val readColumn = if (newest.mms) Telephony.Mms.READ else Telephony.Sms.READ
+        val values = ContentValues().apply { put(readColumn, 0) }
+        return cr.update(Uri.withAppendedPath(table, newest.id.toString()), values, null, null) > 0
+    }
+
     /** Take one text out of the store, for example a failed one. */
     fun deleteMessage(id: Long, mms: Boolean) {
         val table = if (mms) Telephony.Mms.CONTENT_URI else Telephony.Sms.CONTENT_URI
         cr.delete(Uri.withAppendedPath(table, id.toString()), null, null)
     }
+
+    /** Take texts out of the store. False if Android left some of them there. */
+    fun deleteTexts(smsIds: List<Long>, mmsIds: List<Long>): Boolean {
+        for (id in smsIds) deleteMessage(id, mms = false)
+        for (id in mmsIds) deleteMessage(id, mms = true)
+        return textsWithIds(smsIds, mmsIds).isEmpty()
+    }
+
+    /** The texts with these ids, from any chat. */
+    fun textsWithIds(smsIds: List<Long>, mmsIds: List<Long>): List<StoredText> {
+        val found = ArrayList<StoredText>()
+        for (chunk in smsIds.chunked(500)) {
+            val ids = chunk.joinToString(",")
+            found.addAll(query(Telephony.Sms._ID + " IN (" + ids + ")", emptyArray(), chunk.size))
+        }
+        for (chunk in mmsIds.chunked(500)) {
+            val ids = chunk.joinToString(",")
+            found.addAll(queryMms(Telephony.Mms._ID + " IN (" + ids + ")", emptyArray(), chunk.size))
+        }
+        return found
+    }
+
+    /** Every text with a star and its chat, in the shape the Flutter side reads. */
+    fun starred(): List<Map<String, Any?>> {
+        val stars = Stars(context).all()
+        val smsIds = stars.mapNotNull { Logic.idInKey(it.textKey, "s") }
+        val mmsIds = stars.mapNotNull { Logic.idInKey(it.textKey, "m") }
+        val dates = stars.associate { it.textKey to it.date }
+        val chats = HashMap<Long, Map<String, Any?>>()
+        val found = ArrayList<Map<String, Any?>>()
+        for (text in textsWithIds(smsIds, mmsIds)) {
+            val key = (if (text.mms) "m" else "s") + text.id
+            if (dates[key] != text.date) continue
+            val chat = chats.getOrPut(text.threadId) { chatOf(who(text.threadId)) }
+            found.add(mapOf("text" to toMap(text), "chat" to chat))
+        }
+        return found
+    }
+
+    private fun chatOf(who: ChatWho): Map<String, Any?> = mapOf(
+        "id" to who.threadId,
+        "addresses" to who.numbers,
+        "names" to who.names,
+        "groupName" to who.groupName,
+    )
 
     fun deleteThread(threadId: Long) {
         cr.delete(Uri.withAppendedPath(Telephony.Threads.CONTENT_URI, threadId.toString()),

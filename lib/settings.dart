@@ -33,6 +33,7 @@ class SettingsScreen extends StatefulWidget {
     required this.onOwnNumber,
     required this.onArchived,
     required this.onSpam,
+    required this.onStarred,
     this.newSpam = 0,
   });
   final TextsApi api;
@@ -47,6 +48,9 @@ class SettingsScreen extends StatefulWidget {
 
   /// Show "Spam & blocked", and how many chats in it are new.
   final VoidCallback onSpam;
+
+  /// Show the texts with a star.
+  final VoidCallback onStarred;
   final int newSpam;
 
   @override
@@ -505,6 +509,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
     child: Column(
       children: [
+        ListTile(
+          leading: const Icon(Icons.star_border),
+          title: const Text('Starred'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: widget.onStarred,
+        ),
         ListTile(
           leading: const Icon(Icons.archive_outlined),
           title: const Text('Archived'),

@@ -602,6 +602,16 @@ object Secure {
         tellIfNew(chatId)
     }
 
+    /** The person marks a chat as unread. That is no news, so no notification. */
+    suspend fun markUnread(chatId: String) {
+        gate.withLock {
+            val currentStore = store ?: return@withLock
+            currentStore.markUnread(chatId)
+            currentStore.save()
+            synchronized(told) { told[chatId] = currentStore.unread(chatId) }
+        }
+    }
+
     private fun receiptsOff(): Boolean =
         app?.let { AppSettings(it).get(AppSettings.SECURE_RECEIPTS) == "off" } ?: false
 

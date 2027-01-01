@@ -40,6 +40,12 @@ for reading, changing and building the app and its servers.
 - **Pins and a widget.** Press and hold a chat to pin it to the top. Secure
   and private chats can be pinned too, in one order with the text chats. A
   1×1 home screen widget opens one chat.
+- **Mark as unread.** Press and hold a chat and tap Mark as unread. It makes
+  no notification. An archived chat can't be marked, because a new unread
+  message is what brings a chat out of the archive.
+- **Select several chats.** Press and hold a chat and tap Select chats, then
+  tap more chats. The buttons at the top pin, mark as read or unread, archive
+  or delete all of them. Secure chats can't be deleted this way.
 - **Group names.** In a group text, tap the three dots, then Group details,
   to give the group a name. It stays on this phone and only you see it. A
   group's notification has the group as its title and says who wrote.
@@ -62,6 +68,13 @@ for reading, changing and building the app and its servers.
   read: press and hold it, tap "This is a reaction", and pick its text.
   "Copy the shape" there copies its pattern with every letter as x and
   every digit as 0, so it can be shared with no words in it.
+- **More for one text, or several.** Press and hold a text to forward it,
+  give it a star, save its pictures and videos to the phone's gallery, or
+  delete it. "Select more" picks several texts at once. A forward opens the
+  other chat with the words and pictures in the box; nothing goes out until
+  you tap Send. A delete takes only your copy. Texts with a star are listed
+  under Starred at the top of Settings; stars stay on this phone. Secure and
+  private chats do not have these yet.
 - **Message details.** Press and hold a message and tap Details to see who
   sent it, when it was sent and received, its type, how the sending went,
   what is attached and who reacted. In a secure chat, Details is in the bar
