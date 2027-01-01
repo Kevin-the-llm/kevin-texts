@@ -1,5 +1,6 @@
-// Links on the screen: link words you can tap, the "Open this link?" sheet,
-// and the place card under a map link.
+// Links on the screen: link words and phone numbers you can tap, the "Open
+// this link?" sheet, the place card under a map link, and the button that
+// copies a sign-in code.
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -7,10 +8,12 @@ import 'package:flutter/services.dart';
 import 'kevin.dart';
 import 'links.dart';
 import 'look.dart';
+import 'phone_numbers.dart';
 import 'texts.dart';
 
-/// The words of a text with each link underlined. A tap on a link asks
-/// first ([askToOpenLink]); a press and hold still goes to the bubble.
+/// The words of a text with each link and phone number underlined. A tap on
+/// a link asks first ([askToOpenLink]), a tap on a number opens the call app
+/// ([callPhoneNumber]), and a press and hold still goes to the bubble.
 class LinkText extends StatefulWidget {
   const LinkText({
     super.key,
@@ -18,6 +21,7 @@ class LinkText extends StatefulWidget {
     required this.style,
     required this.linkColor,
     required this.onLink,
+    required this.onPhoneNumber,
     this.selectable = false,
     this.onDetails,
     this.markedWords,
@@ -26,6 +30,7 @@ class LinkText extends StatefulWidget {
   final TextStyle style;
   final Color linkColor;
   final void Function(String url) onLink;
+  final void Function(String number) onPhoneNumber;
 
   /// Words the person can select (secure chats), not only copy.
   final bool selectable;
@@ -72,25 +77,43 @@ class _LinkTextState extends State<LinkText> {
     _taps.clear();
   }
 
+  /// The links and phone numbers in [text], in order. A tap reads [widget]
+  /// when it happens, so a new onLink needs no rebuild.
+  List<_TapWords> _tapWords(String text) {
+    final links = findLinks(text);
+    final tapWords = [
+      for (final link in links)
+        _TapWords(link.start, link.end, 'Link', () => widget.onLink(link.url)),
+      for (final phone in findPhoneNumbers(text, links))
+        _TapWords(
+          phone.start,
+          phone.end,
+          'Call',
+          () => widget.onPhoneNumber(phone.number),
+        ),
+    ];
+    tapWords.sort((a, b) => a.start.compareTo(b.start));
+    return tapWords;
+  }
+
   /// The words as pieces: plain words, then a link, then plain words...
-  /// A tap reads [widget] when it happens, so a new onLink needs no rebuild.
   TextSpan _pieces() {
     _dropTaps();
     final text = widget.text;
     final pieces = <InlineSpan>[];
     var at = 0;
-    for (final link in findLinks(text)) {
-      if (link.start > at) {
-        pieces.addAll(_plainPieces(text.substring(at, link.start)));
+    for (final tapWords in _tapWords(text)) {
+      if (tapWords.start > at) {
+        pieces.addAll(_plainPieces(text.substring(at, tapWords.start)));
       }
-      final words = text.substring(link.start, link.end);
-      final tap = TapGestureRecognizer()..onTap = () => widget.onLink(link.url);
+      final words = text.substring(tapWords.start, tapWords.end);
+      final tap = TapGestureRecognizer()..onTap = tapWords.onTap;
       _taps.add(tap);
       pieces.add(
         TextSpan(
           text: words,
           recognizer: tap,
-          semanticsLabel: 'Link: $words',
+          semanticsLabel: '${tapWords.label}: $words',
           style: TextStyle(
             color: widget.linkColor,
             decoration: TextDecoration.underline,
@@ -98,7 +121,7 @@ class _LinkTextState extends State<LinkText> {
           ),
         ),
       );
-      at = link.end;
+      at = tapWords.end;
     }
     if (at < text.length) pieces.addAll(_plainPieces(text.substring(at)));
     return TextSpan(style: widget.style, children: pieces);
@@ -167,6 +190,61 @@ class _LinkTextState extends State<LinkText> {
           if (selected != _selected) setState(() => _selected = selected);
         },
         child: Text.rich(_words),
+      ),
+    );
+  }
+}
+
+/// Words in a text that do something when tapped.
+class _TapWords {
+  const _TapWords(this.start, this.end, this.label, this.onTap);
+
+  /// Where they start and end in the text.
+  final int start, end;
+
+  /// What a screen reader says before them.
+  final String label;
+  final VoidCallback onTap;
+}
+
+/// Opens the phone's own call app with [number] filled in. It does not ask
+/// first: the call only starts when the person taps call there.
+Future<void> callPhoneNumber(
+  BuildContext context,
+  TextsApi api,
+  String number,
+) async {
+  final opened = await api.openCallApp(number);
+  if (!opened && context.mounted) {
+    _say(context, 'No app on this phone can make a call.');
+  }
+}
+
+/// The button under a text with a sign-in code. One tap copies the code. It
+/// shows the code, so the person sees what will be copied.
+class CopyCodeButton extends StatelessWidget {
+  const CopyCodeButton({super.key, required this.code});
+  final String code;
+
+  Future<void> _copy(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: code));
+    if (context.mounted) _say(context, 'Code copied.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = KevinColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: OutlinedButton.icon(
+        onPressed: () => _copy(context),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: k.chipInk,
+          side: BorderSide(color: k.peachEdge),
+          minimumSize: const Size(48, 44),
+        ),
+        icon: const Icon(Icons.copy, size: 18),
+        label: Text('Copy $code'),
       ),
     );
   }
