@@ -68,7 +68,7 @@ void main() {
     await tester.tap(find.text('Cy'));
     await tester.pumpAndSettle();
     expect(find.text('Chat archived'), findsNothing);
-    expect(findTooltip('Send'), findsOneWidget);
+    expect(findTooltip('Record a voice message'), findsOneWidget);
   });
 
   testWidgets('swipe a chat to archive it, find it in Archived, and bring '

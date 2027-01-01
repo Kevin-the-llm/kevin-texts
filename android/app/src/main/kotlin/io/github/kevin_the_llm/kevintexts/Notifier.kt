@@ -152,6 +152,10 @@ class Notifier(private val context: Context) {
             cancel(threadId)
             return
         }
+        if (Snoozes(context).isSnoozed(Logic.textKey(threadId))) {
+            cancel(threadId)
+            return
+        }
         if (!allowed()) return
         channel()
         val who = store.who(threadId)
@@ -193,6 +197,7 @@ class Notifier(private val context: Context) {
             .build()
 
         val hide = hideWords()
+        val code = unread.last().code()
         val n = NotificationCompat.Builder(context, if (maySpam) CHANNEL_SPAM else CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_text)
             .setColor(0xFFB5401F.toInt())
@@ -213,10 +218,32 @@ class Notifier(private val context: Context) {
             .setContentIntent(open(threadId))
             .setAutoCancel(true)
             .setOnlyAlertOnce(again != null)
+            .apply {
+                if (code == null) return@apply
+                addAction(copyCode(threadId, code, hide))
+                // Android can add a "Copy" button of its own for a code.
+                setAllowSystemGeneratedContextualActions(false)
+            }
             .addAction(reply)
             .addAction(read)
             .build()
         manager.notify(TAG_THREAD, Logic.notificationId(threadId), n)
+    }
+
+    /**
+     * The button that copies [code]. With [hide] it does not show the code.
+     * A locked phone asks to be unlocked first.
+     */
+    private fun copyCode(threadId: Long, code: String, hide: Boolean): NotificationCompat.Action {
+        val intent = Intent(context, CopyCodeReceiver::class.java)
+            .setData(Uri.parse("kevintexts://thread/$threadId"))
+            .putExtra(CODE, code)
+        val copy = PendingIntent.getBroadcast(context, 0, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val label = if (hide) "Copy code" else "Copy $code"
+        return NotificationCompat.Action.Builder(R.drawable.ic_stat_text, label, copy)
+            .setAuthenticationRequired(true)
+            .build()
     }
 
     private fun nameOf(address: String): String =
@@ -234,6 +261,12 @@ class Notifier(private val context: Context) {
     }
 
     fun cancel(threadId: Long) = manager.cancel(TAG_THREAD, Logic.notificationId(threadId))
+
+    /** Take away the notification of the chat with this archive [key]. */
+    fun cancelChat(key: String) {
+        val threadId = Logic.archivedThread(key)
+        if (threadId != null) cancel(threadId) else cancelSecure(key.removePrefix("s:"))
+    }
 
     /** Tell the person that a text did not go out. */
     fun showFailed(text: Uri) {
@@ -287,6 +320,7 @@ class Notifier(private val context: Context) {
      * there is one, and for a secure chat, from whom.
      */
     fun showSecure(roomId: String, who: String, private: Boolean) {
+        if (Snoozes(context).isSnoozed(Logic.secureKey(roomId))) return
         if (!allowed()) return
         channel()
         val n = NotificationCompat.Builder(context, CHANNEL)
@@ -354,6 +388,7 @@ class Notifier(private val context: Context) {
         const val MARK_READ = "io.github.kevin_the_llm.kevintexts.MARK_READ"
         const val THREAD = "thread"
         const val ADDRESS = "address"
+        const val CODE = "code"
 
         /** A widget also names the chat's phone numbers (ChatWidget.kt). */
         const val NUMBERS = "numbers"

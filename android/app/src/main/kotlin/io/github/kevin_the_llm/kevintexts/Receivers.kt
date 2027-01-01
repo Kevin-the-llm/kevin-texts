@@ -4,12 +4,18 @@ package io.github.kevin_the_llm.kevintexts
 import android.app.Activity
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.IBinder
+import android.os.PersistableBundle
 import android.provider.Telephony
 import android.util.Log
+import android.widget.Toast
 import androidx.core.app.RemoteInput
 import com.klinker.android.send_message.MmsReceivedReceiver
 import java.io.File
@@ -216,6 +222,28 @@ class NotificationActionReceiver : BroadcastReceiver() {
             } finally {
                 pending.finish()
             }
+        }
+    }
+}
+
+/**
+ * The "Copy" button for a sign-in code on a notification. The notification
+ * stays, because the chat can have other unread texts.
+ */
+class CopyCodeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val code = intent.getStringExtra(Notifier.CODE) ?: return
+        val clip = ClipData.newPlainText("Code", code)
+        if (Build.VERSION.SDK_INT >= 33) {
+            // Android then shows dots, not the code, in its "copied" note.
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        // From Android 13 on, the phone itself says that something was copied.
+        if (Build.VERSION.SDK_INT < 33) {
+            Toast.makeText(context, "Code copied.", Toast.LENGTH_SHORT).show()
         }
     }
 }

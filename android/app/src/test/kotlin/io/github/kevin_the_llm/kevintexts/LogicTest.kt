@@ -128,6 +128,13 @@ class LogicTest {
         assertEquals("On my way", Logic.secureSnippet(false, "On my way"))
     }
 
+    @Test fun snoozeCountsUntilItsEnd() {
+        assertFalse(Logic.isSnoozed(null, 1000))
+        assertTrue(Logic.isSnoozed(1001, 1000))
+        assertFalse(Logic.isSnoozed(1000, 1000))
+        assertTrue(Logic.isSnoozed(Snoozes.ALWAYS, 1000))
+    }
+
     @Test fun secureNoticeRules() {
         // The first look after a start only records.
         assertEquals(Logic.Notice.NONE, Logic.secureNotice(null, 3, false))
@@ -230,6 +237,16 @@ class LogicTest {
         assertEquals(Logic.bytesPerPicture(100 * 1024, 1), Logic.bytesPerPicture(0, 1))
         assertEquals(Logic.bytesPerPicture(2 * 1024 * 1024, 1), Logic.bytesPerPicture(Int.MAX_VALUE, 1))
         assertEquals(Logic.bytesPerPicture(total, 1), Logic.bytesPerPicture(total, 0))
+    }
+
+    @Test fun aVoiceMessageFitsInOneText() {
+        val budget = Logic.bytesPerPicture(1024 * 1024, 1)
+        val seconds = Logic.longestVoiceSeconds(budget)
+        assert(seconds > 8 * 60)
+        val amrBytes = seconds * 50 * 32
+        assert(amrBytes < budget)
+        // The smallest limit still leaves room for a short message.
+        assert(Logic.longestVoiceSeconds(Logic.bytesPerPicture(0, 1)) >= 45)
     }
 
     @Test fun twoWaysToWriteOneNumber() {

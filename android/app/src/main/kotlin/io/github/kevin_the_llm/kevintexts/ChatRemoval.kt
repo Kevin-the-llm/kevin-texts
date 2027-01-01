@@ -94,6 +94,7 @@ class ChatRemoval(context: Context) {
         Pins(app).setPinned(Logic.textKey(threadId), false)
         ChatShortcuts(app).remove(threadId)
         Drafts(app).forget(Logic.textKey(threadId))
+        Snoozes(app).set(Logic.textKey(threadId), null)
         AppSettings(app).forgetMemory(threadId)
         Notifier(app).cancel(threadId)
         ChatShortcuts(app).showRecent()

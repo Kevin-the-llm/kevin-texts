@@ -738,7 +738,7 @@ void main() {
     await tester.tap(find.text('Sum up'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(findTooltip('Send'), findsOneWidget);
+    expect(findTooltip('Record a voice message'), findsOneWidget);
   });
 
   testWidgets('the talk with Kevin: words Kevin may have got are not re-sent', (

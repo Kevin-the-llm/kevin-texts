@@ -162,7 +162,7 @@ void main() {
     expect(api.openThread, isNull);
   });
 
-  testWidgets('Send is off with no words, and sends the trimmed words', (
+  testWidgets('no Send with no words, and it sends the trimmed words', (
     tester,
   ) async {
     final api = FakeTexts()
@@ -182,9 +182,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(findTooltip('Send'));
+    await tester.enterText(find.byType(TextField), '   ');
     await tester.pumpAndSettle();
-    expect(api.sent, isEmpty);
+    expect(findTooltip('Send'), findsNothing);
 
     await tester.enterText(find.byType(TextField), '  See you at 7  ');
     await tester.pumpAndSettle();
