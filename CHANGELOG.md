@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.14.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.13.0...v0.14.0) (2027-01-01)
+
+
+### Features
+
+* forward, star, save, delete and select several texts ([#74](https://github.com/Kevin-the-llm/kevin-texts/issues/74)) ([9d1336d](https://github.com/Kevin-the-llm/kevin-texts/commit/9d1336da73da4c884d6c0a4dcf229b4e86c08987))
+* mark chats as unread, and select several chats at once ([#72](https://github.com/Kevin-the-llm/kevin-texts/issues/72)) ([2033bb7](https://github.com/Kevin-the-llm/kevin-texts/commit/2033bb753c76178ff862d9798669488b06fe5084))
+* schedule a text by holding Send ([#73](https://github.com/Kevin-the-llm/kevin-texts/issues/73)) ([0dbef9f](https://github.com/Kevin-the-llm/kevin-texts/commit/0dbef9fd58b91e08b72b05f9f59c192ecd72c1a9))
+* send the debug log to your Kevin server ([#76](https://github.com/Kevin-the-llm/kevin-texts/issues/76)) ([1699221](https://github.com/Kevin-the-llm/kevin-texts/commit/1699221745f863667f90752a86090af600dd32b8))
+
+
+### Bug Fixes
+
+* try again by itself when a picture text does not arrive ([#77](https://github.com/Kevin-the-llm/kevin-texts/issues/77)) ([ca8f859](https://github.com/Kevin-the-llm/kevin-texts/commit/ca8f8594eb057ab77e3e3f26f81208034bf237d5))
+
 ## [0.13.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.12.1...v0.13.0) (2027-01-01)
 
 
