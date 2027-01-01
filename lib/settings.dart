@@ -450,6 +450,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (_) {}
   }
 
+  /// The Kevin server that can take a debug log: the person's own, while they
+  /// are signed in and Kevin is on.
+  Kevin? _kevinForLog() {
+    final kevin = widget.kevin;
+    final isSignedIn = _kevin != null && _kevin != KevinState.signedOut;
+    final isDemo = kevin is KevinWithDemo && kevin.inDemo;
+    final isOff = _set[kevinOffSetting] == 'on';
+    if (!isSignedIn || isDemo || isOff) return null;
+    return kevin;
+  }
+
   Future<void> _kevinSignOut() async {
     setState(() => _isSigningOut = true);
     final isSignedOut = await signOutOfKevin(context, widget.kevin!);
@@ -837,7 +848,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => DebugLogScreen(api: widget.api),
+                builder: (_) =>
+                    DebugLogScreen(api: widget.api, kevin: _kevinForLog()),
               ),
             ),
           ),

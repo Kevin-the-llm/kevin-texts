@@ -1,11 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kevintexts/debug_log.dart';
+import 'package:kevintexts/kevin.dart';
+import 'package:kevintexts/kevin_api.dart';
+import 'package:kevintexts/kevin_demo.dart';
 import 'package:kevintexts/settings.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_texts.dart';
-import 'kevin_screens_test.dart' show app;
+import 'kevin_screens_test.dart' show FakeKevin, app;
 
 const secretWords = 'The door code is 4711';
 
@@ -149,14 +152,13 @@ void main() {
     expect(isHandled, isFalse, reason: 'the error is still printed');
   });
 
-  testWidgets('Settings: the log is shown first, then sent as shown', (
-    tester,
-  ) async {
-    final api = FakeTexts()..debugLogParts = logParts();
+  /// Opens the debug log from Settings and waits until it shows.
+  Future<void> openLog(WidgetTester tester, FakeTexts api, Kevin? kevin) async {
     await tester.pumpWidget(
       app(
         SettingsScreen(
           api: api,
+          kevin: kevin,
           onOwnNumber: () async {},
           onArchived: () {},
           onSpam: () {},
@@ -167,20 +169,69 @@ void main() {
     await tester.scrollUntilVisible(find.byKey(const Key('debug-log')), 200);
     await tester.tap(find.byKey(const Key('debug-log')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('SQLiteException'), findsOneWidget);
-    expect(api.sharedTexts, isEmpty);
+  }
 
-    await tester.tap(find.text('Send'));
+  String shownLog(WidgetTester tester) =>
+      tester.widget<SelectableText>(find.byType(SelectableText)).data!;
+
+  testWidgets('the log is shown first, then sent to Kevin as shown', (
+    tester,
+  ) async {
+    final api = FakeTexts()..debugLogParts = logParts();
+    final kevin = FakeKevin();
+    await openLog(tester, api, kevin);
+    expect(find.textContaining('SQLiteException'), findsOneWidget);
+    expect(kevin.debugLogs, isEmpty);
+
+    await tester.tap(find.text('Send to your Kevin server'));
     await tester.pumpAndSettle();
-    final shown = tester.widget<SelectableText>(find.byType(SelectableText));
-    expect(api.sharedTexts, [shown.data]);
+    expect(kevin.debugLogs, [shownLog(tester)]);
+    expect(api.sharedTexts, isEmpty);
+    expect(find.text('Sent to your Kevin server.'), findsOneWidget);
+  });
+
+  testWidgets('a log that Kevin did not take can still be shared', (
+    tester,
+  ) async {
+    final api = FakeTexts()..debugLogParts = logParts();
+    final kevin = FakeKevin()..failDebugLog = NotHome();
+    await openLog(tester, api, kevin);
+    await tester.tap(find.text('Send to your Kevin server'));
+    await tester.pumpAndSettle();
+    expect(find.text(NotHome().message), findsOneWidget);
+
+    await tester.tap(find.text('Share another way'));
+    await tester.pumpAndSettle();
+    expect(api.sharedTexts, [shownLog(tester)]);
+  });
+
+  testWidgets('with no Kevin server in use, the log is only shared', (
+    tester,
+  ) async {
+    final signedOut = FakeKevin()..now = KevinState.signedOut;
+    final demo = KevinWithDemo(FakeKevin())..startDemo();
+    final turnedOff = FakeTexts()..settings[kevinOffSetting] = 'on';
+    final cases = [
+      (FakeTexts(), null),
+      (FakeTexts(), signedOut),
+      (FakeTexts(), demo),
+      (turnedOff, FakeKevin()),
+    ];
+    for (final (api, kevin) in cases) {
+      await tester.pumpWidget(const SizedBox());
+      await openLog(tester, api, kevin);
+      expect(find.text('Send to your Kevin server'), findsNothing);
+      await tester.tap(find.text('Share'));
+      await tester.pumpAndSettle();
+      expect(api.sharedTexts, [shownLog(tester)]);
+    }
   });
 
   testWidgets('no app to send with: the person is told', (tester) async {
     final api = FakeTexts()..noAppToShare = true;
     await tester.pumpWidget(app(DebugLogScreen(api: api)));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Send'));
+    await tester.tap(find.text('Share'));
     await tester.pumpAndSettle();
     expect(find.text('No app could send the debug log.'), findsOneWidget);
   });
@@ -192,7 +243,7 @@ void main() {
     await tester.pumpWidget(app(DebugLogScreen(api: api)));
     await tester.pumpAndSettle();
     expect(find.text('The debug log could not be read.'), findsOneWidget);
-    final send = tester.widget<FilledButton>(find.byType(FilledButton));
-    expect(send.onPressed, isNull);
+    final share = tester.widget<FilledButton>(find.byType(FilledButton));
+    expect(share.onPressed, isNull);
   });
 }

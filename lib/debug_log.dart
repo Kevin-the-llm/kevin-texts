@@ -1,9 +1,12 @@
 // "Send debug log": recent errors and the phone's state, for finding bugs.
 // It holds no messages, names or phone numbers. The person reads it first and
-// sends it themselves, so nothing leaves the phone without them.
+// sends it themselves, to their Kevin server or with another app, so nothing
+// leaves the phone without them.
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'kevin.dart';
+import 'kevin_api.dart' show KevinError;
 import 'texts.dart';
 
 /// The most lines of code places kept for one error.
@@ -135,8 +138,12 @@ String _time(DateTime time) => time.toString().split('.').first;
 
 /// Shows the debug log, so the person knows what they send.
 class DebugLogScreen extends StatefulWidget {
-  const DebugLogScreen({super.key, required this.api});
+  const DebugLogScreen({super.key, required this.api, this.kevin});
   final TextsApi api;
+
+  /// Where the log can go. Null: the person is not signed in to a Kevin
+  /// server, so they can only share the log.
+  final Kevin? kevin;
 
   @override
   State<DebugLogScreen> createState() => _DebugLogScreenState();
@@ -145,6 +152,7 @@ class DebugLogScreen extends StatefulWidget {
 class _DebugLogScreenState extends State<DebugLogScreen> {
   String? _log;
   bool _couldNotRead = false;
+  bool _isSending = false;
 
   @override
   void initState() {
@@ -161,15 +169,34 @@ class _DebugLogScreenState extends State<DebugLogScreen> {
     }
   }
 
-  Future<void> _send() async {
+  Future<void> _sendToKevin() async {
+    setState(() => _isSending = true);
+    var result = 'Sent to your Kevin server.';
+    try {
+      await widget.kevin!.sendDebugLog(_log!);
+    } on KevinError catch (e) {
+      result = e.message;
+    } catch (_) {
+      result = 'The debug log could not be sent. Try again.';
+    }
+    if (!mounted) return;
+    setState(() => _isSending = false);
+    _say(result);
+  }
+
+  Future<void> _share() async {
     var isSharing = false;
     try {
       isSharing = await widget.api.shareText(_log!);
     } catch (_) {}
     if (isSharing || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('No app could send the debug log.')),
-    );
+    _say('No app could send the debug log.');
+  }
+
+  void _say(String words) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(words)));
   }
 
   Widget _body() {
@@ -183,8 +210,10 @@ class _DebugLogScreenState extends State<DebugLogScreen> {
       children: [
         const Text(
           'This is all that is sent. It has no messages, names or phone '
-          'numbers. You pick the app to send it with.',
+          'numbers.',
         ),
+        if (widget.kevin != null)
+          const Text('Your Kevin server also notes which login sent it.'),
         const SizedBox(height: 16),
         SelectableText(
           log,
@@ -194,6 +223,29 @@ class _DebugLogScreenState extends State<DebugLogScreen> {
     );
   }
 
+  List<Widget> _buttons() {
+    final canShare = _log != null;
+    if (widget.kevin == null) {
+      return [
+        FilledButton(
+          onPressed: canShare ? _share : null,
+          child: const Text('Share'),
+        ),
+      ];
+    }
+    final canSend = canShare && !_isSending;
+    return [
+      FilledButton(
+        onPressed: canSend ? _sendToKevin : null,
+        child: Text(_isSending ? 'Sending' : 'Send to your Kevin server'),
+      ),
+      TextButton(
+        onPressed: canShare ? _share : null,
+        child: const Text('Share another way'),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Debug log')),
@@ -201,9 +253,10 @@ class _DebugLogScreenState extends State<DebugLogScreen> {
     bottomNavigationBar: SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-        child: FilledButton(
-          onPressed: _log == null ? null : _send,
-          child: const Text('Send'),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: _buttons(),
         ),
       ),
     ),

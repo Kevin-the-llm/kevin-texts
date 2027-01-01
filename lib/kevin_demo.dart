@@ -80,6 +80,10 @@ class DemoKevin implements Kevin {
       throw _needsMemory();
 
   @override
+  Future<void> sendDebugLog(String log) async =>
+      throw KevinError(0, 'A debug log needs your own Kevin server.');
+
+  @override
   Future<MapPlace?> peekLink(String url) async => null;
 
   KevinError _needsMemory() =>
@@ -168,6 +172,9 @@ class KevinWithDemo implements Kevin {
   @override
   Future<bool> sendForMemory(Map<String, Object?> item) =>
       _current.sendForMemory(item);
+
+  @override
+  Future<void> sendDebugLog(String log) => _current.sendDebugLog(log);
 
   @override
   Future<MapPlace?> peekLink(String url) => _current.peekLink(url);

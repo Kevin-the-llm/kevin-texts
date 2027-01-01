@@ -117,6 +117,45 @@ void main() {
     }
   });
 
+  test('a debug log goes to the errands server', () async {
+    final api = server.api();
+    await api.sendDebugLog('Errors');
+    expect(server.calls, [
+      'POST errands.example.com /api/debug-logs '
+          '{"app":"Kevin Texts","log":"Errors"}',
+    ]);
+  });
+
+  test('a server that takes no debug logs is told apart from a busy one',
+      () async {
+    final api = server.api();
+    for (final status in [400, 401, 404]) {
+      server.status = status;
+      await expectLater(
+        api.sendDebugLog('Errors'),
+        throwsA(
+          isA<KevinError>().having(
+            (error) => error.message,
+            'message',
+            contains('may need an update'),
+          ),
+        ),
+      );
+    }
+    expect(api.hasLogin, isTrue);
+    server.status = 503;
+    await expectLater(
+      api.sendDebugLog('Errors'),
+      throwsA(
+        isA<KevinError>().having(
+          (error) => error.message,
+          'message',
+          contains('busy'),
+        ),
+      ),
+    );
+  });
+
   test('a "no login" from the inbox does not sign the person out', () async {
     final api = server.api();
     server.status = 401;

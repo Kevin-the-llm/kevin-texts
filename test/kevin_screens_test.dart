@@ -62,6 +62,19 @@ class FakeKevin implements Kevin {
     return true;
   }
 
+  /// The debug logs that went to the home server.
+  final debugLogs = <String>[];
+
+  /// What a debug log fails with, if it does.
+  KevinError? failDebugLog;
+
+  @override
+  Future<void> sendDebugLog(String log) async {
+    final error = failDebugLog;
+    if (error != null) throw error;
+    debugLogs.add(log);
+  }
+
   @override
   Future<MapPlace?> peekLink(String url) async {
     if (now != KevinState.home) throw NotHome();

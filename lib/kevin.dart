@@ -476,6 +476,10 @@ abstract interface class Kevin {
   /// server says that the person turned it off.
   Future<bool> sendForMemory(Map<String, Object?> item);
 
+  /// Gives Kevin's server a debug log that the person read and sent. Not
+  /// Kevin: no model reads it.
+  Future<void> sendDebugLog(String log);
+
   /// The place behind a short Google Maps link, from the server's
   /// link-peek service, with Kevin's login. Not Kevin: no model reads it. Null if
   /// the server found no place.
@@ -850,6 +854,10 @@ class HomeKevin implements Kevin {
   @override
   Future<bool> sendForMemory(Map<String, Object?> item) =>
       _guard((api) => api.sendForMemory(item));
+
+  @override
+  Future<void> sendDebugLog(String log) =>
+      _guard((api) => api.sendDebugLog(log));
 
   @override
   Future<MapPlace?> peekLink(String url) => _guard((api) => api.peekLink(url));
