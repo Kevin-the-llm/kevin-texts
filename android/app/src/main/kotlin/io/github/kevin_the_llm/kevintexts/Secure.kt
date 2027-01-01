@@ -139,6 +139,7 @@ object Secure {
         SealedFile(context, "mls").write(null)
         SecureChats(context).wipe()
         Pins(context).dropSecure()
+        ChatColors(context).dropSecure()
         Drafts(context).forgetSecure()
         // A new login may be another relay, or a fresh inbox numbered from 1.
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("after").apply()

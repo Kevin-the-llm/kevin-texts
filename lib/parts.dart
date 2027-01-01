@@ -1,6 +1,7 @@
 // Small parts that more than one screen uses.
 import 'package:material_ui/material_ui.dart';
 
+import 'chat_colors.dart';
 import 'look.dart';
 import 'spam.dart';
 
@@ -34,34 +35,53 @@ Color quietCountColor(BuildContext context) =>
     : KevinColors.of(context).peach;
 
 /// The round picture of a person or a group: letters on a soft colour. The
-/// colour comes from [seed] (the phone number), so it stays the same.
+/// colour comes from [seed] (the phone number), so it stays the same, unless
+/// the person picked one for the chat.
 class Avatar extends StatelessWidget {
   const Avatar({
     super.key,
     required this.name,
     required this.seed,
     this.size = 48,
+    this.chatKey,
   });
   final String name, seed;
+
+  /// The chat's key (see archiveKey), for its picked color. Null: this is a
+  /// person, not a chat.
+  final String? chatKey;
   final double size;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: chatColors,
+    builder: (_, colors, _) {
+      final picked = colors[chatKey];
+      if (picked != null) return _circle(picked.deep, Colors.white);
+      final (background, letters) = _seedColors();
+      return _circle(background, letters);
+    },
+  );
+
+  (Color, Color) _seedColors() {
     var sum = 0;
     for (final c in seed.codeUnits) {
       sum = (sum + c) % 9973;
     }
-    final (bg, fg) = _tags[sum % _tags.length];
+    return _tags[sum % _tags.length];
+  }
+
+  Widget _circle(Color background, Color letters) {
     return ExcludeSemantics(
       child: Container(
         width: size,
         height: size,
         alignment: Alignment.center,
-        decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+        decoration: BoxDecoration(color: background, shape: BoxShape.circle),
         child: Text(
           initials(name),
           style: TextStyle(
-            color: fg,
+            color: letters,
             fontWeight: FontWeight.w800,
             fontSize: size * 0.38,
           ),
@@ -81,6 +101,7 @@ class RoundButton extends StatelessWidget {
     this.onHold,
     this.holdHint,
     this.filled = false,
+    this.fill,
   });
   final IconData icon;
   final String label;
@@ -92,10 +113,14 @@ class RoundButton extends StatelessWidget {
   final String? holdHint;
   final bool filled;
 
+  /// The colour of a [filled] button, with white on it. Null: the app's own.
+  final Color? fill;
+
   @override
   Widget build(BuildContext context) {
     final k = KevinColors.of(context);
     final off = onTap == null;
+    final fillNow = off ? k.edge : fill ?? k.coralDeep;
     return Semantics(
       button: true,
       enabled: !off,
@@ -107,7 +132,7 @@ class RoundButton extends StatelessWidget {
         triggerMode: onHold == null ? null : TooltipTriggerMode.manual,
         excludeFromSemantics: true,
         child: Material(
-          color: filled ? (off ? k.edge : k.coralDeep) : k.card,
+          color: filled ? fillNow : k.card,
           shape: CircleBorder(
             side: filled ? BorderSide.none : BorderSide(color: k.edge),
           ),

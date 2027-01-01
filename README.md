@@ -49,6 +49,10 @@ for reading, changing and building the app and its servers.
 - **Group names.** In a group text, tap the three dots, then Group details,
   to give the group a name. It stays on this phone and only you see it. A
   group's notification has the group as its title and says who wrote.
+- **Chat colors.** In a chat, tap the three dots, then Change color. Your
+  texts, the Send button and the chat's round picture take the color, also on
+  the widget and in the share menu. It stays on this phone. A private chat
+  stays dark, so it never looks like another kind of chat.
 - **Calls.** In a plain text chat with one person, the phone button at the
   top opens the phone's own call app with the number filled in. The call
   starts when you tap call there.
