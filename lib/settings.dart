@@ -501,6 +501,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _look();
   }
 
+  Future<void> _openBubbleSettings() async {
+    var opened = false;
+    try {
+      opened = await widget.api.openBubbleSettings();
+    } catch (_) {}
+    if (!opened) _say('This phone has no chat bubbles. They need Android 11.');
+  }
+
   Future<void> _makeDefault() async {
     try {
       await widget.api.requestDefault();
@@ -757,6 +765,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
             'A text notification says who wrote, not the words.',
             isOn: (v) => v == 'hide',
             store: (on) => on ? 'hide' : null,
+          ),
+          ListTile(
+            leading: const Icon(Icons.bubble_chart_outlined),
+            title: const Text('Chat bubbles'),
+            subtitle: Text(
+              _set[lockWordsSetting] == 'hide'
+                  ? 'Off while words are hidden in notifications.'
+                  : 'Chats that float over other apps. Choose which ones.',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _openBubbleSettings,
           ),
           _switch(
             deliverySetting,

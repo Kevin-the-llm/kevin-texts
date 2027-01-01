@@ -257,6 +257,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     wasThere
                 }
             }
+            "openBubbleSettings" -> result.success(openBubbleSettings())
             "maySendOnTime" -> result.success(ScheduledSender(activity).mayBeExact())
             "askToSendOnTime" -> result.success(askToSendOnTime())
             "pickPicture" -> pickPicture(result)
@@ -349,7 +350,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()
                 background(result) {
                     TextStore(activity).markThreadRead(thread)
-                    Notifier(activity).cancel(thread)
+                    Notifier(activity).seen(thread)
                     true
                 }
             }
@@ -411,7 +412,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             "setOpenThread" -> {
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()
                 Notifier.openThread.set(this, thread)
-                if (thread >= 0) Notifier(activity).cancel(thread)
+                if (thread >= 0) Notifier(activity).seen(thread)
                 result.success(null)
             }
             "unlock" -> unlock(result)
@@ -658,6 +659,22 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         if (Build.VERSION.SDK_INT < 31) return false
         val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
             Uri.fromParts("package", activity.packageName, null))
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            false
+        }
+    }
+
+    /**
+     * Open the phone's own page that says which chats may float in a bubble.
+     * False if the phone has none (before Android 11).
+     */
+    private fun openBubbleSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
         return try {
             activity.startActivity(intent)
             true

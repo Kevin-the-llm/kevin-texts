@@ -1171,6 +1171,8 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
     expect(find.text('1 number'), findsOneWidget);
     await tester.tap(row);
     await tester.pumpAndSettle();

@@ -684,6 +684,10 @@ abstract interface class TextsApi {
   /// starts the call there. False if the phone has no call app.
   Future<bool> openCallApp(String number);
 
+  /// Open the phone's page that says which chats may float in a bubble.
+  /// False if the phone has none (before Android 11).
+  Future<bool> openBubbleSettings();
+
   /// The name the person gave a chat, or null. Groups and chats with one
   /// person alike.
   Future<String?> groupName(int threadId);
@@ -1103,6 +1107,10 @@ class Texts implements TextsApi {
       return false;
     }
   }
+
+  @override
+  Future<bool> openBubbleSettings() async =>
+      await _methods.invokeMethod<bool>('openBubbleSettings') ?? false;
 
   @override
   Future<bool> openCallApp(String number) async {
