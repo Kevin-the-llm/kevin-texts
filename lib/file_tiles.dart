@@ -220,8 +220,9 @@ class _OpenableFileState extends State<_OpenableFile> {
 
   String _title() {
     if (_names.length == 1) return _names.first;
-    if (_names.length > 1)
+    if (_names.length > 1) {
       return '${_names.first} and ${_names.length - 1} more';
+    }
     if (widget.part.isContactCard) return 'Contact card';
     return widget.part.name.isEmpty ? 'File' : widget.part.name;
   }
