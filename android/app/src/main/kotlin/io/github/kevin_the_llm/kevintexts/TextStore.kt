@@ -32,6 +32,10 @@ data class StoredText(
     /** A picture text's size in bytes; 0 if the phone does not know. */
     val size: Long = 0,
 ) {
+    /** The sign-in code in a text that came in, or null. */
+    fun code(): String? =
+        if (type == Telephony.Sms.MESSAGE_TYPE_INBOX) VerificationCode.find(body) else null
+
     /** The words for a notification or the chat list. */
     fun preview(): String = when {
         body.isNotBlank() -> body
@@ -862,6 +866,7 @@ class TextStore(private val context: Context) {
             "thread" to t.threadId,
             "address" to t.address,
             "body" to t.body,
+            "code" to t.code(),
             "date" to t.date,
             "sentDate" to t.sentDate,
             "size" to t.size,

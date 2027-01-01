@@ -1603,6 +1603,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           onRetry: () => _retry(t),
                           onLink: (url) =>
                               askToOpenLink(context, widget.api, url),
+                          onPhoneNumber: (number) =>
+                              callPhoneNumber(context, widget.api, number),
                           kevin: widget.kevin,
                           mayLookUp: _mayLookUp(t, newestMine),
                           markedWords: found?.words,
@@ -1831,6 +1833,7 @@ class _Bubble extends StatelessWidget {
     this.onTap,
     this.isStarred = false,
     required this.onLink,
+    required this.onPhoneNumber,
     required this.kevin,
     required this.mayLookUp,
     this.markedWords,
@@ -1851,6 +1854,9 @@ class _Bubble extends StatelessWidget {
 
   /// A tap on a link in the words.
   final void Function(String url) onLink;
+
+  /// A tap on a phone number in the words.
+  final void Function(String number) onPhoneNumber;
 
   /// For the place card of a short map link (see [MapCard]).
   final Kevin? kevin;
@@ -1927,6 +1933,7 @@ class _Bubble extends StatelessWidget {
       style: style,
       linkColor: k.chipInk,
       onLink: onLink,
+      onPhoneNumber: onPhoneNumber,
       markedWords: markedWords,
     );
   }
@@ -2054,6 +2061,12 @@ class _Bubble extends StatelessWidget {
                       borderRadius: shape,
                     ),
                     child: _words(k, words),
+                  ),
+                if (text.code case final code?)
+                  // As for the map card: a tap may pick this text instead.
+                  IgnorePointer(
+                    ignoring: onTap != null,
+                    child: CopyCodeButton(code: code),
                   ),
                 if (mapLink != null)
                   // It stays while texts are picked, so the chat does not

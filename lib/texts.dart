@@ -324,6 +324,7 @@ class TextMessage {
     this.parts = const [],
     this.sentDate,
     this.size = 0,
+    this.code,
   });
 
   final int id, threadId;
@@ -355,6 +356,9 @@ class TextMessage {
   /// A picture text's size in bytes; 0 if the phone does not know.
   final int size;
 
+  /// The sign-in code in a text that came in (VerificationCode.kt), or null.
+  final String? code;
+
   /// One name for this text in a list, different for a plain text and a
   /// picture text with the same [id].
   String get key => '${mms ? 'm' : 's'}$id';
@@ -384,6 +388,7 @@ class TextMessage {
         ? DateTime.fromMillisecondsSinceEpoch(_int(m['sentDate']))
         : null,
     size: _int(m['size']),
+    code: m['code'] is String ? m['code'] as String : null,
   );
 }
 

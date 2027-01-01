@@ -1234,6 +1234,7 @@ class _SecureBubble extends StatelessWidget {
       selectable: true,
       onDetails: onDetails,
       onLink: (url) => askToOpenLink(context, texts, url),
+      onPhoneNumber: (number) => callPhoneNumber(context, texts, number),
       markedWords: markedWords,
     );
   }

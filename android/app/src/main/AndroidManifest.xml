@@ -260,6 +260,7 @@
         <receiver android:name=".SentReceiver" android:exported="false"/>
         <receiver android:name=".DeliveredReceiver" android:exported="false"/>
         <receiver android:name=".NotificationActionReceiver" android:exported="false"/>
+        <receiver android:name=".CopyCodeReceiver" android:exported="false"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
