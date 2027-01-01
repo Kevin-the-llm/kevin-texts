@@ -109,6 +109,13 @@ class ShareIn(private val context: Context) {
     /** Up to five pictures, each made small enough to send. */
     private fun addPictures(links: List<Uri>, budget: Int, keep: (Attachment) -> Int, found: Found) {
         val reader = Pictures(context)
+        // A GIF fills a text, so it moves only when it is the one thing shared.
+        // Flutter makes it fit.
+        val gif = if (links.size == 1) readGif(reader, links.first()) else null
+        if (gif != null) {
+            found.items.add(mapOf("gif" to gif))
+            return
+        }
         for (uri in links) {
             if (found.items.size >= Logic.MAX_SHARED_PICTURES) {
                 found.more++
@@ -119,14 +126,21 @@ class ShareIn(private val context: Context) {
         }
     }
 
+    private fun readGif(reader: Pictures, uri: Uri): ByteArray? = try {
+        reader.gif(uri)
+    } catch (e: Exception) {
+        Log.w(Sender.TAG, "a shared GIF failed: " + e.javaClass.simpleName)
+        null
+    }
+
     /** One picture, ready to send, and a little copy for the screen. Null if it can't be read. */
     private fun picture(
         reader: Pictures, uri: Uri, budget: Int, keep: (Attachment) -> Int,
     ): Map<String, Any?>? = try {
-        val bytes = reader.forSending(uri, budget)
-        val small = if (bytes == null) null else reader.small(uri, 320, 80)
-        if (bytes == null || small == null) null
-        else mapOf("token" to keep(Attachment(bytes, Attachment.PICTURE)), "small" to small)
+        val picture = reader.forSending(uri, budget)
+        val small = if (picture == null) null else reader.small(uri, 320, 80)
+        if (picture == null || small == null) null
+        else mapOf("token" to keep(picture), "small" to small)
     } catch (e: Exception) {
         // A file that is gone, or that is not a picture after all.
         Log.w(Sender.TAG, "a shared picture failed: " + e.javaClass.simpleName)

@@ -101,6 +101,12 @@ for reading, changing and building the app and its servers.
   from a notification. A chat with no choice uses the SIM in the phone's
   settings. If a scheduled text's SIM is not in the phone at its time, the text
   does not go out by itself, and the app tells you.
+- **GIFs and stickers.** Tap the GIF or sticker button of your keyboard (Gboard
+  and others have them) and pick one: it goes in the text, and nothing goes out
+  until you tap Send. A GIF from the picture button, the share menu or a
+  forward moves too. A GIF goes in a text on its own. One that is too big for a
+  text is made smaller on the phone. The app itself asks no GIF service for
+  anything. Secure chats can't send them yet.
 - **Voice messages.** While the text box is empty, a microphone is where Send
   is. Tap it, talk, and tap stop. Listen to the message first if you like,
   add words, then tap Send. The phone asks to use the microphone the first

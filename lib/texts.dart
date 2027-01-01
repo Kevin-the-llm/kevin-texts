@@ -4,6 +4,8 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import 'moving_picture.dart';
+
 /// What the app may do on this phone right now.
 class TextsStatus {
   const TextsStatus({
@@ -182,24 +184,41 @@ class SoundState {
 /// phone keeps the file itself under [token]; [small] is a little picture of
 /// it for the screen.
 class Picked {
-  const Picked(this.token, this.small, {this.video = false})
-    : voiceLength = null;
+  const Picked(
+    this.token,
+    this.small, {
+    this.video = false,
+    this.gif = false,
+  }) : voiceLength = null;
 
   /// A voice message. It has no little picture.
   Picked.voice(this.token, Duration length)
     : small = Uint8List(0),
       video = false,
+      gif = false,
       voiceLength = length;
   final int token;
   final Uint8List small;
   final bool video;
 
+  /// A GIF that moves, or a sticker that does.
+  final bool gif;
+
   /// How long the voice message is. Null for a picture or a video.
   final Duration? voiceLength;
   bool get isVoice => voiceLength != null;
 
-  /// A video or a voice message can fill a whole text: it goes on its own.
-  bool get goesAlone => video || isVoice;
+  /// A video, a GIF or a voice message can fill a whole text: it goes on its
+  /// own.
+  bool get goesAlone => video || gif || isVoice;
+
+  /// What it is, for the person.
+  String get kind {
+    if (isVoice) return 'voice message';
+    if (video) return 'video';
+    if (gif) return 'GIF';
+    return 'picture';
+  }
 }
 
 /// The person did not let the app use the microphone.
@@ -361,7 +380,7 @@ final openDrafts = <String, UnsentDraft Function()>{};
 }
 
 /// True if [next] can go in one text with [chosen]: at most five pictures,
-/// or one video or voice message on its own.
+/// or one video, GIF or voice message on its own.
 bool fitsWith(List<Picked> chosen, Picked next) {
   if (chosen.isEmpty) return true;
   if (next.goesAlone || chosen.any((p) => p.goesAlone)) return false;
@@ -568,7 +587,14 @@ Launch _shareFromMap(Map<Object?, Object?> m) {
       if (p is! Map) continue;
       final token = p['token'], small = p['small'];
       if (token is int && small is Uint8List) {
-        pictures.add(Picked(token, small, video: p['video'] == true));
+        pictures.add(
+          Picked(
+            token,
+            small,
+            video: p['video'] == true,
+            gif: p['movingGif'] == true,
+          ),
+        );
       }
     }
   }
@@ -855,6 +881,10 @@ abstract interface class TextsApi {
   /// can't fit even then throws [VideoTooLong].
   Future<Picked?> pickPicture();
 
+  /// Make a picture ready to send: a GIF or a sticker from the keyboard. Null
+  /// if the phone can't use it.
+  Future<Picked?> insertPicture(Uint8List bytes);
+
   /// Forget a chosen picture that will not be sent.
   Future<void> dropPicture(int token);
 
@@ -952,9 +982,13 @@ class Texts implements TextsApi {
       await _methods.invokeMethod<bool>('requestPermissions') ?? false;
 
   @override
-  Future<Launch?> takeLaunch() async => Launch.fromMap(
-    await _methods.invokeMapMethod<Object?, Object?>('takeLaunch'),
-  );
+  Future<Launch?> takeLaunch() async {
+    final launch = await _methods.invokeMapMethod<Object?, Object?>(
+      'takeLaunch',
+    );
+    if (launch == null) return null;
+    return Launch.fromMap(await _withGifsReady(launch));
+  }
 
   @override
   Future<List<ChatThread>> threads({int? limit}) async => [
@@ -1433,7 +1467,7 @@ class Texts implements TextsApi {
       'forwardMedia',
       {'pictures': pictures, 'videos': videos},
     );
-    return _shareFromMap(ready ?? const {});
+    return _shareFromMap(await _withGifsReady(ready ?? const {}));
   }
 
   @override
@@ -1444,10 +1478,57 @@ class Texts implements TextsApi {
   @override
   Future<Picked?> pickPicture() async {
     final m = await _methods.invokeMapMethod<Object?, Object?>('pickPicture');
+    final gif = m?['gif'];
+    if (gif is Uint8List) return insertPicture(gif);
     final token = m?['token'], small = m?['small'];
     if (m?['tooLong'] == true) throw VideoTooLong(_int(m?['seconds']));
     if (token is! int || small is! Uint8List) return null;
     return Picked(token, small, video: m?['video'] == true);
+  }
+
+  @override
+  Future<Picked?> insertPicture(Uint8List bytes) async {
+    final limit = await _methods.invokeMethod<int>('pictureLimit') ?? 0;
+    final gif = await movingGif(bytes, limit);
+    if (gif != null) {
+      final token = await _methods.invokeMethod<int>('keepGif', {'bytes': gif});
+      return token == null ? null : Picked(token, gif, gif: true);
+    }
+    final still = await _methods.invokeMapMethod<Object?, Object?>(
+      'keepPicture',
+      {'bytes': bytes},
+    );
+    final token = still?['token'], small = still?['small'];
+    if (token is! int || small is! Uint8List) return null;
+    return Picked(token, small);
+  }
+
+  /// A share or a forward from the phone, with its GIF made ready to send.
+  Future<Map<Object?, Object?>> _withGifsReady(
+    Map<Object?, Object?> share,
+  ) async {
+    final items = share['pictures'];
+    if (items is! List) return share;
+    final ready = <Object?>[];
+    var failed = _int(share['failed']);
+    for (final item in items) {
+      final gif = item is Map ? item['gif'] : null;
+      if (gif is! Uint8List) {
+        ready.add(item);
+        continue;
+      }
+      final picked = await insertPicture(gif).catchError((_) => null);
+      if (picked == null) {
+        failed++;
+        continue;
+      }
+      ready.add({
+        'token': picked.token,
+        'small': picked.small,
+        'movingGif': picked.gif,
+      });
+    }
+    return {...share, 'pictures': ready, 'failed': failed};
   }
 
   @override

@@ -300,6 +300,16 @@ object Logic {
     /** A picture is made this small before it is sent. Phone companies refuse big ones. */
     const val MMS_MAX_SIDE = 1600
 
+    /**
+     * A tiny GIF can claim a giant size, and showing it would fill the memory.
+     * A GIF with a longer side shows as a still picture (lib/moving_picture.dart
+     * has the same limit).
+     */
+    const val GIF_MAX_SIDE = 1600
+
+    /** A GIF file bigger than this is not read whole: it becomes a still picture. */
+    const val GIF_MAX_BYTES = 15 * 1024 * 1024
+
     /** The size of a whole picture text, if the phone company names no limit. */
     const val MMS_TOTAL_BYTES = 1024 * 1024
 
@@ -712,6 +722,19 @@ object Logic {
         val base = safe.ifBlank { "file_$partId" }
         if ('.' in base || extension == null) return base
         return "$base.$extension"
+    }
+
+    /** The end of the file name of a picture to send. */
+    fun pictureExtension(mimeType: String): String = when (mimeType) {
+        Attachment.GIF -> "gif"
+        Attachment.PNG -> "png"
+        else -> "jpg"
+    }
+
+    /** True if [bytes] are a GIF. A file's own start tells more than its name. */
+    fun isGif(bytes: ByteArray): Boolean {
+        val mark = "GIF8".toByteArray(Charsets.US_ASCII)
+        return bytes.size > mark.size && bytes.copyOf(mark.size).contentEquals(mark)
     }
 
     /** What a shared file is, from its type. */
