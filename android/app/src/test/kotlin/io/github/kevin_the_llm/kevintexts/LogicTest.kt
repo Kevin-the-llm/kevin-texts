@@ -41,6 +41,25 @@ class LogicTest {
         assertTrue(Logic.canFetchMms(0, 0, now))
     }
 
+    @Test fun aFailedFetchIsTriedAgainAFewTimesOnly() {
+        assertEquals(2 * 60_000L, Logic.fetchRetryWait(0))
+        assertEquals(60 * 60_000L, Logic.fetchRetryWait(2))
+        assertNull(Logic.fetchRetryWait(3))
+    }
+
+    @Test fun aFailedFetchSaysWhyAndWhatToDo() {
+        // Android's numbers: 8 is no data network, 11 is data turned off.
+        assertEquals("no data network, code 8, HTTP 0", Logic.fetchProblem(8, 0))
+        assertTrue(Logic.fetchAdvice(8, 0).startsWith("Mobile data is off"))
+        assertTrue(Logic.fetchAdvice(11, 0).startsWith("Mobile data is off"))
+        assertTrue(Logic.fetchAdvice(2, 0).contains("APN"))
+        assertTrue(Logic.fetchAdvice(4, 404).contains("does not have it"))
+        assertEquals(Logic.FETCH_ADVICE, Logic.fetchAdvice(4, 500))
+        // The reason must pass the error history's filter unchanged.
+        val problem = Logic.fetchProblem(4, 404)
+        assertEquals(problem, Logic.spamLogWords(problem))
+    }
+
     @Test fun aNoticeWhosePictureIsSavedIsNotFetchedAgain() {
         val saved = listOf(Logic.SavedKey("T1", "http://mmsc/a", savedSec = 2000, sub = 1))
         // Saved after the notice came, by id or by address.

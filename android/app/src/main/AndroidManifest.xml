@@ -159,6 +159,13 @@
             android:name=".MmsDownloaded"
             android:exported="false"
             android:taskAffinity="com.klinker.android.messaging.MMS_RECEIVED"/>
+        <!-- The app's own second try for a picture text (PictureFetch.kt).
+             For this app only. -->
+        <receiver android:name=".PictureFetched" android:exported="false"/>
+        <service
+            android:name=".PictureRetryJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
         <receiver
             android:name=".MmsSent"
             android:exported="false"

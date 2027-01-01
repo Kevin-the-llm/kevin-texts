@@ -147,7 +147,7 @@ class Sender(private val context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    private fun manager(subId: Int): SmsManager {
+    fun manager(subId: Int): SmsManager {
         if (Build.VERSION.SDK_INT >= 31) {
             val m = context.getSystemService(SmsManager::class.java)
             return if (subId >= 0) m.createForSubscriptionId(subId) else m
