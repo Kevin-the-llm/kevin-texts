@@ -424,6 +424,15 @@ object Logic {
         return (room / maxOf(1, count)).toInt()
     }
 
+    /** The best quality of AMR, the one sound format every MMS phone must play. */
+    const val VOICE_BITRATE = 12_200
+
+    /** One second of it in the file: 50 frames of 32 bytes, and some room. */
+    private const val VOICE_BYTES_PER_SECOND = 1_700
+
+    /** The longest voice message that fits in [maxBytes], in seconds. */
+    fun longestVoiceSeconds(maxBytes: Int): Int = maxBytes / VOICE_BYTES_PER_SECOND
+
     /**
      * True if two written phone numbers are the same phone. "+1 555 010 0100"
      * and "5550100100" are: one may have the country code and one not.
@@ -689,15 +698,6 @@ object Logic {
         Attachment.GIF -> "gif"
         Attachment.PNG -> "png"
         else -> "jpg"
-    }
-
-    /**
-     * The type of each file of a scheduled text. Versions up to 0.14 saved
-     * only if each one was a video ([videos]), and no [types].
-     */
-    fun scheduledTypes(types: List<String>?, videos: List<Boolean>): List<String> {
-        if (types != null) return types
-        return videos.map { isVideo -> if (isVideo) Attachment.MP4 else Attachment.JPEG }
     }
 
     /** True if [bytes] are a GIF. A file's own start tells more than its name. */

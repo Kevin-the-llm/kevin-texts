@@ -232,6 +232,16 @@ class LogicTest {
         assertEquals(Logic.bytesPerPicture(total, 1), Logic.bytesPerPicture(total, 0))
     }
 
+    @Test fun aVoiceMessageFitsInOneText() {
+        val budget = Logic.bytesPerPicture(1024 * 1024, 1)
+        val seconds = Logic.longestVoiceSeconds(budget)
+        assert(seconds > 8 * 60)
+        val amrBytes = seconds * 50 * 32
+        assert(amrBytes < budget)
+        // The smallest limit still leaves room for a short message.
+        assert(Logic.longestVoiceSeconds(Logic.bytesPerPicture(0, 1)) >= 45)
+    }
+
     @Test fun twoWaysToWriteOneNumber() {
         assert(Logic.sameNumber("+1 555 010 0123", "5550100123"))
         assert(Logic.sameNumber("(555) 010-0123", "555-010-0123"))
@@ -487,14 +497,6 @@ class LogicTest {
         assertEquals("gif", Logic.pictureExtension("image/gif"))
         assertEquals("png", Logic.pictureExtension("image/png"))
         assertEquals("jpg", Logic.pictureExtension("image/jpeg"))
-    }
-
-    @Test fun aTextScheduledByAnOlderVersionKeepsItsFiles() {
-        assertEquals(listOf("image/gif"), Logic.scheduledTypes(listOf("image/gif"), emptyList()))
-        assertEquals(
-            listOf("image/jpeg", "video/mp4"),
-            Logic.scheduledTypes(null, listOf(false, true)),
-        )
     }
 
     @Test fun aTextsKeyGivesItsIdOnlyForItsKind() {

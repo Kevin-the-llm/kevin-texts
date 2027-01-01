@@ -93,12 +93,17 @@ class Sender(private val context: Context) {
             val message = Message(body, to.toTypedArray())
             // All the pictures must fit in ONE text. The limit is for the
             // whole text, so more pictures means each one gets smaller.
-            // A video or a GIF was made to fit when it was picked, and goes alone.
+            // A video, a GIF or a voice message was made to fit, and goes alone.
             val each = Logic.bytesPerPicture(maxTextBytes(), pictures.size)
             val shrinker = Pictures(context)
             pictures.forEachIndexed { i, attachment ->
                 if (attachment.isVideo) {
                     val name = "video_" + (i + 1) + ".mp4"
+                    message.addMedia(attachment.bytes, attachment.mimeType, name, name)
+                    return@forEachIndexed
+                }
+                if (attachment.isVoice) {
+                    val name = "voice_" + (i + 1) + ".amr"
                     message.addMedia(attachment.bytes, attachment.mimeType, name, name)
                     return@forEachIndexed
                 }
@@ -232,14 +237,20 @@ class SentReceiver : BroadcastReceiver() {
     }
 }
 
-/** A picture (JPEG, PNG or GIF) or a video (MP4) that is ready to send. */
+/** A picture (JPEG, PNG or GIF), a video or a voice message that is ready to send. */
 class Attachment(val bytes: ByteArray, val mimeType: String) {
     val isVideo get() = mimeType.startsWith("video/")
+    val isVoice get() = mimeType.startsWith("audio/")
+    val isGif get() = mimeType == GIF
+
+    /** A video, a GIF or a voice message can fill a whole text, so it goes on its own. */
+    val goesAlone get() = isVideo || isVoice || isGif
 
     companion object {
-        const val JPEG = "image/jpeg"
+        const val PICTURE = "image/jpeg"
         const val PNG = "image/png"
         const val GIF = "image/gif"
-        const val MP4 = "video/mp4"
+        const val VIDEO = "video/mp4"
+        const val VOICE = "audio/amr"
     }
 }

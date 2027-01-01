@@ -19,10 +19,7 @@ data class ScheduledText(
      * middle of it. It never goes out again by itself: it could go out twice.
      */
     val mayHaveFailed: Boolean = false,
-) {
-    val videos get() = attachmentTypes.count { it == Attachment.MP4 }
-    val pictures get() = attachmentTypes.size - videos
-}
+)
 
 /**
  * The texts that wait for their time, sealed on this phone (see [SealedFile]).
@@ -93,12 +90,12 @@ class ScheduledTexts(context: Context) {
         return if (isSameChat) text.threadId else store.threadIdFor(people)
     }
 
-    /** The pictures or the video of [text]. Null if one of them can't be read. */
+    /** The pictures, the video or the voice message of [text]. Null if one of them can't be read. */
     fun attachments(text: ScheduledText): List<Attachment>? {
         val attachments = ArrayList<Attachment>()
-        text.attachmentTypes.forEachIndexed { i, mimeType ->
+        text.attachmentTypes.forEachIndexed { i, type ->
             val bytes = attachmentFile(text.id, i).read() ?: return null
-            attachments.add(Attachment(bytes, mimeType))
+            attachments.add(Attachment(bytes, type))
         }
         return attachments
     }
@@ -123,20 +120,25 @@ class ScheduledTexts(context: Context) {
 
     private fun fromJson(json: JSONObject): ScheduledText {
         val addresses = json.getJSONArray("addresses")
-        val types = json.optJSONArray("types")
-        val videos = json.optJSONArray("videos") ?: JSONArray()
         return ScheduledText(
             id = json.getLong("id"),
             threadId = json.getLong("thread"),
             addresses = List(addresses.length()) { addresses.getString(it) },
             body = json.getString("body"),
             sendAt = json.getLong("sendAt"),
-            attachmentTypes = Logic.scheduledTypes(
-                types?.let { list -> List(list.length()) { list.getString(it) } },
-                List(videos.length()) { videos.getBoolean(it) },
-            ),
+            attachmentTypes = typesFrom(json),
             mayHaveFailed = json.getBoolean("mayHaveFailed"),
         )
+    }
+
+    private fun typesFrom(json: JSONObject): List<String> {
+        val types = json.optJSONArray("types")
+        if (types != null) return List(types.length()) { types.getString(it) }
+        // Saved by version 0.14.0, which only knew pictures and videos.
+        val videos = json.getJSONArray("videos")
+        return List(videos.length()) { i ->
+            if (videos.getBoolean(i)) Attachment.VIDEO else Attachment.PICTURE
+        }
     }
 
     companion object {

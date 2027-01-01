@@ -92,7 +92,7 @@ class Pictures(private val context: Context) {
             }
         }
         val bytes = squeeze(bitmap, maxBytes) ?: return null
-        return Attachment(bytes, Attachment.JPEG)
+        return Attachment(bytes, Attachment.PICTURE)
     }
 
     /** Many opaque files only say that they can be see-through, so look. */
