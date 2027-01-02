@@ -1884,51 +1884,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   onDrop: () => _drop(voice),
                 )
               else if (_picked.isNotEmpty)
-                SizedBox(
-                  height: 92,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-                    children: [
-                      for (final p in _picked)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Stack(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(16),
-                                child: Image.memory(
-                                  p.small,
-                                  width: 84,
-                                  height: 84,
-                                  fit: BoxFit.cover,
-                                  semanticLabel: 'A ${p.kind} to send',
-                                ),
-                              ),
-                              if (p.video)
-                                const Positioned.fill(
-                                  child: _PlayMark(size: 32),
-                                ),
-                              Positioned(
-                                right: 0,
-                                top: 0,
-                                child: IconButton(
-                                  onPressed: () => _drop(p),
-                                  tooltip: 'Take this ${p.kind} out',
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: k.ink,
-                                    foregroundColor: k.bg,
-                                    minimumSize: const Size(44, 44),
-                                  ),
-                                  icon: const Icon(Icons.close, size: 18),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+                PickedRow(picked: _picked, onDrop: _drop),
               if (longestRecording != null)
                 RecordingBar(
                   api: widget.api,
@@ -2568,6 +2524,64 @@ class _PartPictureState extends State<PartPicture> {
         ),
       );
     }
+  }
+}
+
+/// The pictures and videos that wait above the text box, each with a button
+/// to take it out.
+class PickedRow extends StatelessWidget {
+  const PickedRow({super.key, required this.picked, required this.onDrop});
+  final List<Picked> picked;
+  final void Function(Picked) onDrop;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = KevinColors.of(context);
+    return SizedBox(
+      height: 92,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+        children: [
+          for (final p in picked)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Image.memory(
+                      p.small,
+                      width: 84,
+                      height: 84,
+                      fit: BoxFit.cover,
+                      semanticLabel: 'A ${p.kind} to send',
+                    ),
+                  ),
+                  if (p.video)
+                    const Positioned.fill(
+                      child: _PlayMark(size: 32),
+                    ),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: IconButton(
+                      onPressed: () => onDrop(p),
+                      tooltip: 'Take this ${p.kind} out',
+                      style: IconButton.styleFrom(
+                        backgroundColor: k.ink,
+                        foregroundColor: k.bg,
+                        minimumSize: const Size(44, 44),
+                      ),
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 

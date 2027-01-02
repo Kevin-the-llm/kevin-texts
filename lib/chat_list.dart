@@ -787,6 +787,7 @@ class _ChatListScreenState extends State<ChatListScreen>
           onPlainText: (words) =>
               _plainChatFor(words, kevinOff: chat.private || !chat.kevinOn),
           draft: merged.words,
+          pictures: merged.pictures,
           search: search,
           now: widget.now,
         ),

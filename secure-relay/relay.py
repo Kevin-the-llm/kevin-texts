@@ -27,6 +27,10 @@ The doors:
                                    only a chat's members may change it (403)
   GET  /api/messages?after=&wait=  my waiting messages; waits up to `wait` s
   POST /api/messages/done          {"up_to": id} I have everything up to here
+  POST /api/files                  leave a sealed picture for a chat's members:
+                                   {"group", "to", "body"} gives {"id"}
+  GET  /api/files/<id>             a picture left for me: {"body"}
+  POST /api/files/done             {"id": id} I have this picture
 """
 import base64
 import binascii
@@ -41,15 +45,18 @@ import urllib.parse
 import agents
 import login
 import mailbox
+import sealed_files
 
 HOST = os.environ.get("RELAY_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RELAY_PORT", "9800"))
 
 MAX_REQUEST_BYTES = 512 * 1024
+MAX_FILE_REQUEST_BYTES = 1024 * 1024
 MAX_SEALED_BYTES = 256 * 1024
 MAX_RECIPIENTS = 50
 MAX_GROUP_ID_LENGTH = 128
 MAX_WAIT_SECONDS = 50
+FILE_PATH = "/api/files/"
 # One account's messages still waiting in inboxes. Texts are about 1 KB each,
 # so only a phone that tries to fill the disk gets here.
 MAX_WAITING_BYTES = 64 * 1024 * 1024
@@ -64,7 +71,7 @@ class BadRequest(Exception):
     """The request is not something the relay accepts. The text says why."""
 
 
-def decode_sealed(value, field):
+def decode_sealed(value, field, max_bytes=MAX_SEALED_BYTES):
     """Base64 text from the phone, as bytes. Refuses anything too big."""
     if not isinstance(value, str):
         raise BadRequest(field + " must be base64 text")
@@ -72,7 +79,7 @@ def decode_sealed(value, field):
         sealed = base64.b64decode(value, validate=True)
     except (binascii.Error, ValueError):
         raise BadRequest(field + " is not base64") from None
-    if not sealed or len(sealed) > MAX_SEALED_BYTES:
+    if not sealed or len(sealed) > max_bytes:
         raise BadRequest(field + " is empty or too big")
     return sealed
 
@@ -309,6 +316,38 @@ def mark_delivered(account, body):
     return 200, {}
 
 
+def store_file(sender, body):
+    """Keep a sealed picture until the chat's other members have fetched it."""
+    group_id = check_group_id(body.get("group"))
+    recipients = check_recipients(body.get("to"), "to")
+    sealed = decode_sealed(body.get("body"), "body", sealed_files.MAX_FILE_BYTES)
+    try:
+        file_id = sealed_files.add(sender, group_id, sealed, recipients)
+    except mailbox.NotInChat:
+        return 403, {"error": "you or someone you sent to is not in this chat"}
+    except sealed_files.NoRoom:
+        # Not 429: the phone tries that again forever, and its new messages would wait behind it.
+        return 413, {"error": "too many pictures are waiting to be fetched"}
+    return 200, {"id": file_id}
+
+
+def file_answer(account, file_id):
+    """One sealed picture, for a phone it was left for."""
+    sealed = sealed_files.read(account, file_id)
+    if sealed is None:
+        return 404, {"error": "that picture is not here"}
+    return 200, {"body": base64.b64encode(sealed).decode()}
+
+
+def mark_file_fetched(account, body):
+    """Forget a picture this phone already has."""
+    file_id = body.get("id")
+    if not isinstance(file_id, str) or not file_id:
+        raise BadRequest("id is missing")
+    sealed_files.mark_fetched(account, file_id)
+    return 200, {}
+
+
 class RelayHandler(http.server.BaseHTTPRequestHandler):
     """The relay's HTTP doors."""
 
@@ -361,13 +400,13 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
         token = mailbox.add_device(account)
         self.send_json(200, {"token": token, "account": account, "name": name})
 
-    def read_json(self):
+    def read_json(self, max_bytes=MAX_REQUEST_BYTES):
         """The request body as a JSON object."""
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             raise BadRequest("the request is empty or too big") from None
-        if length <= 0 or length > MAX_REQUEST_BYTES:
+        if length <= 0 or length > max_bytes:
             raise BadRequest("the request is empty or too big")
         try:
             body = json.loads(self.rfile.read(length))
@@ -401,6 +440,8 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
                     "expires_at": expires_at,
                     "builder": builder_among(shown_agents),
                     "agents": shown_agents,
+                    # An app must not offer pictures on a relay from before they came.
+                    "takes_pictures": True,
                 })
             elif path == "/api/people":
                 term = query.get("term", [""])[0]
@@ -410,6 +451,9 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
                 wait_seconds = read_number(query, "wait", 0)
                 messages = wait_for_messages(account, after_id, wait_seconds)
                 self.send_json(200, messages_answer(messages))
+            elif path.startswith(FILE_PATH):
+                status, answer = file_answer(account, path[len(FILE_PATH):])
+                self.send_json(status, answer)
             else:
                 self.send_json(404, {"error": "no such door"})
         except BadRequest as problem:
@@ -430,7 +474,8 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
             self.send_json(200, {})
             return
         try:
-            body = self.read_json()
+            max_bytes = MAX_FILE_REQUEST_BYTES if path == "/api/files" else MAX_REQUEST_BYTES
+            body = self.read_json(max_bytes)
             if path == "/api/key-packages":
                 status, answer = store_key_packages(account, body)
             elif path == "/api/key-packages/claim":
@@ -439,6 +484,10 @@ class RelayHandler(http.server.BaseHTTPRequestHandler):
                 status, answer = send(account, body)
             elif path == "/api/messages/done":
                 status, answer = mark_delivered(account, body)
+            elif path == "/api/files":
+                status, answer = store_file(account, body)
+            elif path == "/api/files/done":
+                status, answer = mark_file_fetched(account, body)
             elif path == "/api/builder/status":
                 status, answer = note_agent_status(account, body)
             else:
@@ -452,6 +501,7 @@ def clean_up_forever():
     """Every few minutes, forget stale typing notes and what nobody came for."""
     while True:
         mailbox.drop_old()
+        sealed_files.drop_old()
         time.sleep(300)
 
 

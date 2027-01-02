@@ -39,6 +39,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     private var permissionAnswer: MethodChannel.Result? = null
     private var launch: Map<String, Any?>? = null
     private var pictureAnswer: MethodChannel.Result? = null
+    private var pictureForSecureChat = false
     private var unlockAnswer: MethodChannel.Result? = null
 
     /** Pictures the person chose and has not sent yet, ready to send. */
@@ -271,7 +272,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             "openBubbleSettings" -> result.success(openBubbleSettings())
             "maySendOnTime" -> result.success(ScheduledSender(activity).mayBeExact())
             "askToSendOnTime" -> result.success(askToSendOnTime())
-            "pickPicture" -> pickPicture(result)
+            "pickPicture" -> pickPicture(result, call.argument<Boolean>("secure") ?: false)
             "pictureLimit" -> background(result, Work.media) { pictureLimit() }
             "keepPicture" -> {
                 val bytes = call.argument<ByteArray>("bytes") ?: ByteArray(0)
@@ -1002,17 +1003,20 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     }
 
     /** Let the person choose one picture or video. It is made small, kept in
-     *  memory under a number, and a little copy goes back for the screen. */
-    private fun pickPicture(result: MethodChannel.Result) {
+     *  memory under a number, and a little copy goes back for the screen.
+     *  [forSecureChat]: pictures only, and not as small as for a text. */
+    private fun pickPicture(result: MethodChannel.Result, forSecureChat: Boolean) {
         if (pictureAnswer != null) {
             result.error("busy", "The question is already open.", null)
             return
         }
+        val types = if (forSecureChat) arrayOf("image/*") else arrayOf("image/*", "video/*")
         val intent = Intent(Intent.ACTION_GET_CONTENT)
-            .setType("*/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+            .setType(if (forSecureChat) "image/*" else "*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, types)
             .addCategory(Intent.CATEGORY_OPENABLE)
         pictureAnswer = result
+        pictureForSecureChat = forSecureChat
         try {
             activity.startActivityForResult(intent, ASK_PICTURE)
         } catch (e: RuntimeException) {
@@ -1028,6 +1032,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             answer.success(null)
             return
         }
+        val forSecureChat = pictureForSecureChat
         // The picker app could hand back any link, also one to this app's own files.
         if (!OtherAppsLink(activity).mayRead(uri)) {
             answer.error("failed", "link", null)
@@ -1035,6 +1040,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         }
         // Media, not the text store's thread: a video takes many seconds.
         background(answer, Work.media) {
+            if (forSecureChat) return@background pickedForSecure(uri)
             val budget = pictureLimit()
             val type = try {
                 activity.contentResolver.getType(uri)
@@ -1053,6 +1059,25 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 mapOf("token" to keepPicture(picture), "small" to pictures.small(uri, 320, 80))
             }
         }
+    }
+
+    /** A picture for a secure chat, for Flutter: its token and little copy. */
+    private fun pickedForSecure(uri: Uri): Map<String, Any?> {
+        val pictures = Pictures(activity)
+        val bytes = pictures.forSecureChat(uri) ?: throw IllegalStateException("picture")
+        val token = keepPicture(Attachment(bytes, Attachment.PICTURE))
+        return mapOf("token" to token, "small" to pictures.small(uri, 320, 80))
+    }
+
+    /** The picked pictures with these tokens, for a secure chat. Null if one is no longer here. */
+    fun pickedForSecureChat(tokens: List<Int>): List<ByteArray>? {
+        val pictures = ArrayList<ByteArray>()
+        for (token in tokens) {
+            val attachment = picked[token] ?: return null
+            if (attachment.goesAlone) return null
+            pictures.add(attachment.bytes)
+        }
+        return pictures
     }
 
     /** The most bytes that one picture, GIF or video on its own may have. */

@@ -163,6 +163,15 @@ the same one Fossify Messages uses.
   lists no `secure` entry gets a screen where the person types the address.
 - **What the relay can still see:** which accounts are in a chat and when a
   message was sent. It can't see the words or the chat's name.
+- **Pictures:** the phone makes a picture smaller (at most 2048 pixels and
+  700 KB), which also takes out where it was taken. It seals the picture with
+  a key of its own and leaves it at the relay; the key goes to the others in
+  an MLS message, so the relay can't open it. The relay forgets a picture
+  when every phone has it, or after 30 days. On the phone each picture is in
+  a sealed file, like the messages. The relay must be as new as the app's
+  first version with this: an older one makes the app say that the server
+  needs an update. A phone with an older app shows a note in place of the
+  picture. Videos, and pictures to the builder, can't be sent yet.
 - **What the relay refuses:** a message or a change to a chat from an
   account that is not in it, a message to someone who is not in it, a change
   that does not go to every member, and more than 120 key package claims in

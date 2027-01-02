@@ -29,6 +29,9 @@ class FakeTexts implements TextsApi {
   final threadsAsked = <List<String>>[];
   final dropped = <int>[];
   Picked? nextPick;
+
+  /// For each pick asked for: was it for a secure chat?
+  final picksForSecure = <bool>[];
   final partsAsked = <int>[];
   final read = <int>[];
   final deleted = <int>[];
@@ -754,7 +757,8 @@ class FakeTexts implements TextsApi {
   }
 
   @override
-  Future<Picked?> pickPicture() async {
+  Future<Picked?> pickPicture({bool secure = false}) async {
+    picksForSecure.add(secure);
     final problem = pickError;
     if (problem != null) throw problem;
     return pickWaits?.future ?? nextPick;

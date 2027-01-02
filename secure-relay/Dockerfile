@@ -10,7 +10,7 @@ RUN apk upgrade --no-cache && pip uninstall -y pip
 
 WORKDIR /app
 
-COPY relay.py mailbox.py login.py agents.py ./
+COPY relay.py mailbox.py sealed_files.py login.py agents.py ./
 
 # Writes only its SQLite file (RELAY_DB), on the mounted volume.
 USER 1000:1000
