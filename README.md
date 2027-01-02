@@ -52,6 +52,10 @@ for reading, changing and building the app and its servers.
 - **Group names.** In a group text, tap the three dots, then Group details,
   to give the group a name. It stays on this phone and only you see it. A
   group's notification has the group as its title and says who wrote.
+- **Chat colors.** In a chat, tap the three dots, then Change color. Your
+  texts, the Send button and the chat's round picture take the color, also on
+  the widget and in the share menu. It stays on this phone. A private chat
+  stays dark, so it never looks like another kind of chat.
 - **Calls.** In a plain text chat with one person, the phone button at the
   top opens the phone's own call app with the number filled in. The call
   starts when you tap call there.
@@ -102,6 +106,12 @@ for reading, changing and building the app and its servers.
   minute after it starts and is unlocked. Android can send it up to an hour
   late until you allow "Alarms & reminders", which the app offers when you
   pick a time. Secure chats can't schedule yet.
+- **GIFs and stickers.** Tap the GIF or sticker button of your keyboard (Gboard
+  and others have them) and pick one: it goes in the text, and nothing goes out
+  until you tap Send. A GIF from the picture button, the share menu or a
+  forward moves too. A GIF goes in a text on its own. One that is too big for a
+  text is made smaller on the phone. The app itself asks no GIF service for
+  anything. Secure chats can't send them yet.
 - **Voice messages.** While the text box is empty, a microphone is where Send
   is. Tap it, talk, and tap stop. Listen to the message first if you like,
   add words, then tap Send. The phone asks to use the microphone the first

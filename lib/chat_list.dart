@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'chat_colors.dart';
 import 'chat_screen.dart';
 import 'chat_search.dart';
 import 'chat_selection.dart';
@@ -379,6 +380,7 @@ class _ChatListScreenState extends State<ChatListScreen>
 
   Future<void> _load() async {
     final mine = ++_loads;
+    await loadChatColors(widget.api);
     _loadSnoozes();
     // The archive first, on its own: archived chats must not show before
     // it is read, and a failed chat list must not leave it unread.
@@ -2262,6 +2264,7 @@ class _Row extends StatelessWidget {
                 Avatar(
                   name: thread.title,
                   seed: thread.addresses.isEmpty ? '' : thread.addresses.first,
+                  chatKey: archiveKey(thread),
                 ),
               const SizedBox(width: 12),
               Expanded(
@@ -2494,6 +2497,7 @@ class _SecureRow extends StatelessWidget {
                 Avatar(
                   name: chat.people,
                   seed: chat.members.isEmpty ? chat.id : chat.members.first,
+                  chatKey: archiveKey(chat),
                 ),
               const SizedBox(width: 12),
               Expanded(

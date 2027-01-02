@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'chat_colors.dart';
 import 'chat_search.dart';
 import 'drafts.dart';
 import 'emoji_picker.dart';
@@ -242,6 +243,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   String get _draftKey => 't:${widget.threadId}';
 
+  /// The chat's key in the archive and among the colors.
+  String get _chatKey => 't:${widget.threadId}';
+
+  /// The color the person picked for this chat. Null: the app's own.
+  ChatColor? get _color => chatColors.value[_chatKey];
+
+  void _colorChanged() {
+    if (mounted) setState(() {});
+  }
+
   /// The words and pictures not sent yet. The pictures are now the
   /// caller's: this screen no longer drops them when it closes.
   /// (A method: two tear-offs of it from one screen are equal.)
@@ -270,6 +281,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _changes = widget.api.changes.listen((_) => _load(), onError: (_) {});
     if (widget.kind == ChatKind.private) _hide(true);
     SpamScan.thinking.addListener(_spamThinks);
+    chatColors.addListener(_colorChanged);
+    loadChatColors(widget.api);
     _onScreen(true);
     _openChat();
     _loadGroupName();
@@ -343,7 +356,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return yes == true && mounted;
   }
 
-  /// The menu's line for it. A list, because it is not always there.
+  void _pickColor() => askChatColor(context, widget.api, _chatKey);
+
+  static const _colorMenu = PopupMenuItem(
+    value: 'color',
+    child: ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(Icons.palette_outlined),
+      title: Text('Change color'),
+    ),
+  );
+
+  /// The menu's line for Kevin's memory. A list: it is not always there.
   List<PopupMenuEntry<String>> _memoryMenu() {
     final isRemembered = _isRemembered;
     if (isRemembered == null) return const [];
@@ -426,6 +450,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _changes?.cancel();
     SpamScan.thinking.removeListener(_spamThinks);
+    chatColors.removeListener(_colorChanged);
     if (widget.kind == ChatKind.private) _hide(false);
     _onScreen(false);
     // A newer screen of the same chat may have taken the key already.
@@ -1321,18 +1346,41 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     try {
       final p = await widget.api.pickPicture();
       if (p == null || !mounted) return;
-      if (!fitsWith(_picked, p)) {
-        widget.api.dropPicture(p.token).catchError((_) {});
-        _say('A video goes in a text on its own. Send the pictures first.');
-        return;
-      }
-      setState(() => _picked.add(p));
+      _addPicked(p);
     } on VideoTooLong catch (e) {
       _say(videoTooLongWords(e.seconds));
     } catch (_) {
       _say('That did not work. Try a different picture or video.');
     } finally {
       _inPicker = false;
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  /// Put [p] in the text, or say why it can't go there.
+  void _addPicked(Picked p) {
+    if (!fitsWith(_picked, p)) {
+      widget.api.dropPicture(p.token).catchError((_) {});
+      _say('A ${p.kind} goes in a text on its own. Send the pictures first.');
+      return;
+    }
+    setState(() => _picked.add(p));
+  }
+
+  /// A GIF or a sticker that the person tapped in the keyboard.
+  Future<void> _insertFromKeyboard(KeyboardInsertedContent content) async {
+    if (_picking || _isStartingRecording) return _say('Wait a moment.');
+    if (!_canAdd) return _say('This text is full. Send it first.');
+    setState(() => _picking = true);
+    try {
+      final bytes = content.data;
+      final p = bytes == null ? null : await widget.api.insertPicture(bytes);
+      if (!mounted) return;
+      if (p == null) return _say('That did not work. Try a different one.');
+      _addPicked(p);
+    } catch (_) {
+      if (mounted) _say('That did not work. Try a different one.');
+    } finally {
       if (mounted) setState(() => _picking = false);
     }
   }
@@ -1532,6 +1580,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 name: title,
                 seed: widget.addresses.isEmpty ? '' : widget.addresses.first,
                 size: 40,
+                chatKey: _chatKey,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1583,6 +1632,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               icon: const Icon(Icons.more_vert),
               onSelected: (pick) {
                 if (pick == 'details') _details();
+                if (pick == 'color') _pickColor();
                 if (pick == 'snooze') _changeSnooze();
                 if (pick == 'memory') _switchMemory();
               },
@@ -1595,6 +1645,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     title: Text('Group details'),
                   ),
                 ),
+                _colorMenu,
                 _snoozeItem(),
                 ..._memoryMenu(),
               ],
@@ -1605,6 +1656,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               icon: const Icon(Icons.more_vert),
               onSelected: (pick) {
                 if (pick == 'rename') _renameOneOnOne();
+                if (pick == 'color') _pickColor();
                 if (pick == 'spam') _markSpam();
                 if (pick == 'snooze') _changeSnooze();
                 if (pick == 'memory') _switchMemory();
@@ -1618,6 +1670,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     title: Text('Rename chat'),
                   ),
                 ),
+                _colorMenu,
                 const PopupMenuItem(
                   value: 'spam',
                   child: ListTile(
@@ -1715,6 +1768,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               onTap ?? () => _hold(t, marks[t.key] ?? const []),
                           onTap: onTap,
                           isStarred: _hasStar(t),
+                          mineFill: _color?.soft(context) ?? k.peach,
                           writer: _writer(t),
                           // A line with the time after a gap of an hour.
                           header:
@@ -1801,9 +1855,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                   width: 84,
                                   height: 84,
                                   fit: BoxFit.cover,
-                                  semanticLabel: p.video
-                                      ? 'A video to send'
-                                      : 'A picture to send',
+                                  semanticLabel: 'A ${p.kind} to send',
                                 ),
                               ),
                               if (p.video)
@@ -1815,9 +1867,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                 top: 0,
                                 child: IconButton(
                                   onPressed: () => _drop(p),
-                                  tooltip: p.video
-                                      ? 'Take this video out'
-                                      : 'Take this picture out',
+                                  tooltip: 'Take this ${p.kind} out',
                                   style: IconButton.styleFrom(
                                     backgroundColor: k.ink,
                                     foregroundColor: k.bg,
@@ -1869,6 +1919,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           minLines: 1,
                           maxLines: 5,
                           textCapitalization: TextCapitalization.sentences,
+                          // Turns on the GIF and sticker buttons of the keyboard.
+                          contentInsertionConfiguration:
+                              ContentInsertionConfiguration(
+                                onContentInserted: _insertFromKeyboard,
+                              ),
                           style: TextStyle(fontSize: 16, color: k.ink),
                           decoration: InputDecoration(
                             hintText: _group
@@ -1892,7 +1947,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(24),
                               borderSide: BorderSide(
-                                color: k.coralText,
+                                color: _color?.line(context) ?? k.coralText,
                                 width: 2,
                               ),
                             ),
@@ -1913,6 +1968,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           icon: Icons.arrow_upward,
                           label: 'Send',
                           filled: true,
+                          fill: _color?.deep,
                           onTap: _sending ? null : _send,
                           onHold: _sendLater,
                           holdHint: 'send later',
@@ -1975,6 +2031,7 @@ class _Bubble extends StatelessWidget {
     this.delivered = false,
     this.onTap,
     this.isStarred = false,
+    required this.mineFill,
     required this.onLink,
     required this.onPhoneNumber,
     required this.kevin,
@@ -1994,6 +2051,9 @@ class _Bubble extends StatelessWidget {
 
   /// The person gave this text a star.
   final bool isStarred;
+
+  /// The colour behind my own texts.
+  final Color mineFill;
 
   /// A tap on a link in the words.
   final void Function(String url) onLink;
@@ -2086,7 +2146,7 @@ class _Bubble extends StatelessWidget {
     final k = KevinColors.of(context);
     final mine = text.mine;
     final failed = text.state == TextState.failed;
-    var line = Border.all(color: mine ? k.peach : k.edge);
+    var line = Border.all(color: mine ? mineFill : k.edge);
     if (failed) line = Border.all(color: k.coralText, width: 2);
     if (isCurrentMatch) line = Border.all(color: k.ink, width: 3);
     final pictures = [
@@ -2198,7 +2258,7 @@ class _Bubble extends StatelessWidget {
                       vertical: 10,
                     ),
                     decoration: BoxDecoration(
-                      color: mine ? k.peach : k.card,
+                      color: mine ? mineFill : k.card,
                       border: line,
                       borderRadius: shape,
                     ),

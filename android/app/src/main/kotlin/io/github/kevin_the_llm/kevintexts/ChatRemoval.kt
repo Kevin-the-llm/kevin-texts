@@ -41,7 +41,7 @@ class ChatRemoval(context: Context) {
         val store = TextStore(app)
         val textKeys = store.textKeysIn(chat)
         val isWholeChat = store.messages(threadId, 1).isEmpty()
-        if (isWholeChat) forgetName(threadId)
+        if (isWholeChat) forgetLook(threadId)
         store.deleteTextsIn(chat)
         if (store.textKeysIn(chat).isNotEmpty()) throw IllegalStateException("texts left")
         forgetTexts(threadId, textKeys)
@@ -74,7 +74,7 @@ class ChatRemoval(context: Context) {
         val count = smsIds.size + mmsIds.size
         val isWholeChat = store.messages(threadId, count + 1).size <= count
         if (isWholeChat && trash.of(threadId) == null) {
-            forgetName(threadId)
+            forgetLook(threadId)
             store.deleteThread(threadId)
             forgetChat(threadId)
             return true
@@ -84,7 +84,7 @@ class ChatRemoval(context: Context) {
         forgetTexts(threadId, textKeys)
         // After that, so a text that is gone leaves no star or link behind.
         if (!allGone) throw IllegalStateException("texts left")
-        // Its older texts are still in the trash, with the chat's name.
+        // Its older texts are still in the trash, with the chat's name and color.
         if (isWholeChat) leaveList(threadId)
         return isWholeChat
     }
@@ -103,7 +103,10 @@ class ChatRemoval(context: Context) {
     private fun isTextingApp() = Telephony.Sms.getDefaultSmsPackage(app) == app.packageName
 
     /** Before the texts go: the widget's title then comes from the chat's people. */
-    private fun forgetName(threadId: Long) = GroupNames(app).rename(threadId, null)
+    private fun forgetLook(threadId: Long) {
+        ChatColors(app).set(Logic.textKey(threadId), null)
+        GroupNames(app).rename(threadId, null)
+    }
 
     /** All else the app keeps about a chat: Android may give its number to a new chat. */
     private fun forgetChat(threadId: Long) {

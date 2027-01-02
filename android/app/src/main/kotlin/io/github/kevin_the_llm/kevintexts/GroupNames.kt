@@ -37,7 +37,11 @@ class GroupNames(context: Context) {
     fun rename(threadId: Long, name: String?) {
         val before = of(threadId)
         set(threadId, name)
-        if (of(threadId) == before) return
+        if (of(threadId) != before) showNewLook(threadId)
+    }
+
+    /** A chat's name or color changed: show it on its widgets and shortcut. */
+    fun showNewLook(threadId: Long) {
         val who = TextStore(app).who(threadId)
         ChatWidget.rename(app, threadId, who.title.ifBlank { "No number" })
         ChatShortcuts(app).rename(who)

@@ -173,6 +173,7 @@ class _TrashScreenState extends State<TrashScreen> {
         name: chat.title,
         seed: chat.addresses.isEmpty ? '' : chat.addresses.first,
         size: 40,
+        chatKey: 't:${chat.id}',
       ),
       title: Text(
         chat.title,

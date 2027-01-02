@@ -102,6 +102,7 @@ class _StarredScreenState extends State<StarredScreen> {
         name: chat.title,
         seed: chat.addresses.isEmpty ? '' : chat.addresses.first,
         size: 40,
+        chatKey: 't:${chat.id}',
       ),
       title: Text(
         _from(starred),

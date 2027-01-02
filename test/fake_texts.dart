@@ -638,6 +638,23 @@ class FakeTexts implements TextsApi {
   /// [threadList].
   final securePins = <String, int>{};
 
+  /// The picked chat colors, by chat key. [colorFails]: a save throws.
+  final savedColors = <String, String>{};
+  bool colorFails = false;
+
+  @override
+  Future<Map<String, String>> chatColors() async => Map.of(savedColors);
+
+  @override
+  Future<void> setChatColor(String key, String? color) async {
+    if (colorFails) throw StateError('no save');
+    if (color == null) {
+      savedColors.remove(key);
+    } else {
+      savedColors[key] = color;
+    }
+  }
+
   /// [setPinned] throws.
   bool pinFails = false;
 
@@ -768,6 +785,16 @@ class FakeTexts implements TextsApi {
   Completer<Picked?>? pickWaits;
 
   Object? pickError;
+
+  /// What the keyboard put in the text, and what the phone makes of it.
+  final inserted = <Uint8List>[];
+  Picked? nextInsert;
+  @override
+  Future<Picked?> insertPicture(Uint8List bytes) async {
+    inserted.add(bytes);
+    return nextInsert;
+  }
+
   @override
   Future<void> dropPicture(int token) async => dropped.add(token);
 
