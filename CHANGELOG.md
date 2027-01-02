@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.15.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.14.0...v0.15.0) (2027-01-02)
+
+
+### Features
+
+* choose which SIM a chat sends from ([#86](https://github.com/Kevin-the-llm/kevin-texts/issues/86)) ([e795bdd](https://github.com/Kevin-the-llm/kevin-texts/commit/e795bdd77a1e9896f4d3cc941bf9240157c4eaad))
+* copy sign-in codes and call phone numbers from a text ([#85](https://github.com/Kevin-the-llm/kevin-texts/issues/85)) ([38a2514](https://github.com/Kevin-the-llm/kevin-texts/commit/38a25147a952bd9c14d04142897cb60f89518b67))
+* float a text chat in a bubble ([#90](https://github.com/Kevin-the-llm/kevin-texts/issues/90)) ([34a60f9](https://github.com/Kevin-the-llm/kevin-texts/commit/34a60f95233ead1cdaaa38e95fcac89d1d6196e2))
+* give each chat a color ([#83](https://github.com/Kevin-the-llm/kevin-texts/issues/83)) ([a277439](https://github.com/Kevin-the-llm/kevin-texts/commit/a277439933dc0fdb67df19f050b3df9b271db1cd))
+* react with any emoji ([#79](https://github.com/Kevin-the-llm/kevin-texts/issues/79)) ([db28910](https://github.com/Kevin-the-llm/kevin-texts/commit/db289109db6902885e7ebeb2f75665da6c9e58bf))
+* record and send voice messages ([#81](https://github.com/Kevin-the-llm/kevin-texts/issues/81)) ([4137130](https://github.com/Kevin-the-llm/kevin-texts/commit/4137130287d61bcde476a6330cab711aa0a790d8))
+* send GIFs and stickers from the keyboard ([#82](https://github.com/Kevin-the-llm/kevin-texts/issues/82)) ([63d2f17](https://github.com/Kevin-the-llm/kevin-texts/commit/63d2f1797715af50bf64d40929fbf9c73758e287))
+* send pictures in secure chats ([#87](https://github.com/Kevin-the-llm/kevin-texts/issues/87)) ([a95326f](https://github.com/Kevin-the-llm/kevin-texts/commit/a95326f66e0e282225613490c151886e37fc8f37))
+* show a preview of the website under a link ([#88](https://github.com/Kevin-the-llm/kevin-texts/issues/88)) ([90c861c](https://github.com/Kevin-the-llm/kevin-texts/commit/90c861cd5f90f1251b497cfe52194a506884c765))
+* snooze a chat ([#80](https://github.com/Kevin-the-llm/kevin-texts/issues/80)) ([d0b59ab](https://github.com/Kevin-the-llm/kevin-texts/commit/d0b59ab2bacc7b10ff7a4605ec52f8f26166f096))
+
 ## [0.14.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.13.0...v0.14.0) (2027-01-01)
 
 
