@@ -29,6 +29,9 @@ class FakeTexts implements TextsApi {
   final threadsAsked = <List<String>>[];
   final dropped = <int>[];
   Picked? nextPick;
+
+  /// For each pick asked for: was it for a secure chat?
+  final picksForSecure = <bool>[];
   final partsAsked = <int>[];
   final read = <int>[];
   final deleted = <int>[];
@@ -112,6 +115,21 @@ class FakeTexts implements TextsApi {
     sentPictures.add(pictures);
     return sendWorks;
   }
+
+  /// The phone's SIMs, and the one its settings have for texts (-1: none).
+  List<Sim> sims = const [Sim(1, 'Home')];
+  int usualSim = 1;
+
+  /// The SIM chosen for a chat, by chat.
+  final chosenSims = <int, int>{};
+
+  @override
+  Future<ChatSims> chatSims(int threadId) async =>
+      ChatSims(sims, chosenSims[threadId] ?? usualSim);
+
+  @override
+  Future<void> chooseSim(int threadId, int simId) async =>
+      chosenSims[threadId] = simId;
 
   /// The texts that wait, as the phone keeps them, by chat.
   final scheduled = <int, List<ScheduledText>>{};
@@ -774,7 +792,8 @@ class FakeTexts implements TextsApi {
   }
 
   @override
-  Future<Picked?> pickPicture() async {
+  Future<Picked?> pickPicture({bool secure = false}) async {
+    picksForSecure.add(secure);
     final problem = pickError;
     if (problem != null) throw problem;
     return pickWaits?.future ?? nextPick;
@@ -911,6 +930,15 @@ class FakeTexts implements TextsApi {
   /// Each number the app gave the call app, and what the phone says.
   final called = <String>[];
   bool callAppOpens = true;
+  /// The phone has a page for bubbles, and how often it was opened.
+  bool hasBubbles = true;
+  int bubbleSettingsOpened = 0;
+  @override
+  Future<bool> openBubbleSettings() async {
+    if (hasBubbles) bubbleSettingsOpened++;
+    return hasBubbles;
+  }
+
   @override
   Future<bool> openCallApp(String number) async {
     called.add(number);

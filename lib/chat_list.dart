@@ -222,6 +222,32 @@ bool nameHasWords(ChatThread chat, String words) {
   );
 }
 
+/// The newest chats come first, so the list shows at once. The rest come
+/// after, in the background.
+const _firstLook = 30;
+
+ChatThread? _threadWithId(List<ChatThread> threads, int? id) {
+  if (id == null) return null;
+  for (final thread in threads) {
+    if (thread.id == id) return thread;
+  }
+  return null;
+}
+
+/// The chat with [id]. The quick first list has the newest chats, which is
+/// where a shortcut's chat almost always is. Only an old chat waits for the
+/// whole list, which takes seconds on a phone with many texts.
+Future<ChatThread?> findChat(
+  TextsApi api,
+  int id, {
+  List<ChatThread>? newest,
+}) async {
+  final quickList = newest ?? await api.threads(limit: _firstLook);
+  final quickFind = _threadWithId(quickList, id);
+  if (quickFind != null) return quickFind;
+  return _threadWithId(await api.threads(), id);
+}
+
 class ChatListScreen extends StatefulWidget {
   const ChatListScreen({
     super.key,
@@ -326,10 +352,6 @@ class _ChatListScreenState extends State<ChatListScreen>
     _searchWait?.cancel();
     super.dispose();
   }
-
-  /// The newest chats come first, so the list shows at once. The rest
-  /// come after, in the background.
-  static const _firstLook = 30;
 
   /// The list holds only the newest chats, and the rest are on their way.
   bool _more = false;
@@ -765,6 +787,7 @@ class _ChatListScreenState extends State<ChatListScreen>
           onPlainText: (words) =>
               _plainChatFor(words, kevinOff: chat.private || !chat.kevinOn),
           draft: merged.words,
+          pictures: merged.pictures,
           search: search,
           now: widget.now,
         ),
@@ -1472,7 +1495,7 @@ class _ChatListScreenState extends State<ChatListScreen>
       // Read now, before any wait: the person may open a screen meanwhile.
       final listWasOnTop = _listIsOnTop();
       if (id != null) {
-        final found = await _findThread(id);
+        final found = await findChat(widget.api, id, newest: _threads);
         if (found != null) {
           title = found.title;
           addresses = found.addresses;
@@ -1507,16 +1530,6 @@ class _ChatListScreenState extends State<ChatListScreen>
 
   /// True when the chat list is the screen on top, with no chat over it.
   bool _listIsOnTop() => ModalRoute.of(context)?.isCurrent ?? true;
-
-  /// The chat with [id]. The quick first list has the newest chats, which is
-  /// where a shortcut's chat almost always is. Only an old chat waits for the
-  /// whole list, which takes seconds on a phone with many texts.
-  Future<ChatThread?> _findThread(int id) async {
-    final quickList = _threads ?? await widget.api.threads(limit: _firstLook);
-    final quickFind = _threadWithId(quickList, id);
-    if (quickFind != null) return quickFind;
-    return _threadWithId(await widget.api.threads(), id);
-  }
 
   /// Another app shared words or pictures. The person picks the chat (or
   /// tapped its face in the share menu), and it opens with a draft.
@@ -1590,14 +1603,6 @@ class _ChatListScreenState extends State<ChatListScreen>
       return _dropShared(share);
     }
     if (note != null) _say(note, inChat: true);
-  }
-
-  ChatThread? _threadWithId(List<ChatThread> threads, int? id) {
-    if (id == null) return null;
-    for (final t in threads) {
-      if (t.id == id) return t;
-    }
-    return null;
   }
 
   /// The share was not used: forget its pictures.

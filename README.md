@@ -56,6 +56,11 @@ for reading, changing and building the app and its servers.
   texts, the Send button and the chat's round picture take the color, also on
   the widget and in the share menu. It stays on this phone. A private chat
   stays dark, so it never looks like another kind of chat.
+- **Chat bubbles.** On Android 11 and newer, tap the bubble button on a
+  text's notification to float that chat over other apps. Drag it to the
+  bottom to take it away. Settings > Chat bubbles opens the phone's own page
+  for them. Secure and private chats have none, nor a chat Kevin thinks is
+  spam, and there are none while words are hidden in notifications.
 - **Calls.** In a plain text chat with one person, the phone button at the
   top opens the phone's own call app with the number filled in. The call
   starts when you tap call there.
@@ -106,6 +111,12 @@ for reading, changing and building the app and its servers.
   minute after it starts and is unlocked. Android can send it up to an hour
   late until you allow "Alarms & reminders", which the app offers when you
   pick a time. Secure chats can't schedule yet.
+- **Two SIMs.** On a phone with more than one SIM, a line above the text box
+  names the SIM that the chat sends from. Tap it to choose another one for that
+  chat. It counts for plain, picture, group and scheduled texts and for replies
+  from a notification. A chat with no choice uses the SIM in the phone's
+  settings. If a scheduled text's SIM is not in the phone at its time, the text
+  does not go out by itself, and the app tells you.
 - **GIFs and stickers.** Tap the GIF or sticker button of your keyboard (Gboard
   and others have them) and pick one: it goes in the text, and nothing goes out
   until you tap Send. A GIF from the picture button, the share menu or a
@@ -159,6 +170,15 @@ the same one Fossify Messages uses.
   lists no `secure` entry gets a screen where the person types the address.
 - **What the relay can still see:** which accounts are in a chat and when a
   message was sent. It can't see the words or the chat's name.
+- **Pictures:** the phone makes a picture smaller (at most 2048 pixels and
+  700 KB), which also takes out where it was taken. It seals the picture with
+  a key of its own and leaves it at the relay; the key goes to the others in
+  an MLS message, so the relay can't open it. The relay forgets a picture
+  when every phone has it, or after 30 days. On the phone each picture is in
+  a sealed file, like the messages. The relay must be as new as the app's
+  first version with this: an older one makes the app say that the server
+  needs an update. A phone with an older app shows a note in place of the
+  picture. Videos, and pictures to the builder, can't be sent yet.
 - **What the relay refuses:** a message or a change to a chat from an
   account that is not in it, a message to someone who is not in it, a change
   that does not go to every member, and more than 120 key package claims in

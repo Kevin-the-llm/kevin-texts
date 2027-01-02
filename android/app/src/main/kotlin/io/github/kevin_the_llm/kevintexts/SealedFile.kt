@@ -52,6 +52,12 @@ class SealedFile(context: Context, name: String) {
     }
 
     companion object {
+        /** The names of the saved files that start with [prefix]. */
+        fun names(context: Context, prefix: String): List<String> {
+            val all = File(context.filesDir, "secure").list() ?: return emptyList()
+            return all.filter { it.startsWith(prefix) }
+        }
+
         private const val ALIAS = "kevintexts-secure"
         private const val AES_GCM = "AES/GCM/NoPadding"
         private const val IV_BYTES = 12

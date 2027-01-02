@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:kevin_shared_login/kevin_shared_login.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'bubble.dart';
 import 'chat_list.dart';
 import 'debug_log.dart';
 import 'kevin.dart';
@@ -28,9 +29,7 @@ Future<void> main() async {
   final otherApps = SharedLogin();
   final kevin = await _homeKevin(otherApps);
   unawaited(startLendingLogin(otherApps, kevin));
-  try {
-    appTheme.value = themeFrom(await texts.setting(themeSetting));
-  } catch (_) {}
+  await _loadTheme(texts);
   // While the app is open, Android asks this engine to check a new text
   // for spam, and to give Kevin what he may remember (one Kevin login in
   // use, not two).
@@ -44,6 +43,24 @@ Future<void> main() async {
       kevin: KevinWithDemo(kevin),
     ),
   );
+}
+
+Future<void> _loadTheme(Texts texts) async {
+  try {
+    appTheme.value = themeFrom(await texts.setting(themeSetting));
+  } catch (_) {}
+}
+
+/// One chat in a floating bubble (BubbleActivity.kt). The app itself can be
+/// open at the same time, or closed.
+@pragma('vm:entry-point')
+Future<void> bubbleMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final texts = Texts();
+  recordErrors(texts);
+  final kevin = await _homeKevin(SharedLogin());
+  await _loadTheme(texts);
+  runApp(BubbleApp(api: texts, kevin: KevinWithDemo(kevin)));
 }
 
 /// The spam check of a new text, and Kevin's memory, while the app is closed:

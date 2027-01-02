@@ -15,7 +15,12 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /** The line between the Flutter screens and secure chat (lib/secure.dart). */
-class SecureBridge(private val context: Context, messenger: BinaryMessenger) :
+class SecureBridge(
+    private val context: Context,
+    messenger: BinaryMessenger,
+    /** The pictures the person picked, by token (TextsBridge). Null if one is no longer there. */
+    private val pickedPictures: (List<Int>) -> List<ByteArray>?,
+) :
     MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
 
     private val main = Handler(Looper.getMainLooper())
@@ -67,6 +72,15 @@ class SecureBridge(private val context: Context, messenger: BinaryMessenger) :
         }
     }
 
+    private suspend fun send(room: String, call: MethodCall) {
+        val tokens = ArrayList<Int>()
+        for (token in call.argument<List<*>>("pictures") ?: emptyList<Any>()) {
+            if (token is Number) tokens.add(token.toInt())
+        }
+        val pictures = pickedPictures(tokens) ?: throw SecureError("Choose the picture again.")
+        Secure.send(room, call.argument<String>("body") ?: "", pictures)
+    }
+
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val room = call.argument<String>("room") ?: ""
         when (call.method) {
@@ -86,7 +100,8 @@ class SecureBridge(private val context: Context, messenger: BinaryMessenger) :
                 Secure.chatsWithWords((call.argument<String>("words") ?: "").trim())
             }
             "front" -> { Secure.setFront(room.ifEmpty { null }); result.success(null) }
-            "send" -> run(result) { Secure.send(room, call.argument<String>("body") ?: ""); null }
+            "send" -> run(result) { send(room, call); null }
+            "picture" -> run(result) { Secure.picture(room, call.argument<String>("id") ?: "") }
             "cancel" -> run(result) { Secure.cancel(room, call.argument<String>("id") ?: ""); null }
             "markRead" -> run(result) { Secure.markRead(room); null }
             "markUnread" -> run(result) { Secure.markUnread(room); null }

@@ -26,9 +26,11 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        bridge = TextsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        val texts = TextsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
             .also { if (freshStart) it.onIntent(intent) }
-        secure = SecureBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+        bridge = texts
+        secure = SecureBridge(
+            applicationContext, flutterEngine.dartExecutor.binaryMessenger, texts::pickedForSecureChat)
         scan = ScanBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         serverCa = ServerCaBridge(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         // A contact's new name shows on the app icon after the next start.

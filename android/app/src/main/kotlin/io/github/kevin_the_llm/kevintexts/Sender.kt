@@ -15,8 +15,11 @@ import com.klinker.android.send_message.Transaction
 
 /** Sends a plain text and keeps the text store true about how it went. */
 class Sender(private val context: Context) {
-    /** Returns the stored text's address, or null when nothing was stored. */
-    fun send(address: String, body: String, subId: Int = -1): Uri? {
+    /**
+     * Returns the stored text's address, or null when nothing was stored.
+     * [subId]: the SIM to send from (see [Sims.ofChat]).
+     */
+    fun send(address: String, body: String, subId: Int): Uri? {
         val to = address.trim()
         if (to.isEmpty() || body.isEmpty()) return null
         val store = TextStore(context)
@@ -77,7 +80,9 @@ class Sender(private val context: Context) {
      * words and pictures go back to the person. True if it is stored, also
      * when the phone refused it and it shows as failed.
      */
-    fun sendMms(addresses: List<String>, body: String, pictures: List<Attachment>): Boolean {
+    fun sendMms(
+        addresses: List<String>, body: String, pictures: List<Attachment>, subId: Int,
+    ): Boolean {
         val to = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (to.isEmpty() || (body.isEmpty() && pictures.isEmpty())) return false
         val store = TextStore(context)
@@ -89,12 +94,13 @@ class Sender(private val context: Context) {
                 group = true
                 // Nothing reads picture-text delivery reports yet.
                 deliveryReports = false
+                subscriptionId = subId
             }
             val message = Message(body, to.toTypedArray())
             // All the pictures must fit in ONE text. The limit is for the
             // whole text, so more pictures means each one gets smaller.
             // A video, a GIF or a voice message was made to fit, and goes alone.
-            val each = Logic.bytesPerPicture(maxTextBytes(), pictures.size)
+            val each = Logic.bytesPerPicture(maxTextBytes(subId), pictures.size)
             val shrinker = Pictures(context)
             pictures.forEachIndexed { i, attachment ->
                 if (attachment.isVideo) {
@@ -142,9 +148,19 @@ class Sender(private val context: Context) {
         }
     }
 
-    /** The biggest picture text the phone company takes, in bytes. */
-    fun maxTextBytes(): Int = try {
-        manager(-1).carrierConfigValues
+    /**
+     * The biggest picture text that every SIM's phone company takes, in bytes.
+     * A video, GIF or voice message is made to fit before it is sent, and the
+     * person can still choose another SIM after that.
+     */
+    fun maxTextBytesOnAnySim(): Int {
+        val limits = Sims(context).all().map { sim -> maxTextBytes(sim.id) }
+        return limits.minOrNull() ?: maxTextBytes(Sims.PHONE_CHOICE)
+    }
+
+    /** The biggest picture text that the SIM's phone company takes, in bytes. */
+    private fun maxTextBytes(subId: Int): Int = try {
+        manager(subId).carrierConfigValues
             ?.getInt(SmsManager.MMS_CONFIG_MAX_MESSAGE_SIZE, Logic.MMS_TOTAL_BYTES)
             ?.takeIf { it > 0 } ?: Logic.MMS_TOTAL_BYTES
     } catch (e: RuntimeException) {

@@ -212,8 +212,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     // A reply in a group chat goes to the group, not to the
                     // one person who wrote last.
                     val to = TextStore(app).recipients(threadId)
-                    if (to.size > 1) Sender(app).sendMms(to, reply, emptyList())
-                    else if (address.isNotEmpty()) Sender(app).send(address, reply)
+                    val sim = Sims(app).ofChat(threadId)
+                    if (to.size > 1) Sender(app).sendMms(to, reply, emptyList(), sim)
+                    else if (address.isNotEmpty()) Sender(app).send(address, reply, sim)
                 }
                 TextStore(app).markThreadRead(threadId)
                 Notifier(app).cancel(threadId)
@@ -263,7 +264,10 @@ class HeadlessSmsSendService : Service() {
             if (to.isNotEmpty() && body.isNotEmpty()) {
                 Work.thread.execute {
                     try {
-                        for (address in to) Sender(app).send(address, body)
+                        for (address in to) {
+                            val sim = Sims(app).ofChat(TextStore(app).threadIdFor(address))
+                            Sender(app).send(address, body, sim)
+                        }
                     } finally {
                         stopSelf(startId)
                     }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,10 +90,31 @@ class FakeSecure implements SecureApi {
   }
 
   @override
-  Future<void> send(String chatId, String body) async {
+  Future<void> send(
+    String chatId,
+    String body, {
+    List<int> pictures = const [],
+  }) async {
     if (sendFails) throw Exception('send failed');
+    final problem = sendProblem;
+    if (problem != null) throw SecureProblem(problem);
     sent.add((chatId, body));
+    sentPictures.add(pictures);
   }
+
+  /// The tokens of each send, in step with [sent].
+  final sentPictures = <List<int>>[];
+
+  /// Set: a send fails with these words for the person.
+  String? sendProblem;
+
+  /// The pictures on this phone, by message id.
+  final pictures = <String, Uint8List>{};
+  @override
+  Future<Uint8List?> picture(String chatId, String messageId) async =>
+      pictures[messageId];
+
+  void tellChanged(String what) => _changes.add(what);
 
   bool sendFails = false;
   @override
@@ -186,6 +208,7 @@ SecureMessage message(
   bool mine = false,
   SecureSend state = SecureSend.done,
   bool local = false,
+  SecurePicture? picture,
 }) => SecureMessage(
   id: id,
   sender: mine ? '@me:example.com' : '@robin:example.com',
@@ -195,6 +218,7 @@ SecureMessage message(
   mine: mine,
   state: state,
   local: local,
+  picture: picture,
 );
 
 void main() {
@@ -1205,5 +1229,191 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(ValueKey('s:${open.id} false')), findsOneWidget);
     expect(find.byKey(ValueKey('s:${secret.id} false')), findsNothing);
+  });
+
+  Future<void> openChat(
+    WidgetTester tester,
+    FakeSecure api,
+    FakeTexts texts, {
+    SecureChat? chat,
+    Future<VoidCallback?> Function(String words)? onPlainText,
+  }) async {
+    await tester.pumpWidget(
+      app(
+        SecureChatScreen(
+          api: api,
+          texts: texts,
+          chat: chat ?? chatOf(),
+          onPlainText: onPlainText,
+          now: now,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+  }
+
+  testWidgets('a picked picture goes out with the words under it', (
+    tester,
+  ) async {
+    final api = FakeSecure();
+    final texts = FakeTexts()..nextPick = Picked(5, onePixel);
+    await openChat(tester, api, texts);
+    await tester.tap(findTooltip('Add a picture'));
+    await tester.pumpAndSettle();
+    expect(texts.picksForSecure, [true]);
+    await tester.enterText(find.byType(TextField), 'Our new cat');
+    await tester.pump();
+    await tester.tap(findTooltip('Send secure message'));
+    await tester.pumpAndSettle();
+    expect(api.sent, [('!secure', 'Our new cat')]);
+    expect(api.sentPictures, [
+      [5],
+    ]);
+    // The phone does not have to keep it any more, and the box is empty.
+    expect(texts.dropped, [5]);
+    expect(findTooltip('Take this picture out'), findsNothing);
+  });
+
+  testWidgets('a picture goes out with no words, and comes back if the server '
+      'is too old for it', (tester) async {
+    final api = FakeSecure()..sendProblem = 'Your home server needs an update.';
+    final texts = FakeTexts()..nextPick = Picked(6, onePixel);
+    await openChat(tester, api, texts);
+    await tester.tap(findTooltip('Add a picture'));
+    await tester.pumpAndSettle();
+    await tester.tap(findTooltip('Send secure message'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your home server needs an update.'), findsOneWidget);
+    expect(findTooltip('Take this picture out'), findsOneWidget);
+    expect(texts.dropped, isEmpty);
+    api.sendProblem = null;
+    await tester.tap(findTooltip('Send secure message'));
+    await tester.pumpAndSettle();
+    expect(api.sent, [('!secure', '')]);
+    expect(api.sentPictures, [
+      [6],
+    ]);
+  });
+
+  testWidgets('a picture shows once the phone has it, and opens large', (
+    tester,
+  ) async {
+    final api = FakeSecure()
+      ..all = {
+        '!secure': [message('1', '', picture: SecurePicture.waiting)],
+      };
+    await openChat(tester, api, FakeTexts());
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    api
+      ..pictures['1'] = onePixel
+      ..all = {
+        '!secure': [message('1', '', picture: SecurePicture.here)],
+      }
+      ..tellChanged('!secure');
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsLabel(RegExp('Tap to see it large')),
+      findsOneWidget,
+    );
+    // A picture has no size, so nothing to tap, until it is decoded.
+    final shown = find.byType(Image);
+    await tester.runAsync(
+      () => precacheImage(
+        tester.widget<Image>(shown).image,
+        tester.element(shown),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(shown);
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+  });
+
+  testWidgets('a picture that can\'t come says why', (tester) async {
+    final api = FakeSecure()
+      ..now = SecureState.away
+      ..all = {
+        '!secure': [
+          message('1', 'The garden', picture: SecurePicture.waiting),
+          message('2', '', picture: SecurePicture.gone),
+        ],
+      };
+    await openChat(tester, api, FakeTexts());
+    expect(find.text('The picture comes when you are home.'), findsOneWidget);
+    expect(
+      find.text('This picture can\'t be fetched any more.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('The garden'), findsOneWidget);
+  });
+
+  testWidgets('a picture that waits for home can be removed, not sent as a '
+      'plain text', (tester) async {
+    final api = FakeSecure()
+      ..now = SecureState.away
+      ..pictures['1'] = onePixel
+      ..all = {
+        '!secure': [
+          message(
+            '1',
+            'The garden',
+            mine: true,
+            local: true,
+            state: SecureSend.sending,
+            picture: SecurePicture.here,
+          ),
+        ],
+      };
+    await openChat(
+      tester,
+      api,
+      FakeTexts(),
+      onPlainText: (_) async => () {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Send as plain text'), findsNothing);
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(api.cancelled, [('!secure', '1')]);
+  });
+
+  testWidgets('a picture in a private chat is not read while it is locked', (
+    tester,
+  ) async {
+    final api = FakeSecure()
+      ..pictures['1'] = onePixel
+      ..all = {
+        '!private': [message('1', '', picture: SecurePicture.here)],
+      };
+    final texts = FakeTexts()..unlockGives = Unlock.no;
+    await openChat(tester, api, texts, chat: chatOf(private: true));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel(RegExp('picture')), findsNothing);
+    expect(api.asked, isEmpty);
+  });
+
+  testWidgets('a chat with an agent takes words only', (tester) async {
+    final chat = SecureChat(
+      id: '!builder',
+      members: [ServerAgent.builder.account],
+      names: const ['Builder'],
+      name: null,
+      date: DateTime(2026, 11, 21, 16),
+      snippet: '',
+      unread: 0,
+      private: false,
+    );
+    await openChat(tester, FakeSecure(), FakeTexts(), chat: chat);
+    expect(findTooltip('Add a picture'), findsNothing);
+  });
+
+  test('Kevin gets the words under a picture, never an empty line', () {
+    final messages = [
+      message('1', '', picture: SecurePicture.here),
+      message('2', 'The garden', picture: SecurePicture.here),
+    ];
+    final lines = secureLinesForKevin(ChatKind.secure, messages, 10);
+    expect(lines.map((line) => line.words), ['The garden']);
   });
 }

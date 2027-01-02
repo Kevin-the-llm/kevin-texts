@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'kevin.dart';
+import 'texts.dart';
 
 /// Where secure chat is.
 enum SecureState {
@@ -174,6 +175,26 @@ class SafetyNumber {
 
 enum SecureSend { done, sending, failed }
 
+/// Where the picture of a secure message is.
+enum SecurePicture {
+  /// On this phone.
+  here,
+
+  /// Still at the home server; the phone fetches it by itself.
+  waiting,
+
+  /// It can't be fetched any more.
+  gone,
+}
+
+/// Where the phone says a picture is. Null: the message has none.
+SecurePicture? securePictureFrom(Object? state) => switch (state) {
+  'here' => SecurePicture.here,
+  'waiting' => SecurePicture.waiting,
+  'gone' => SecurePicture.gone,
+  _ => null,
+};
+
 /// One message of a secure chat.
 class SecureMessage {
   const SecureMessage({
@@ -186,6 +207,7 @@ class SecureMessage {
     required this.state,
     this.unreadable = false,
     this.local = false,
+    this.picture,
   });
   final String id, sender, senderName, body;
   final DateTime date;
@@ -197,6 +219,10 @@ class SecureMessage {
 
   /// Still on this phone only, so it can be taken back.
   final bool local;
+
+  /// Set when the message is a picture. [body] is then the words under it,
+  /// and can be empty.
+  final SecurePicture? picture;
 
   static SecureMessage fromMap(Map<Object?, Object?> m) => SecureMessage(
     id: '${m['id'] ?? ''}',
@@ -214,6 +240,7 @@ class SecureMessage {
     },
     unreadable: m['unreadable'] == true,
     local: m['local'] == true,
+    picture: securePictureFrom(m['picture']),
   );
 }
 
@@ -265,7 +292,18 @@ abstract interface class SecureApi {
   /// The chats with [words] in any message. Never a private chat.
   Future<Set<String>> chatsWithWords(String words);
   Future<List<SecureMessage>> messages(String chatId);
-  Future<void> send(String chatId, String body);
+
+  /// Send words, pictures, or both. [pictures]: tokens from
+  /// [TextsApi.pickPicture] with `secure`. Throws [SecureProblem] with words
+  /// for the person when the home server is too old for pictures.
+  Future<void> send(
+    String chatId,
+    String body, {
+    List<int> pictures = const [],
+  });
+
+  /// The picture of a message, as a JPEG. Null if it is not on this phone.
+  Future<Uint8List?> picture(String chatId, String messageId);
 
   /// Take back a message that did not go out yet.
   Future<void> cancel(String chatId, String messageId);
@@ -407,8 +445,15 @@ class SecureChannel implements SecureApi {
   ];
 
   @override
-  Future<void> send(String chatId, String body) =>
-      _do('send', {'room': chatId, 'body': body});
+  Future<void> send(
+    String chatId,
+    String body, {
+    List<int> pictures = const [],
+  }) => _do('send', {'room': chatId, 'body': body, 'pictures': pictures});
+
+  @override
+  Future<Uint8List?> picture(String chatId, String messageId) =>
+      _do<Uint8List>('picture', {'room': chatId, 'id': messageId});
 
   @override
   Future<void> cancel(String chatId, String messageId) =>

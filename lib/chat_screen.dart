@@ -23,6 +23,7 @@ import 'reaction_fix.dart';
 import 'reactions.dart';
 import 'remember.dart';
 import 'scheduled.dart';
+import 'sims.dart';
 import 'snooze.dart';
 import 'spam.dart';
 import 'texts.dart';
@@ -291,6 +292,41 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _loadPrivateMarks();
     _loadSpamFolderMark();
     _loadMemory();
+    _loadSims();
+  }
+
+  /// The phone's SIMs and this chat's. Null: not read yet.
+  ChatSims? _sims;
+
+  Future<void> _loadSims() async {
+    try {
+      final sims = await widget.api.chatSims(widget.threadId);
+      if (mounted) setState(() => _sims = sims);
+    } catch (_) {
+      // The phone then picks the SIM, as with no choice.
+    }
+  }
+
+  /// Ask which SIM this chat uses. False: the person chose none.
+  Future<bool> _chooseSim(ChatSims sims) async {
+    if (!mounted) return false;
+    final simId = await askSim(context, sims);
+    if (simId == null) return false;
+    try {
+      await widget.api.chooseSim(widget.threadId, simId);
+    } catch (_) {
+      _say('The SIM was not changed. Try again.');
+      return false;
+    }
+    await _loadSims();
+    return true;
+  }
+
+  /// False: the phone needs to know which SIM, and the person chose none.
+  Future<bool> _hasSim() async {
+    final sims = _sims;
+    if (sims == null || !sims.hasChoice || sims.current != null) return true;
+    return _chooseSim(sims);
   }
 
   /// Whether Kevin remembers this chat. Null: his memory is off, or this chat
@@ -475,7 +511,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (_inPicker && !front) return;
     if (front) _inPicker = false;
     _onScreen(front);
-    if (front) _load();
+    if (front) {
+      _load();
+      // The phone's settings can have another SIM for texts now.
+      _loadSims();
+    }
   }
 
   void _hide(bool on) => on
@@ -699,7 +739,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // The phone gives a new text here another chat id, so this screen would
     // not show it. Words in the box are kept by staying open.
     final hasUnsent = _box.text.trim().isNotEmpty || _picked.isNotEmpty;
-    if (chatIsGone && !hasUnsent) {
+    // In a bubble there is no screen under this one.
+    if (chatIsGone && !hasUnsent && Navigator.of(context).canPop()) {
       Navigator.of(context).pop(true);
       return;
     }
@@ -1203,8 +1244,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// False if the phone did not take the text.
+  /// False if the phone did not take the text, or no SIM was chosen.
   Future<bool> _deliver(String body, {List<int> pictures = const []}) async {
+    if (!await _hasSim()) return false;
     var ok = false;
     try {
       ok = await widget.api.send(
@@ -1264,6 +1306,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final now = widget.now ?? DateTime.now;
     final sendAt = await askSendTime(context, widget.api, now);
     if (sendAt == null || !mounted || _sending) return;
+    // Nobody may be there to choose a SIM when it goes out.
+    if (!await _hasSim() || !mounted) return;
     final body = _box.text.trim();
     final pictures = [for (final p in _picked) p.token];
     setState(() => _sending = true);
@@ -1830,6 +1874,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   draft: () => _box.text,
                   onUse: _useWords,
                 ),
+              if (_sims != null && _sims!.hasChoice)
+                SimLine(chatSims: _sims!, onTap: () => _chooseSim(_sims!)),
               if (voice != null)
                 UnsentVoice(
                   key: ValueKey(voice.token),
@@ -1838,51 +1884,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   onDrop: () => _drop(voice),
                 )
               else if (_picked.isNotEmpty)
-                SizedBox(
-                  height: 92,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-                    children: [
-                      for (final p in _picked)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Stack(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(16),
-                                child: Image.memory(
-                                  p.small,
-                                  width: 84,
-                                  height: 84,
-                                  fit: BoxFit.cover,
-                                  semanticLabel: 'A ${p.kind} to send',
-                                ),
-                              ),
-                              if (p.video)
-                                const Positioned.fill(
-                                  child: _PlayMark(size: 32),
-                                ),
-                              Positioned(
-                                right: 0,
-                                top: 0,
-                                child: IconButton(
-                                  onPressed: () => _drop(p),
-                                  tooltip: 'Take this ${p.kind} out',
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: k.ink,
-                                    foregroundColor: k.bg,
-                                    minimumSize: const Size(44, 44),
-                                  ),
-                                  icon: const Icon(Icons.close, size: 18),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+                PickedRow(picked: _picked, onDrop: _drop),
               if (longestRecording != null)
                 RecordingBar(
                   api: widget.api,
@@ -2522,6 +2524,64 @@ class _PartPictureState extends State<PartPicture> {
         ),
       );
     }
+  }
+}
+
+/// The pictures and videos that wait above the text box, each with a button
+/// to take it out.
+class PickedRow extends StatelessWidget {
+  const PickedRow({super.key, required this.picked, required this.onDrop});
+  final List<Picked> picked;
+  final void Function(Picked) onDrop;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = KevinColors.of(context);
+    return SizedBox(
+      height: 92,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+        children: [
+          for (final p in picked)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Image.memory(
+                      p.small,
+                      width: 84,
+                      height: 84,
+                      fit: BoxFit.cover,
+                      semanticLabel: 'A ${p.kind} to send',
+                    ),
+                  ),
+                  if (p.video)
+                    const Positioned.fill(
+                      child: _PlayMark(size: 32),
+                    ),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: IconButton(
+                      onPressed: () => onDrop(p),
+                      tooltip: 'Take this ${p.kind} out',
+                      style: IconButton.styleFrom(
+                        backgroundColor: k.ink,
+                        foregroundColor: k.bg,
+                        minimumSize: const Size(44, 44),
+                      ),
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 

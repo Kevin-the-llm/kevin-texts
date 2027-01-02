@@ -312,9 +312,10 @@ class _ScheduledCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final k = KevinColors.of(context);
     final failed = text.mayHaveFailed;
+    final simWords = text.simName == null ? '' : ', from ${text.simName}';
     final when = failed
         ? 'This may not have gone out. Tap to choose.'
-        : 'Scheduled for ${sendWhen(text.sendAt, now)}';
+        : 'Scheduled for ${sendWhen(text.sendAt, now)}$simWords';
     return Card(
       margin: const EdgeInsets.only(bottom: 6),
       elevation: 0,

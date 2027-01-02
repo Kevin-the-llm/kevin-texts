@@ -11,7 +11,8 @@ import org.json.JSONObject
 /** The relay said no. [status] is its HTTP answer. */
 class RelayRefused(val status: Int, message: String) : Exception(message)
 
-class RelayMe(val keyPackagesLeft: Int, val tokenEndsAt: Long)
+/** [takesPictures]: false for a relay from before pictures in secure chats. */
+class RelayMe(val keyPackagesLeft: Int, val tokenEndsAt: Long, val takesPictures: Boolean)
 
 /** One of the server's own agents. [status] is "gpu", "cpu" or "off". */
 class RelayAgent(val account: String, val name: String, val status: String)
@@ -43,7 +44,11 @@ class Relay(context: Context, private val server: String, private val token: Str
      */
     fun me(): RelayMe {
         val answer = call("GET", "/api/me", null)
-        return RelayMe(answer.getInt("key_packages"), answer.optLong("expires_at", 0L))
+        return RelayMe(
+            keyPackagesLeft = answer.getInt("key_packages"),
+            tokenEndsAt = answer.optLong("expires_at", 0L),
+            takesPictures = answer.optBoolean("takes_pictures", false),
+        )
     }
 
     /** The server's agents that this person may chat with. */
@@ -152,6 +157,29 @@ class Relay(context: Context, private val server: String, private val token: Str
     /** This phone has saved everything up to [upTo]: the relay can forget it. */
     fun done(upTo: Long) {
         call("POST", "/api/messages/done", JSONObject().put("up_to", upTo))
+    }
+
+    /** Leave a sealed picture for [recipients]. Gives the relay's id for it. */
+    fun leavePicture(chatId: String, recipients: List<String>, sealed: ByteArray): String {
+        val body = JSONObject()
+            .put("group", chatId)
+            .put("to", JSONArray(recipients))
+            .put("body", encode(sealed))
+        return call("POST", "/api/files", body).getString("id")
+    }
+
+    /** A sealed picture that was left for this phone. Null: the relay no longer has it. */
+    fun fetchPicture(id: String): ByteArray? = try {
+        val cleanId = java.net.URLEncoder.encode(id, "UTF-8")
+        decode(call("GET", "/api/files/$cleanId", null).getString("body"))
+    } catch (e: RelayRefused) {
+        if (e.status != 404) throw e
+        null
+    }
+
+    /** This phone has saved the picture: the relay can forget it. */
+    fun pictureDone(id: String) {
+        call("POST", "/api/files/done", JSONObject().put("id", id))
     }
 
     /** One request. Throws IOException when home is not in reach, RelayRefused for a "no". */

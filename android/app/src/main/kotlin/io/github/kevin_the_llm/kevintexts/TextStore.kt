@@ -279,6 +279,18 @@ class TextStore(private val context: Context) {
         }
     }
 
+    /** The SIM saved on a text. Null if the text or its SIM is not known. */
+    fun simOf(mms: Boolean, id: Long): Int? {
+        val table = if (mms) Telephony.Mms.CONTENT_URI else Telephony.Sms.CONTENT_URI
+        val column = if (mms) Telephony.Mms.SUBSCRIPTION_ID else Telephony.Sms.SUBSCRIPTION_ID
+        val uri = Uri.withAppendedPath(table, id.toString())
+        cr.query(uri, arrayOf(column), null, null, null)?.use { rows ->
+            if (!rows.moveToFirst() || rows.isNull(0)) return null
+            return rows.getInt(0).takeIf { it >= 0 }
+        }
+        return null
+    }
+
     /** Save a text that just arrived. Null if the store did not take it. */
     fun saveIncoming(address: String, body: String, sentAt: Long, subId: Int): StoredText? {
         val threadId = threadIdFor(address)

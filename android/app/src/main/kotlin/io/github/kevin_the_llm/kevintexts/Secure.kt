@@ -47,6 +47,9 @@ object Secure {
     /** When the relay token ends (Unix seconds), as the relay last said. 0: not known yet. */
     @Volatile private var tokenEndsAt: Long = 0L
 
+    /** The relay is new enough for pictures. Null: it has not said yet. */
+    @Volatile private var relayTakesPictures: Boolean? = null
+
     /** Hears "rooms", or a chat's id when that chat changed. */
     val watch = ChangeWatch()
 
@@ -134,6 +137,7 @@ object Secure {
         store = null
         front = null
         tokenEndsAt = 0L
+        relayTakesPictures = null
         state = "signedOut"
         Vault(context).write(null)
         SealedFile(context, "mls").write(null)
@@ -207,6 +211,7 @@ object Secure {
                         topUpKeyPackages()
                         sendWaiting()
                     }
+                    fetchPictures()
                 },
                 answered = { setState("home") },
                 waitForMail = { fetchAndOpen() },
@@ -242,6 +247,7 @@ object Secure {
         val currentEngine = engine ?: return
         val me = currentRelay.me()
         tokenEndsAt = me.tokenEndsAt
+        relayTakesPictures = me.takesPictures
         if (me.keyPackagesLeft >= KEY_PACKAGES_LOW) return
         val packages = currentEngine.newKeyPackages(KEY_PACKAGES_BATCH.toUInt())
         // Saved first: the private halves must not be lost once the public ones are out.
@@ -355,13 +361,15 @@ object Secure {
                 return null
             }
             "text" -> {
+                val picture = pictureFrom(json)
                 val message = StoredMessage(
                     id = json.optString("id").ifEmpty { UUID.randomUUID().toString() },
                     sender = text.sender,
-                    body = json.optString("body"),
+                    body = json.optString(if (picture == null) "body" else "words"),
                     date = json.optLong("sent", System.currentTimeMillis()),
                     mine = false,
                     state = "done",
+                    picture = picture,
                 )
                 val onScreen = front == text.chatId
                 store?.add(text.chatId, message, countUnread = !onScreen)
@@ -372,16 +380,78 @@ object Secure {
         }
     }
 
+    /** The picture a message came with, still to be fetched. Null for a message with words only. */
+    private fun pictureFrom(json: JSONObject): StoredPicture? {
+        val currentStore = store ?: return null
+        val described = json.optJSONObject("picture") ?: return null
+        val onRelay = PictureOnRelay.fromJson(described)
+        val state = if (onRelay == null) "gone" else "waiting"
+        return StoredPicture(currentStore.newPictureName(), state, onRelay)
+    }
+
+    /**
+     * Fetch the pictures of messages that came in. One that can't be fetched
+     * now stays for the next round: new messages must not wait behind it.
+     */
+    private suspend fun fetchPictures() {
+        val currentRelay = relay ?: return
+        val currentStore = store ?: return
+        for ((chatId, message) in currentStore.picturesToFetch()) {
+            val stored = message.picture ?: continue
+            val onRelay = stored.onRelay ?: continue
+            // Not under the gate: a slow download must not hold up a send.
+            val sealed = try {
+                currentRelay.fetchPicture(onRelay.id)
+            } catch (e: IOException) {
+                Log.w(TAG, "home went out of reach during a secure picture")
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "a secure picture was not fetched: " + e.javaClass.simpleName)
+                continue
+            }
+            val opened = sealed?.let { PictureSeal.open(it, onRelay.key, onRelay.hash) }
+            val kept = gate.withLock { keepPicture(currentStore, chatId, message, opened) }
+            if (kept && sealed != null) tellPictureDone(currentRelay, onRelay.id)
+            watch.changed(chatId)
+        }
+    }
+
+    /** Save a fetched picture, or note that it is gone. False if it could not be saved now. */
+    private fun keepPicture(
+        currentStore: SecureChats, chatId: String, message: StoredMessage, opened: ByteArray?,
+    ): Boolean {
+        val stored = message.picture ?: return false
+        // Signed out, or the chat was deleted, during the download.
+        if (store !== currentStore || !currentStore.has(chatId, message.id)) return false
+        try {
+            if (opened == null) {
+                currentStore.setPicture(stored, "gone", null)
+            } else {
+                currentStore.writePicture(stored.fileName, opened)
+                currentStore.setPicture(stored, "here", null)
+            }
+            currentStore.save()
+            return true
+        } catch (e: Exception) {
+            Log.w(TAG, "a secure picture was not saved: " + e.javaClass.simpleName)
+            return false
+        }
+    }
+
+    /** Best effort: without it, the relay forgets the picture after a month. */
+    private fun tellPictureDone(currentRelay: Relay, id: String) {
+        try {
+            currentRelay.pictureDone(id)
+        } catch (e: Exception) {
+            Log.w(TAG, "the relay still has a picture: " + e.javaClass.simpleName)
+        }
+    }
+
     /** Seal and send every message still waiting on this phone. */
     private fun sendWaiting() {
         val currentStore = store ?: return
         for ((chatId, message) in currentStore.waitingToSend()) {
-            val body = JSONObject()
-                .put("type", "text")
-                .put("id", message.id)
-                .put("body", message.body)
-                .put("sent", message.date)
-            if (sendOne(chatId, body)) {
+            if (sendOne(chatId, message)) {
                 currentStore.setState(chatId, message.id, "done")
             } else {
                 currentStore.setState(chatId, message.id, "failed")
@@ -396,9 +466,16 @@ object Secure {
      * failed and the round goes on to fetch new mail. A problem that may pass
      * is thrown, so the round handles it as before and tries again later.
      */
-    private fun sendOne(chatId: String, body: JSONObject): Boolean {
+    private fun sendOne(chatId: String, message: StoredMessage): Boolean {
         try {
+            val body = JSONObject()
+                .put("type", "text")
+                .put("id", message.id)
+                .put("body", message.body)
+                .put("sent", message.date)
+            if (message.picture != null) addPicture(body, chatId, message, message.picture)
             sealAndSend(chatId, body, ephemeral = false)
+            if (message.picture != null) store?.setPicture(message.picture, "here", null)
             return true
         } catch (e: IOException) {
             throw e
@@ -411,6 +488,31 @@ object Secure {
             Log.w(TAG, "a message could not be sealed: " + e.javaClass.simpleName)
             return false
         }
+    }
+
+    /**
+     * Leave the message's picture at the relay, and say in [body] where it
+     * is. An app from before pictures shows only "body", so that says to update.
+     */
+    private fun addPicture(body: JSONObject, chatId: String, message: StoredMessage, picture: StoredPicture) {
+        val onRelay = picture.onRelay ?: leaveAtRelay(chatId, message.id, picture)
+        body.put("picture", onRelay.toJson())
+            .put("words", message.body)
+            .put("body", Logic.pictureForOldApps(message.body))
+    }
+
+    /** Seal the picture and leave it at the relay for the chat's other members. */
+    private fun leaveAtRelay(chatId: String, messageId: String, picture: StoredPicture): PictureOnRelay {
+        val currentRelay = relay ?: throw SecureError("Sign in to secure chat first.")
+        val currentStore = store ?: throw SecureError("Sign in to secure chat first.")
+        val bytes = currentStore.readPicture(chatId, messageId) ?: throw SecureError("The picture is gone.")
+        val made = PictureSeal.seal(bytes)
+        val id = currentRelay.leavePicture(chatId, othersIn(chatId), made.sealed)
+        val onRelay = PictureOnRelay(id, made.key, made.hash)
+        // Kept, so a message that fails after this does not leave the picture there twice.
+        currentStore.setPicture(picture, picture.state, onRelay)
+        currentStore.save()
+        return onRelay
     }
 
     /** Seal [body] for a chat's other members and hand it to the relay. */
@@ -521,7 +623,7 @@ object Secure {
                     "date" to (last?.date ?: 0L),
                     // The chat list is not hidden from screen recorders, so
                     // it never shows words of a private chat.
-                    "snippet" to Logic.secureSnippet(private, last?.body ?: ""),
+                    "snippet" to Logic.secureSnippet(private, last?.body ?: "", last?.picture != null),
                     "unread" to currentStore.unread(chatId),
                     "private" to private,
                     // "Ask Kevin" works here: someone turned it on, and the chat is not private.
@@ -557,34 +659,61 @@ object Secure {
                 "state" to message.state,
                 "unreadable" to false,
                 "local" to (message.state != "done"),
+                "picture" to message.picture?.state,
             ))
         }
         return list
     }
 
-    /** Keep the message on this phone and send it when the relay is in reach. */
-    suspend fun send(chatId: String, body: String) {
-        if (body.isBlank()) return
+    /** The picture of a message, or null when it is not on this phone. */
+    fun picture(chatId: String, messageId: String): ByteArray? = store?.readPicture(chatId, messageId)
+
+    /**
+     * Keep the message on this phone and send it when the relay is in reach.
+     * Each of [pictures] is a message of its own, and the last has the words.
+     */
+    suspend fun send(chatId: String, body: String, pictures: List<ByteArray>) {
+        if (body.isBlank() && pictures.isEmpty()) return
+        if (pictures.isNotEmpty() && relayTakesPictures == false) {
+            throw SecureError("Your home server needs an update before it can pass on pictures.")
+        }
         gate.withLock {
             val currentStore = store ?: throw SecureError("Sign in to secure chat first.")
-            val message = StoredMessage(
-                id = UUID.randomUUID().toString(),
-                sender = me() ?: "",
-                body = body,
-                date = System.currentTimeMillis(),
-                mine = true,
-                state = "sending",
-            )
-            currentStore.add(chatId, message, countUnread = false)
+            val messages = ArrayList<StoredMessage>()
+            if (pictures.isEmpty()) messages.add(newMessage(body, null))
+            for ((index, picture) in pictures.withIndex()) {
+                val fileName = currentStore.newPictureName()
+                currentStore.writePicture(fileName, picture)
+                val words = if (index == pictures.lastIndex) body else ""
+                messages.add(newMessage(words, StoredPicture(fileName, "here")))
+            }
+            // Only now, so a full phone does not send half of the pictures.
+            for (message in messages) currentStore.add(chatId, message, countUnread = false)
             currentStore.save()
+            // A picture takes a moment to go out: show it as "Sending" until then.
+            watch.changed(chatId)
             try {
                 sendWaiting()
             } catch (e: IOException) {
                 // Not home now: it goes in the next round.
+            } catch (e: RelayRefused) {
+                // Kept on this phone too. An error here would make the person send it twice.
+                Log.w(TAG, "the relay refused for now: " + e.status)
             }
         }
         watch.changed(chatId)
     }
+
+    /** A message of this phone that still has to go out. */
+    private fun newMessage(body: String, picture: StoredPicture?) = StoredMessage(
+        id = UUID.randomUUID().toString(),
+        sender = me() ?: "",
+        body = body,
+        date = System.currentTimeMillis(),
+        mine = true,
+        state = "sending",
+        picture = picture,
+    )
 
     /** Take back a message that did not go out yet. */
     suspend fun cancel(chatId: String, messageId: String) {

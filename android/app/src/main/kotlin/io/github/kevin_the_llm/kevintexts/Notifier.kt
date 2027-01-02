@@ -66,6 +66,59 @@ class Notifier(private val context: Context) {
     }
 
     /**
+     * Lets the person float the chat of [who] over other apps. Android asks
+     * them first, with a button on the notification.
+     */
+    private fun bubble(who: ChatWho): NotificationCompat.BubbleMetadata {
+        val intent = Intent(context, BubbleActivity::class.java)
+            .setAction(OPEN_THREAD)
+            .setData(Uri.parse("kevintexts://thread/${who.threadId}"))
+            .putExtra(THREAD, who.threadId)
+        // Android adds flags of its own to a bubble's intent, so it must be
+        // mutable. It names its own class, so no other app gets it.
+        val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        val open = PendingIntent.getActivity(context, 0, intent,
+            mutable or PendingIntent.FLAG_UPDATE_CURRENT)
+        val face = Faces.full(context, who.title, who.numbers.firstOrNull() ?: "",
+            ChatColors(context).fillOf(who.threadId))
+        return NotificationCompat.BubbleMetadata.Builder(open, IconCompat.createWithAdaptiveBitmap(face))
+            .setDesiredHeight(BUBBLE_HEIGHT_DP)
+            .build()
+    }
+
+    /**
+     * The person read [threadId] in the app or in its bubble. Android takes
+     * a bubble away with its notification, so a chat in a bubble keeps a
+     * quiet one that is not in the list and has no dot.
+     */
+    fun seen(threadId: Long) {
+        val id = Logic.notificationId(threadId)
+        val shown = shownThreads().firstOrNull { it.id == id } ?: return
+        val isBubble = shown.notification.flags and Notification.FLAG_BUBBLE != 0
+        if (Build.VERSION.SDK_INT < 30 || !isBubble || hideWords()) {
+            cancel(threadId)
+            return
+        }
+        val bubble = shown.notification.bubbleMetadata
+        if (bubble != null && bubble.isNotificationSuppressed) return
+        val open = bubble?.intent
+        val face = bubble?.icon
+        if (open == null || face == null) {
+            cancel(threadId)
+            return
+        }
+        val quiet = Notification.BubbleMetadata.Builder(open, face)
+            .setDesiredHeight(BUBBLE_HEIGHT_DP)
+            .setSuppressNotification(true)
+            .build()
+        val n = Notification.Builder.recoverBuilder(context, shown.notification)
+            .setBubbleMetadata(quiet)
+            .setOnlyAlertOnce(true)
+            .build()
+        manager.notify(TAG_THREAD, id, n)
+    }
+
+    /**
      * The person changed if notifications show words. Make the ones that show
      * now again, with no sound, so they follow the new choice too. Android
      * drops updates that come too fast and does not say so, so they go out
@@ -141,7 +194,7 @@ class Notifier(private val context: Context) {
         val store = TextStore(context)
         val unread = store.unread(threadId, 8)
         if (unread.isEmpty()) {
-            cancel(threadId)
+            seen(threadId)
             return
         }
         // The person is looking at this chat. They see the text arrive.
@@ -198,6 +251,8 @@ class Notifier(private val context: Context) {
 
         val hide = hideWords()
         val code = unread.last().code()
+        // A bubble shows words, and Kevin may think this chat is spam.
+        val mayBubble = shortcut != null && !hide && !maySpam
         val n = NotificationCompat.Builder(context, if (maySpam) CHANNEL_SPAM else CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_text)
             .setColor(0xFFB5401F.toInt())
@@ -205,6 +260,7 @@ class Notifier(private val context: Context) {
             .apply {
                 if (shortcut != null) setShortcutId(shortcut).setLocusId(LocusIdCompat(shortcut))
             }
+            .apply { if (mayBubble) setBubbleMetadata(bubble(who)) }
             .setContentTitle(if (hide) Logic.hiddenWordsTitle(title, maySpam) else title)
             .setContentText(if (hide) Logic.hiddenWords(unread.size, who.group,
                     people.values.map { it.name?.toString() ?: "" })
@@ -380,6 +436,8 @@ class Notifier(private val context: Context) {
 
         /** Time for the last update to show, before the check. */
         private const val REFRESH_CHECK_MS = 1000L
+
+        private const val BUBBLE_HEIGHT_DP = 600
 
         const val CHANNEL = "texts"
         const val CHANNEL_SPAM = "spam"

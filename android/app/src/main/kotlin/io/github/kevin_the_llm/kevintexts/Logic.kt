@@ -250,7 +250,24 @@ object Logic {
 
     /** The words under a secure chat in the list. The list is not hidden
      *  from screen recorders, so a private chat shows none. */
-    fun secureSnippet(private: Boolean, snippet: String): String = if (private) "" else snippet
+    fun secureSnippet(private: Boolean, words: String, hasPicture: Boolean): String {
+        if (private) return ""
+        if (words.isBlank() && hasPicture) return "Picture"
+        return words
+    }
+
+    /** What an app from before pictures in secure chats shows in place of one. */
+    fun pictureForOldApps(words: String): String {
+        val note = "Sent a picture. Update Kevin Texts to see it."
+        if (words.isBlank()) return note
+        return words + "\n\n" + note
+    }
+
+    /** A picture for a secure chat: sharper than a picture text, as no phone company limits it. */
+    const val SECURE_MAX_SIDE = 2048
+
+    /** The relay takes a little more than this (MAX_FILE_BYTES in sealed_files.py). */
+    const val SECURE_PICTURE_BYTES = 700 * 1024
 
     enum class Notice { SHOW, CANCEL, NONE }
 
@@ -377,6 +394,28 @@ object Logic {
         httpStatus == 404 || httpStatus == 410 ->
             "Your phone company does not have it any more. Ask for the picture again."
         else -> FETCH_ADVICE
+    }
+
+    /** A SIM's name in the phone's settings, and its slot (1 or 2). */
+    data class SimLabel(val name: String, val slot: Int)
+
+    /** A name for each SIM. Two SIMs of one phone company get their slot too. */
+    fun simNames(sims: List<SimLabel>): List<String> = sims.map { sim ->
+        val isNameShared = sims.count { it.name == sim.name } > 1
+        when {
+            sim.name.isBlank() -> "SIM ${sim.slot}"
+            isNameShared -> "${sim.name} (SIM ${sim.slot})"
+            else -> sim.name
+        }
+    }
+
+    /**
+     * The [chosen] SIM, or the phone's choice if it was taken out: a text for
+     * it would only fail. With no list of [active] SIMs, it may still be there.
+     */
+    fun simToUse(chosen: Int, active: List<Int>): Int {
+        val isGone = active.isNotEmpty() && chosen !in active
+        return if (isGone) Sims.PHONE_CHOICE else chosen
     }
 
     /** One fetched picture text's keys, for [alreadySaved]. */

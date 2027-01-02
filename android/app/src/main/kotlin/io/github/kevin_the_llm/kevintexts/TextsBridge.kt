@@ -39,6 +39,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     private var permissionAnswer: MethodChannel.Result? = null
     private var launch: Map<String, Any?>? = null
     private var pictureAnswer: MethodChannel.Result? = null
+    private var pictureForSecureChat = false
     private var unlockAnswer: MethodChannel.Result? = null
 
     /** Pictures the person chose and has not sent yet, ready to send. */
@@ -224,17 +225,28 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 background(result) {
                     val sender = Sender(activity.applicationContext)
                     val pictures = tokens.mapNotNull { picked[it] }
+                    val sim = Sims(activity).ofChat(thread)
                     val ok = when {
                         pictures.size != tokens.size -> false
                         pictures.size > 1 && pictures.any { it.goesAlone } -> false
                         // One person and only words: a plain text.
-                        to.size == 1 && pictures.isEmpty() -> sender.send(to[0], body) != null
-                        else -> sender.sendMms(to, body, pictures)
+                        to.size == 1 && pictures.isEmpty() -> sender.send(to[0], body, sim) != null
+                        else -> sender.sendMms(to, body, pictures, sim)
                     }
                     if (ok) tokens.forEach { picked.remove(it) }
                     if (ok && thread >= 0) offerInShareMenu(thread)
                     ok
                 }
+            }
+            "chatSims" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                background(result, Work.read) { chatSims(thread) }
+            }
+            "chooseSim" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                val sim = (call.argument<Number>("sim") ?: Sims.PHONE_CHOICE).toInt()
+                Sims(activity).choose(thread, sim)
+                result.success(null)
             }
             "scheduleText" -> scheduleText(call, result)
             "scheduledTexts" -> {
@@ -258,9 +270,10 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                     wasThere
                 }
             }
+            "openBubbleSettings" -> result.success(openBubbleSettings())
             "maySendOnTime" -> result.success(ScheduledSender(activity).mayBeExact())
             "askToSendOnTime" -> result.success(askToSendOnTime())
-            "pickPicture" -> pickPicture(result)
+            "pickPicture" -> pickPicture(result, call.argument<Boolean>("secure") ?: false)
             "pictureLimit" -> background(result, Work.media) { pictureLimit() }
             "keepPicture" -> {
                 val bytes = call.argument<ByteArray>("bytes") ?: ByteArray(0)
@@ -350,7 +363,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()
                 background(result) {
                     TextStore(activity).markThreadRead(thread)
-                    Notifier(activity).cancel(thread)
+                    Notifier(activity).seen(thread)
                     true
                 }
             }
@@ -406,7 +419,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             "setOpenThread" -> {
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()
                 Notifier.openThread.set(this, thread)
-                if (thread >= 0) Notifier(activity).cancel(thread)
+                if (thread >= 0) Notifier(activity).seen(thread)
                 result.success(null)
             }
             "unlock" -> unlock(result)
@@ -612,6 +625,17 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         }
     }
 
+    /** The phone's SIMs, and the one that a chat's texts go out from now. */
+    private fun chatSims(thread: Long): Map<String, Any?> {
+        val sims = Sims(activity)
+        val chosen = sims.ofChat(thread)
+        val current = if (chosen == Sims.PHONE_CHOICE) sims.usual() else chosen
+        return mapOf(
+            "sims" to sims.all().map { mapOf("id" to it.id, "name" to it.name) },
+            "current" to current,
+        )
+    }
+
     /** Keep a text on the phone until its time. False: a picture is gone. */
     private fun scheduleText(call: MethodCall, result: MethodChannel.Result) {
         val thread = (call.argument<Number>("thread") ?: -1).toLong()
@@ -622,7 +646,8 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         background(result) {
             val attachments = tokens.mapNotNull { picked[it] }
             if (addresses.isEmpty() || attachments.size != tokens.size) return@background false
-            ScheduledTexts(activity).add(thread, addresses, body, attachments, sendAt)
+            val sim = Sims(activity).ofChat(thread)
+            ScheduledTexts(activity).add(thread, addresses, body, attachments, sendAt, sim)
             ScheduledSender(activity).setAlarm()
             for (token in tokens) picked.remove(token)
             true
@@ -633,6 +658,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     private fun scheduledTexts(thread: Long?): List<Map<String, Any?>> {
         val found = ArrayList<Map<String, Any?>>()
         val texts = ScheduledTexts(activity)
+        val sims = Sims(activity).all()
         for (text in texts.all()) {
             val textThread = texts.threadOf(text)
             if (thread != null && textThread != thread) continue
@@ -645,6 +671,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 "videos" to text.attachmentTypes.count { it.startsWith("video/") },
                 "voiceMessages" to text.attachmentTypes.count { it.startsWith("audio/") },
                 "mayHaveFailed" to text.mayHaveFailed,
+                "sim" to sims.firstOrNull { it.id == text.simId }?.name,
             ))
         }
         return found
@@ -667,6 +694,22 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         if (Build.VERSION.SDK_INT < 31) return false
         val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
             Uri.fromParts("package", activity.packageName, null))
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            false
+        }
+    }
+
+    /**
+     * Open the phone's own page that says which chats may float in a bubble.
+     * False if the phone has none (before Android 11).
+     */
+    private fun openBubbleSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
         return try {
             activity.startActivity(intent)
             true
@@ -913,17 +956,20 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     }
 
     /** Let the person choose one picture or video. It is made small, kept in
-     *  memory under a number, and a little copy goes back for the screen. */
-    private fun pickPicture(result: MethodChannel.Result) {
+     *  memory under a number, and a little copy goes back for the screen.
+     *  [forSecureChat]: pictures only, and not as small as for a text. */
+    private fun pickPicture(result: MethodChannel.Result, forSecureChat: Boolean) {
         if (pictureAnswer != null) {
             result.error("busy", "The question is already open.", null)
             return
         }
+        val types = if (forSecureChat) arrayOf("image/*") else arrayOf("image/*", "video/*")
         val intent = Intent(Intent.ACTION_GET_CONTENT)
-            .setType("*/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+            .setType(if (forSecureChat) "image/*" else "*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, types)
             .addCategory(Intent.CATEGORY_OPENABLE)
         pictureAnswer = result
+        pictureForSecureChat = forSecureChat
         try {
             activity.startActivityForResult(intent, ASK_PICTURE)
         } catch (e: RuntimeException) {
@@ -939,6 +985,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             answer.success(null)
             return
         }
+        val forSecureChat = pictureForSecureChat
         // The picker app could hand back any link, also one to this app's own files.
         if (!OtherAppsLink(activity).mayRead(uri)) {
             answer.error("failed", "link", null)
@@ -946,6 +993,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         }
         // Media, not the text store's thread: a video takes many seconds.
         background(answer, Work.media) {
+            if (forSecureChat) return@background pickedForSecure(uri)
             val budget = pictureLimit()
             val type = try {
                 activity.contentResolver.getType(uri)
@@ -966,9 +1014,28 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         }
     }
 
+    /** A picture for a secure chat, for Flutter: its token and little copy. */
+    private fun pickedForSecure(uri: Uri): Map<String, Any?> {
+        val pictures = Pictures(activity)
+        val bytes = pictures.forSecureChat(uri) ?: throw IllegalStateException("picture")
+        val token = keepPicture(Attachment(bytes, Attachment.PICTURE))
+        return mapOf("token" to token, "small" to pictures.small(uri, 320, 80))
+    }
+
+    /** The picked pictures with these tokens, for a secure chat. Null if one is no longer here. */
+    fun pickedForSecureChat(tokens: List<Int>): List<ByteArray>? {
+        val pictures = ArrayList<ByteArray>()
+        for (token in tokens) {
+            val attachment = picked[token] ?: return null
+            if (attachment.goesAlone) return null
+            pictures.add(attachment.bytes)
+        }
+        return pictures
+    }
+
     /** The most bytes that one picture, GIF or video on its own may have. */
     private fun pictureLimit(): Int =
-        Logic.bytesPerPicture(Sender(activity.applicationContext).maxTextBytes(), 1)
+        Logic.bytesPerPicture(Sender(activity.applicationContext).maxTextBytesOnAnySim(), 1)
 
     /** A still picture that Flutter already has, such as a sticker from the keyboard. */
     private fun keepForSending(bytes: ByteArray): Map<String, Any?> {
@@ -1004,7 +1071,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         keepScreenOn(true)
         background(result, Work.read) {
             sounds.stop()
-            val limit = Sender(activity.applicationContext).maxTextBytes()
+            val limit = Sender(activity.applicationContext).maxTextBytesOnAnySim()
             val budget = Logic.bytesPerPicture(limit, 1)
             val isRecording = recorder.start(budget)
             if (!isRecording) main.post { keepScreenOn(false) }

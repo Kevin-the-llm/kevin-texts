@@ -46,7 +46,9 @@ class SendLog(context: Context) {
                 map["late"] = true
                 map["wrote"] = wrote
             } else {
-                map["state"] = JSONObject(SendState.now(app))
+                val sim = TextStore(app).simOf(mms, id)
+                val state = if (sim == null) SendState.now(app) else SendState.now(app, sim)
+                map["state"] = JSONObject(state)
             }
             val kind = if (mms) "m" else "s"
             val key = "$kind:$id:$code"

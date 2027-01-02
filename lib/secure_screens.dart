@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'agents.dart';
 import 'chat_colors.dart';
+import 'chat_screen.dart' show PickedRow;
 import 'chat_search.dart';
 import 'drafts.dart';
 import 'group_details.dart';
@@ -19,6 +20,7 @@ import 'message_details.dart';
 import 'parts.dart';
 import 'safety_screen.dart';
 import 'secure.dart';
+import 'secure_picture.dart';
 import 'snooze.dart';
 import 'texts.dart';
 import 'web_card.dart';
@@ -281,6 +283,7 @@ class SecureChatScreen extends StatefulWidget {
     this.kevinButtons = const {'replies', 'write', 'sumup'},
     this.onPlainText,
     this.draft,
+    this.pictures = const [],
     this.now,
     this.search,
   });
@@ -307,6 +310,9 @@ class SecureChatScreen extends StatefulWidget {
 
   /// Words that wait in the box: a share from another app.
   final String? draft;
+
+  /// Pictures that wait in the box: picked on an older screen of this chat.
+  final List<Picked> pictures;
   final DateTime Function()? now;
 
   @override
@@ -366,10 +372,50 @@ class _SecureChatScreenState extends State<SecureChatScreen>
       widget.kevin != null && kevinMayRead(chat.kind) && _kevinOn;
   String get _draftKey => 's:${chat.id}';
 
-  /// The words not sent yet. A secure chat takes no pictures.
+  /// Pictures the person picked and did not send yet.
+  final _picked = <Picked>[];
+  bool _picking = false;
+
+  /// An agent reads words only.
+  bool get _takesPictures => chat.agent == null;
+  bool get _hasUnsent => _box.text.trim().isNotEmpty || _picked.isNotEmpty;
+
+  /// The words and pictures not sent yet. The pictures are now the caller's.
   UnsentDraft _takeUnsent() {
     _draft.handOver();
-    return UnsentDraft(_box.text, const []);
+    final unsent = UnsentDraft(_box.text, List.of(_picked));
+    _picked.clear();
+    return unsent;
+  }
+
+  Future<void> _pick() async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    try {
+      final picture = await widget.texts.pickPicture(secure: true);
+      if (picture == null) return;
+      if (mounted) {
+        setState(() => _picked.add(picture));
+      } else {
+        _forgetPicked([picture]);
+      }
+    } catch (_) {
+      _say('That did not work. Try a different picture.');
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  void _drop(Picked picture) {
+    setState(() => _picked.remove(picture));
+    _forgetPicked([picture]);
+  }
+
+  /// The phone does not have to keep these any more.
+  void _forgetPicked(List<Picked> pictures) {
+    for (final picture in pictures) {
+      widget.texts.dropPicture(picture.token).catchError((_) {});
+    }
   }
 
   late final _draft = DraftKeeper(widget.texts, _draftKey, _box);
@@ -389,6 +435,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _box.text = widget.draft ?? '';
+    _picked.addAll(widget.pictures);
     openDrafts[_draftKey] = _takeUnsent;
     _box.addListener(_typed);
     if (_private) ScreenHide.hold(widget.texts.setSecure);
@@ -511,6 +558,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     if (_private) ScreenHide.release(widget.texts.setSecure);
     chatColors.removeListener(_colorChanged);
     _draft.close();
+    _forgetPicked(_picked);
     _box.dispose();
     super.dispose();
   }
@@ -721,17 +769,42 @@ class _SecureChatScreenState extends State<SecureChatScreen>
 
   Future<void> _send() async {
     final body = _box.text.trim();
-    if (body.isEmpty) return;
+    if (!_hasUnsent) return;
+    final pictures = List.of(_picked);
     _box.clear();
+    setState(_picked.clear);
     try {
-      await widget.api.send(chat.id, body);
+      await widget.api.send(
+        chat.id,
+        body,
+        pictures: [for (final picture in pictures) picture.token],
+      );
+      _forgetPicked(pictures);
       // The new message is at the bottom, so show that end of the chat.
       if (mounted && _found != null) _closeSearch();
     } on SecureProblem catch (e) {
-      if (mounted && _box.text.isEmpty) _box.text = body;
+      _putBack(body, pictures);
       _say(e.words);
     } catch (_) {
-      if (mounted && _box.text.isEmpty) _box.text = body;
+      _putBack(body, pictures);
+      _say('That did not work. Try again.');
+    }
+  }
+
+  /// The message was not taken: the words and pictures go back in the box.
+  void _putBack(String body, List<Picked> pictures) {
+    if (!mounted) return _forgetPicked(pictures);
+    if (_box.text.isEmpty) _box.text = body;
+    setState(() => _picked.insertAll(0, pictures));
+  }
+
+  /// Take back a picture that did not go out.
+  Future<void> _remove(SecureMessage message) async {
+    try {
+      await widget.api.cancel(chat.id, message.id);
+    } on SecureProblem catch (e) {
+      _say(e.words);
+    } catch (_) {
       _say('That did not work. Try again.');
     }
   }
@@ -1061,6 +1134,17 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                             onPlainText: widget.onPlainText == null
                                 ? null
                                 : () => _asPlainText(messages[i]),
+                            onRemove: () => _remove(messages[i]),
+                            picture: messages[i].picture == null
+                                ? null
+                                : (width) => SecurePictureView(
+                                    api: widget.api,
+                                    chatId: chat.id,
+                                    message: messages[i],
+                                    width: width,
+                                    away: away,
+                                    onDetails: () => _showDetails(messages[i]),
+                                  ),
                             texts: widget.texts,
                             // Every member counts as a known person: the
                             // relay has no federation, and each account is
@@ -1150,11 +1234,19 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                   ],
                 ),
               ),
+            if (_picked.isNotEmpty) PickedRow(picked: _picked, onDrop: _drop),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
+                  if (_takesPictures) ...[
+                    _PictureButton(
+                      busy: _picking,
+                      onTap: _picked.length < 5 ? _pick : null,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   Expanded(
                     child: TextField(
                       controller: _box,
@@ -1195,12 +1287,41 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                         : 'Send secure message',
                     filled: true,
                     fill: _color?.deep,
-                    onTap: _box.text.trim().isEmpty ? null : _send,
+                    onTap: _hasUnsent ? _send : null,
                   ),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Add a picture", or a ring while the phone gets the picked one ready.
+class _PictureButton extends StatelessWidget {
+  const _PictureButton({required this.busy, required this.onTap});
+  final bool busy;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!busy) {
+      return RoundButton(
+        icon: Icons.image_outlined,
+        label: 'Add a picture',
+        onTap: onTap,
+      );
+    }
+    return const SizedBox(
+      width: 48,
+      height: 48,
+      child: Padding(
+        padding: EdgeInsets.all(12),
+        child: CircularProgressIndicator(
+          strokeWidth: 3,
+          semanticsLabel: 'Getting it ready',
         ),
       ),
     );
@@ -1253,6 +1374,8 @@ class _SecureBubble extends StatelessWidget {
     required this.waiting,
     required this.onDetails,
     required this.onPlainText,
+    required this.onRemove,
+    required this.picture,
     required this.texts,
     required this.kevin,
     this.markedWords,
@@ -1281,6 +1404,30 @@ class _SecureBubble extends StatelessWidget {
   /// bubble at once.
   final VoidCallback onDetails;
   final VoidCallback? onPlainText;
+
+  /// Take back a picture that did not go out. A plain text can't carry it.
+  final VoidCallback onRemove;
+
+  /// The message's picture, at most this wide. Null: it has none.
+  final Widget Function(double width)? picture;
+
+  /// The button under a message that did not go out. Null: there is none.
+  Widget? _unsentButton(KevinColors k) {
+    final onPressed = picture == null ? onPlainText : onRemove;
+    if (onPressed == null) return null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: k.chipInk,
+          side: BorderSide(color: k.peachEdge),
+          minimumSize: const Size(48, 44),
+        ),
+        child: Text(picture == null ? 'Send as plain text' : 'Remove'),
+      ),
+    );
+  }
 
   /// The words, with links to tap (the words can still be selected).
   Widget _words(BuildContext context, KevinColors k, Color ink) {
@@ -1362,25 +1509,27 @@ class _SecureBubble extends StatelessWidget {
               ),
             ),
           ),
-        GestureDetector(
-          onLongPress: onDetails,
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 4),
-            constraints: BoxConstraints(maxWidth: width),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: mine ? (waiting || failed ? k.card : mineColor) : k.card,
-              border: line,
-              borderRadius: BorderRadius.only(
-                topLeft: round,
-                topRight: round,
-                bottomLeft: mine ? round : tight,
-                bottomRight: mine ? tight : round,
+        ?picture?.call(width),
+        if (picture == null || message.body.isNotEmpty)
+          GestureDetector(
+            onLongPress: onDetails,
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 4),
+              constraints: BoxConstraints(maxWidth: width),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: mine ? (waiting || failed ? k.card : mineColor) : k.card,
+                border: line,
+                borderRadius: BorderRadius.only(
+                  topLeft: round,
+                  topRight: round,
+                  bottomLeft: mine ? round : tight,
+                  bottomRight: mine ? tight : round,
+                ),
               ),
+              child: _words(context, k, ink),
             ),
-            child: _words(context, k, ink),
           ),
-        ),
         if (mapLink != null)
           MapCard(
             key: ValueKey(mapLink),
@@ -1400,19 +1549,7 @@ class _SecureBubble extends StatelessWidget {
           ),
         if (waiting || failed) ...[
           note(failed ? 'Not sent' : 'Not sent yet. It waits for home.'),
-          if (onPlainText != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: OutlinedButton(
-                onPressed: onPlainText,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: k.chipInk,
-                  side: BorderSide(color: k.peachEdge),
-                  minimumSize: const Size(48, 44),
-                ),
-                child: const Text('Send as plain text'),
-              ),
-            ),
+          ?_unsentButton(k),
         ] else if (mine && message.state == SecureSend.sending)
           note('Sending'),
       ],

@@ -124,8 +124,11 @@ class LogicTest {
     }
 
     @Test fun privateChatShowsNoWordsInTheList() {
-        assertEquals("", Logic.secureSnippet(true, "It is a surprise."))
-        assertEquals("On my way", Logic.secureSnippet(false, "On my way"))
+        assertEquals("", Logic.secureSnippet(true, "It is a surprise.", false))
+        assertEquals("", Logic.secureSnippet(true, "", true))
+        assertEquals("On my way", Logic.secureSnippet(false, "On my way", false))
+        assertEquals("Look at this", Logic.secureSnippet(false, "Look at this", true))
+        assertEquals("Picture", Logic.secureSnippet(false, "", true))
     }
 
     @Test fun snoozeCountsUntilItsEnd() {
@@ -589,5 +592,19 @@ class LogicTest {
         assertEquals(360, Logic.smallerShortSide(480))
         assertEquals(null, Logic.smallerShortSide(144))
     }
-}
 
+    @Test fun twoSimsWithOneNameShowTheirSlots() {
+        val sims = listOf(Logic.SimLabel("Mint", 1), Logic.SimLabel("Mint", 2), Logic.SimLabel("", 3))
+        assertEquals(listOf("Mint (SIM 1)", "Mint (SIM 2)", "SIM 3"), Logic.simNames(sims))
+        val work = listOf(Logic.SimLabel("Home", 1), Logic.SimLabel("Work", 2))
+        assertEquals(listOf("Home", "Work"), Logic.simNames(work))
+    }
+
+    @Test fun aSimThatWasTakenOutIsNotUsed() {
+        assertEquals(2, Logic.simToUse(2, listOf(1, 2)))
+        assertEquals(Sims.PHONE_CHOICE, Logic.simToUse(2, listOf(1)))
+        assertEquals(Sims.PHONE_CHOICE, Logic.simToUse(Sims.PHONE_CHOICE, listOf(1, 2)))
+        // The phone gave no list of SIMs: keep to what the person chose.
+        assertEquals(2, Logic.simToUse(2, emptyList()))
+    }
+}

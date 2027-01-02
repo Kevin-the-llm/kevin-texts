@@ -112,6 +112,7 @@ class ChatRemoval(context: Context) {
     private fun forgetChat(threadId: Long) {
         ReactionLinks(app).clear(threadId)
         Stars(app).clear(threadId)
+        Sims(app).choose(threadId, Sims.PHONE_CHOICE)
         leaveList(threadId)
     }
 

@@ -226,6 +226,39 @@ class MicrophoneNotAllowed implements Exception {
   const MicrophoneNotAllowed();
 }
 
+/// A SIM that is on in this phone.
+class Sim {
+  const Sim(this.id, this.name);
+  final int id;
+  final String name;
+}
+
+/// The phone's SIMs, and the one that a chat's texts go out from.
+class ChatSims {
+  const ChatSims(this.sims, this.currentId);
+  final List<Sim> sims;
+  final int currentId;
+
+  /// With one SIM there is nothing to choose.
+  bool get hasChoice => sims.length > 1;
+
+  /// Null: the phone is set to ask each time, and no SIM is chosen here.
+  Sim? get current {
+    for (final sim in sims) {
+      if (sim.id == currentId) return sim;
+    }
+    return null;
+  }
+
+  static ChatSims fromMap(Map<Object?, Object?> m) {
+    final sims = m['sims'];
+    return ChatSims([
+      for (final sim in sims is List ? sims : const [])
+        if (sim is Map) Sim(_int(sim['id']), '${sim['name'] ?? ''}'),
+    ], _int(m['current']));
+  }
+}
+
 /// A text that waits on the phone until [sendAt].
 class ScheduledText {
   const ScheduledText({
@@ -237,6 +270,7 @@ class ScheduledText {
     this.videos = 0,
     this.voiceMessages = 0,
     this.mayHaveFailed = false,
+    this.simName,
   });
   final int id;
 
@@ -249,6 +283,9 @@ class ScheduledText {
   /// It was tried and did not end well. It waits for the person: sent again
   /// by itself, it could go out twice.
   final bool mayHaveFailed;
+
+  /// The SIM chosen for it. Null: none was chosen, or it is gone.
+  final String? simName;
 
   bool get hasAttachments => pictures + videos + voiceMessages > 0;
 
@@ -272,6 +309,7 @@ class ScheduledText {
     videos: _int(m['videos']),
     voiceMessages: _int(m['voiceMessages']),
     mayHaveFailed: m['mayHaveFailed'] == true,
+    simName: m['sim'] is String ? m['sim'] as String : null,
   );
 }
 
@@ -660,6 +698,12 @@ abstract interface class TextsApi {
     int? thread,
   });
 
+  /// The phone's SIMs, and the one that [send] uses for this chat.
+  Future<ChatSims> chatSims(int threadId);
+
+  /// Send this chat's texts from the SIM [simId] from now on.
+  Future<void> chooseSim(int threadId, int simId);
+
   /// Keep a text on the phone and send it at [sendAt]. [pictures] as in
   /// [send]. False if the phone did not take it.
   Future<bool> scheduleText(
@@ -723,6 +767,10 @@ abstract interface class TextsApi {
   /// Open the phone's own call app with [number] filled in. The person
   /// starts the call there. False if the phone has no call app.
   Future<bool> openCallApp(String number);
+
+  /// Open the phone's page that says which chats may float in a bubble.
+  /// False if the phone has none (before Android 11).
+  Future<bool> openBubbleSettings();
 
   /// The name the person gave a chat, or null. Groups and chats with one
   /// person alike.
@@ -882,7 +930,8 @@ abstract interface class TextsApi {
   /// Let the person choose a picture or a video to send. Null if they chose
   /// none. A video is made small first (it takes some seconds); one that
   /// can't fit even then throws [VideoTooLong].
-  Future<Picked?> pickPicture();
+  /// [secure]: for a secure chat, so pictures only, and not made as small.
+  Future<Picked?> pickPicture({bool secure = false});
 
   /// Make a picture ready to send: a GIF or a sticker from the keyboard. Null
   /// if the phone can't use it.
@@ -1030,6 +1079,18 @@ class Texts implements TextsApi {
       false;
 
   @override
+  Future<ChatSims> chatSims(int threadId) async => ChatSims.fromMap(
+    await _methods.invokeMapMethod<Object?, Object?>('chatSims', {
+          'thread': threadId,
+        }) ??
+        const {},
+  );
+
+  @override
+  Future<void> chooseSim(int threadId, int simId) => _methods
+      .invokeMethod<void>('chooseSim', {'thread': threadId, 'sim': simId});
+
+  @override
   Future<bool> scheduleText(
     int threadId,
     List<String> addresses,
@@ -1160,6 +1221,10 @@ class Texts implements TextsApi {
       return false;
     }
   }
+
+  @override
+  Future<bool> openBubbleSettings() async =>
+      await _methods.invokeMethod<bool>('openBubbleSettings') ?? false;
 
   @override
   Future<bool> openCallApp(String number) async {
@@ -1492,8 +1557,10 @@ class Texts implements TextsApi {
       -1;
 
   @override
-  Future<Picked?> pickPicture() async {
-    final m = await _methods.invokeMapMethod<Object?, Object?>('pickPicture');
+  Future<Picked?> pickPicture({bool secure = false}) async {
+    final m = await _methods.invokeMapMethod<Object?, Object?>('pickPicture', {
+      'secure': secure,
+    });
     final gif = m?['gif'];
     if (gif is Uint8List) return insertPicture(gif);
     final token = m?['token'], small = m?['small'];

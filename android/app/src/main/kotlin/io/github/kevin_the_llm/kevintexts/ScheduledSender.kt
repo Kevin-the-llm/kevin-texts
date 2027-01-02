@@ -51,7 +51,8 @@ class ScheduledSender(context: Context) {
     /** The person does not want to wait. False: it is gone, or it did not go out. */
     fun sendNow(id: Long): Boolean {
         val text = texts.find(id) ?: return false
-        val isTaken = send(text)
+        // The person is here, so a SIM that is gone does not stop the text.
+        val isTaken = send(text.copy(simId = Logic.simToUse(text.simId, activeSims())))
         setAlarm()
         return isTaken
     }
@@ -74,11 +75,16 @@ class ScheduledSender(context: Context) {
         return isTaken
     }
 
+    private fun activeSims(): List<Int> = Sims(app).all().map { it.id }
+
     private fun handOver(text: ScheduledText): Boolean {
+        // Never by itself from a number the person did not choose.
+        val isSimGone = Logic.simToUse(text.simId, activeSims()) != text.simId
+        if (isSimGone) return false
         val attachments = texts.attachments(text) ?: return false
         val isPlainText = text.addresses.size == 1 && attachments.isEmpty()
-        if (isPlainText) return Sender(app).send(text.addresses[0], text.body) != null
-        return Sender(app).sendMms(text.addresses, text.body, attachments)
+        if (isPlainText) return Sender(app).send(text.addresses[0], text.body, text.simId) != null
+        return Sender(app).sendMms(text.addresses, text.body, attachments, text.simId)
     }
 
     companion object {

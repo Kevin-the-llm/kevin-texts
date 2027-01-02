@@ -49,6 +49,12 @@ class Pictures(private val context: Context) {
         return if (bytes.size > Logic.GIF_MAX_BYTES) null else bytes
     }
 
+    /** The picture at [uri] as a JPEG for a secure chat. */
+    fun forSecureChat(uri: Uri): ByteArray? {
+        val bitmap = read(Logic.SECURE_MAX_SIDE) { cr.openInputStream(uri) } ?: return null
+        return squeeze(bitmap, Logic.SECURE_PICTURE_BYTES)
+    }
+
     /** The first bytes of [stream], [limit] at most. */
     private fun readAtMost(stream: InputStream, limit: Int): ByteArray {
         val found = ByteArrayOutputStream()

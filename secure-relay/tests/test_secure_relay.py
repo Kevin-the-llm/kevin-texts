@@ -24,6 +24,7 @@ import agents  # noqa: E402
 import login  # noqa: E402
 import mailbox  # noqa: E402
 import relay  # noqa: E402
+import sealed_files  # noqa: E402
 
 ALEX = "alex@home.example"
 SAM = "sam@home.example"
@@ -701,6 +702,89 @@ class EmailKeys(unittest.TestCase):
 
     def test_the_old_key_was_the_local_part(self):
         self.assertEqual(login.old_account_key("Sam.Lee@home.example"), "sam-lee")
+
+
+class Pictures(RelayTest):
+    """Alex and Sam share a chat. Robin is not in it."""
+
+    def setUp(self):
+        super().setUp()
+        self.call("POST", "/api/messages", "token-alex", {
+            "kind": "commit", "group": "g1", "epoch": 0, "body": sealed("start"),
+            "welcome": sealed("welcome"), "welcome_to": [SAM]})
+
+    def leave_picture(self, token="token-alex", recipients=(SAM,), body=None):
+        """Leave one stand-in sealed picture for the chat."""
+        return self.call("POST", "/api/files", token, {
+            "group": "g1", "to": list(recipients), "body": body or sealed("picture")})
+
+    def files_left(self):
+        """How many files the relay still holds."""
+        with mailbox.connect() as connection:
+            return connection.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+
+    def test_a_picture_reaches_the_other_phone_and_is_then_forgotten(self):
+        status, left = self.leave_picture()
+        self.assertEqual(status, 200)
+        status, answer = self.call("GET", "/api/files/" + left["id"], "token-sam")
+        self.assertEqual(status, 200)
+        self.assertEqual(answer["body"], sealed("picture"))
+        status, _ = self.call("POST", "/api/files/done", "token-sam", {"id": left["id"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.files_left(), 0)
+        status, _ = self.call("GET", "/api/files/" + left["id"], "token-sam")
+        self.assertEqual(status, 404)
+
+    def test_only_a_recipient_can_fetch_or_finish_a_picture(self):
+        _, left = self.leave_picture()
+        status, _ = self.call("GET", "/api/files/" + left["id"], "token-robin")
+        self.assertEqual(status, 404)
+        self.call("POST", "/api/files/done", "token-robin", {"id": left["id"]})
+        self.assertEqual(self.files_left(), 1)
+
+    def test_a_picture_waits_for_every_recipient(self):
+        self.call("POST", "/api/messages", "token-alex", {
+            "kind": "commit", "group": "g1", "epoch": 1, "body": sealed("add"), "to": [SAM],
+            "welcome": sealed("welcome"), "welcome_to": [ROBIN]})
+        _, left = self.leave_picture(recipients=(SAM, ROBIN))
+        self.call("POST", "/api/files/done", "token-sam", {"id": left["id"]})
+        status, _ = self.call("GET", "/api/files/" + left["id"], "token-robin")
+        self.assertEqual(status, 200)
+
+    def test_pictures_stay_inside_the_chat(self):
+        status, _ = self.leave_picture(token="token-robin")
+        self.assertEqual(status, 403)
+        status, _ = self.leave_picture(recipients=(ROBIN,))
+        self.assertEqual(status, 403)
+        self.assertEqual(self.files_left(), 0)
+
+    def test_the_biggest_picture_fits_and_a_bigger_one_does_not(self):
+        biggest = base64.b64encode(b"x" * sealed_files.MAX_FILE_BYTES).decode()
+        status, _ = self.leave_picture(body=biggest)
+        self.assertEqual(status, 200)
+        too_big = base64.b64encode(b"x" * (sealed_files.MAX_FILE_BYTES + 1)).decode()
+        status, _ = self.leave_picture(body=too_big)
+        self.assertEqual(status, 400)
+
+    def test_one_account_cannot_fill_the_disk(self):
+        with mock.patch.object(sealed_files, "MAX_WAITING_BYTES", 10):
+            first, _ = self.leave_picture()
+            second, _ = self.leave_picture()
+        self.assertEqual((first, second), (200, 413))
+
+    def test_a_picture_nobody_fetched_goes_after_a_month(self):
+        self.leave_picture()
+        with mailbox.connect() as connection:
+            connection.execute("UPDATE files SET added_at = added_at - ?", (mailbox.KEEP_SECONDS + 1,))
+        sealed_files.drop_old()
+        self.assertEqual(self.files_left(), 0)
+        with mailbox.connect() as connection:
+            waiting = connection.execute("SELECT COUNT(*) FROM file_recipients").fetchone()[0]
+        self.assertEqual(waiting, 0)
+
+    def test_the_relay_says_that_it_takes_pictures(self):
+        _, me = self.call("GET", "/api/me", "token-alex")
+        self.assertTrue(me["takes_pictures"])
 
 
 if __name__ == "__main__":
