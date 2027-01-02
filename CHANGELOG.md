@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.15.0...v0.16.0) (2027-01-02)
+
+
+### Features
+
+* keep deleted chats in a trash folder for 30 days ([#84](https://github.com/Kevin-the-llm/kevin-texts/issues/84)) ([c4252c1](https://github.com/Kevin-the-llm/kevin-texts/commit/c4252c185bbbfae119c328e9f1fc92fe2bc0224f))
+* open a chat at the exact text that Kevin links to ([#91](https://github.com/Kevin-the-llm/kevin-texts/issues/91)) ([c5df0bc](https://github.com/Kevin-the-llm/kevin-texts/commit/c5df0bcd93415efbc9a4f9e04ab72f0b700f3d82))
+
 ## [0.15.0](https://github.com/Kevin-the-llm/kevin-texts/compare/v0.14.0...v0.15.0) (2027-01-02)
 
 
