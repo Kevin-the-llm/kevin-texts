@@ -19,6 +19,8 @@ data class ScheduledText(
      * middle of it. It never goes out again by itself: it could go out twice.
      */
     val mayHaveFailed: Boolean = false,
+    /** The SIM the chat used when the text was scheduled (see [Sims.ofChat]). */
+    val simId: Int = Sims.PHONE_CHOICE,
 )
 
 /**
@@ -46,6 +48,7 @@ class ScheduledTexts(context: Context) {
         body: String,
         attachments: List<Attachment>,
         sendAt: Long,
+        simId: Int,
     ) {
         // Saving now would write over the texts that are in it.
         if (file.isUnreadable()) throw IllegalStateException("scheduled texts can't be read")
@@ -55,7 +58,7 @@ class ScheduledTexts(context: Context) {
         val id = maxOf(System.currentTimeMillis(), newestId + 1)
         attachments.forEachIndexed { i, attachment -> attachmentFile(id, i).write(attachment.bytes) }
         val types = attachments.map { it.mimeType }
-        save(before + ScheduledText(id, threadId, addresses, body, sendAt, types))
+        save(before + ScheduledText(id, threadId, addresses, body, sendAt, types, simId = simId))
     }
 
     /** Put [changed] in the place of the text with the same id. */
@@ -117,6 +120,7 @@ class ScheduledTexts(context: Context) {
         .put("sendAt", text.sendAt)
         .put("types", JSONArray(text.attachmentTypes))
         .put("mayHaveFailed", text.mayHaveFailed)
+        .put("sim", text.simId)
 
     private fun fromJson(json: JSONObject): ScheduledText {
         val addresses = json.getJSONArray("addresses")
@@ -128,6 +132,8 @@ class ScheduledTexts(context: Context) {
             sendAt = json.getLong("sendAt"),
             attachmentTypes = typesFrom(json),
             mayHaveFailed = json.getBoolean("mayHaveFailed"),
+            // Not there in a text that an older version saved.
+            simId = json.optInt("sim", Sims.PHONE_CHOICE),
         )
     }
 

@@ -223,17 +223,28 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 background(result) {
                     val sender = Sender(activity.applicationContext)
                     val pictures = tokens.mapNotNull { picked[it] }
+                    val sim = Sims(activity).ofChat(thread)
                     val ok = when {
                         pictures.size != tokens.size -> false
                         pictures.size > 1 && pictures.any { it.goesAlone } -> false
                         // One person and only words: a plain text.
-                        to.size == 1 && pictures.isEmpty() -> sender.send(to[0], body) != null
-                        else -> sender.sendMms(to, body, pictures)
+                        to.size == 1 && pictures.isEmpty() -> sender.send(to[0], body, sim) != null
+                        else -> sender.sendMms(to, body, pictures, sim)
                     }
                     if (ok) tokens.forEach { picked.remove(it) }
                     if (ok && thread >= 0) offerInShareMenu(thread)
                     ok
                 }
+            }
+            "chatSims" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                background(result, Work.read) { chatSims(thread) }
+            }
+            "chooseSim" -> {
+                val thread = (call.argument<Number>("thread") ?: -1).toLong()
+                val sim = (call.argument<Number>("sim") ?: Sims.PHONE_CHOICE).toInt()
+                Sims(activity).choose(thread, sim)
+                result.success(null)
             }
             "scheduleText" -> scheduleText(call, result)
             "scheduledTexts" -> {
@@ -603,6 +614,17 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         }
     }
 
+    /** The phone's SIMs, and the one that a chat's texts go out from now. */
+    private fun chatSims(thread: Long): Map<String, Any?> {
+        val sims = Sims(activity)
+        val chosen = sims.ofChat(thread)
+        val current = if (chosen == Sims.PHONE_CHOICE) sims.usual() else chosen
+        return mapOf(
+            "sims" to sims.all().map { mapOf("id" to it.id, "name" to it.name) },
+            "current" to current,
+        )
+    }
+
     /** Keep a text on the phone until its time. False: a picture is gone. */
     private fun scheduleText(call: MethodCall, result: MethodChannel.Result) {
         val thread = (call.argument<Number>("thread") ?: -1).toLong()
@@ -613,7 +635,8 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         background(result) {
             val attachments = tokens.mapNotNull { picked[it] }
             if (addresses.isEmpty() || attachments.size != tokens.size) return@background false
-            ScheduledTexts(activity).add(thread, addresses, body, attachments, sendAt)
+            val sim = Sims(activity).ofChat(thread)
+            ScheduledTexts(activity).add(thread, addresses, body, attachments, sendAt, sim)
             ScheduledSender(activity).setAlarm()
             for (token in tokens) picked.remove(token)
             true
@@ -624,6 +647,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     private fun scheduledTexts(thread: Long?): List<Map<String, Any?>> {
         val found = ArrayList<Map<String, Any?>>()
         val texts = ScheduledTexts(activity)
+        val sims = Sims(activity).all()
         for (text in texts.all()) {
             val textThread = texts.threadOf(text)
             if (thread != null && textThread != thread) continue
@@ -636,6 +660,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 "videos" to text.attachmentTypes.count { it.startsWith("video/") },
                 "voiceMessages" to text.attachmentTypes.count { it.startsWith("audio/") },
                 "mayHaveFailed" to text.mayHaveFailed,
+                "sim" to sims.firstOrNull { it.id == text.simId }?.name,
             ))
         }
         return found
@@ -681,6 +706,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         Drafts(activity).forget("t:$thread")
         Snoozes(activity).set(Logic.textKey(thread), null)
         AppSettings(activity).forgetMemory(thread)
+        Sims(activity).choose(thread, Sims.PHONE_CHOICE)
         TextStore(activity).deleteThread(thread)
         Notifier(activity).cancel(thread)
         ChatShortcuts(activity.applicationContext).showRecent()
@@ -1014,7 +1040,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
 
     /** The most bytes that one picture, GIF or video on its own may have. */
     private fun pictureLimit(): Int =
-        Logic.bytesPerPicture(Sender(activity.applicationContext).maxTextBytes(), 1)
+        Logic.bytesPerPicture(Sender(activity.applicationContext).maxTextBytesOnAnySim(), 1)
 
     /** A still picture that Flutter already has, such as a sticker from the keyboard. */
     private fun keepForSending(bytes: ByteArray): Map<String, Any?> {
@@ -1050,7 +1076,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         keepScreenOn(true)
         background(result, Work.read) {
             sounds.stop()
-            val limit = Sender(activity.applicationContext).maxTextBytes()
+            val limit = Sender(activity.applicationContext).maxTextBytesOnAnySim()
             val budget = Logic.bytesPerPicture(limit, 1)
             val isRecording = recorder.start(budget)
             if (!isRecording) main.post { keepScreenOn(false) }

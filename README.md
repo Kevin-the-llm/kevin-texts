@@ -99,6 +99,12 @@ for reading, changing and building the app and its servers.
   minute after it starts and is unlocked. Android can send it up to an hour
   late until you allow "Alarms & reminders", which the app offers when you
   pick a time. Secure chats can't schedule yet.
+- **Two SIMs.** On a phone with more than one SIM, a line above the text box
+  names the SIM that the chat sends from. Tap it to choose another one for that
+  chat. It counts for plain, picture, group and scheduled texts and for replies
+  from a notification. A chat with no choice uses the SIM in the phone's
+  settings. If a scheduled text's SIM is not in the phone at its time, the text
+  does not go out by itself, and the app tells you.
 - **GIFs and stickers.** Tap the GIF or sticker button of your keyboard (Gboard
   and others have them) and pick one: it goes in the text, and nothing goes out
   until you tap Send. A GIF from the picture button, the share menu or a
