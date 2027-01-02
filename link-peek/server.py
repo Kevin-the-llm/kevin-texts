@@ -1,25 +1,30 @@
-"""link-peek -- finds the place behind a short Google Maps link for Kevin Texts.
+"""link-peek -- finds what is behind a link in a text, for Kevin Texts.
 
 A text can hold a short link like https://maps.app.goo.gl/AbC. The short link
 hides the place. The app asks here, and this service asks Google where the
 link goes. It reads ONLY the "go to" address (the Location header) and never
 the page. The place name and address are in that address.
 
-  POST /api/link/peek   the app. Body {"url": "<short link>"}. Its Kevin
+Any other web link gets a website preview: website.py reads the page's title,
+a few words and its picture, so the phone never asks the website.
+
+  POST /api/link/peek   the app. Body {"url": "<link>"}. Its Kevin
                         login (Bearer) is checked with the chat server
                         (GET /api/user).
-                        Gives {"found": true, "name", "address", "lat",
-                        "lng"} or {"found": false}.
+                        A short Maps link gives {"found": true, "name",
+                        "address", "lat", "lng"}. Another web link gives
+                        {"found": true, "title", "description", "picture"}
+                        (base64, or ""). Or {"found": false}.
   GET  /health          the liveness probe.
 
-Only short Maps links are asked about: the host must be maps.app.goo.gl (or
-goo.gl with a /maps/ path), and each "go to" step must stay on those hosts or
-Google's own Maps pages. Anything else is refused before a request is made.
+For a short Maps link (maps.app.goo.gl, or goo.gl with a /maps/ path), each
+"go to" step must stay on those hosts or Google's own Maps pages. What a
+website may and may not do is in website.py.
 
 Nothing is written to disk and no link is logged. Answers are kept in memory
 for a day, so a link that is shown many times is asked about once. A failed
 ask (no network, a timeout, a 5xx) is not kept, so it is asked again.
-Limits: 300 look-ups a person a day, 3 "go to" steps a link.
+Limits: 300 places and 300 websites a person a day.
 """
 import hashlib
 import http.client
@@ -33,6 +38,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import website
+from website import AskFailed
+
 CHAT_URL = os.environ.get("CHAT_URL", "").rstrip("/")
 PORT = int(os.environ.get("PORT", "9910"))
 
@@ -40,6 +48,8 @@ MAX_BODY = 4096
 MAX_STEPS = 3
 MAX_PER_DAY = 300
 KEEP_ANSWER = 86400
+# Previews hold pictures, and the container has 128 MB.
+MAX_KEPT_PREVIEW_BYTES = 24 * 1024 * 1024
 SHORT_HOSTS = ("maps.app.goo.gl", "goo.gl")
 PLACE_HOSTS = ("www.google.com", "google.com", "maps.google.com")
 
@@ -50,6 +60,7 @@ UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
 _lock = threading.Lock()
 _logins = {}
 _answers = {}
+_previews = {}
 _counts = {}
 
 
@@ -176,10 +187,6 @@ class _NoFollow(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_NoFollow)
 
 
-class AskFailed(Exception):
-    """Google could not be asked (no network, a timeout, a 5xx). Not kept."""
-
-
 def next_step(url):
     """Ask once and give the "go to" address, or None. The page is not read.
     Raises AskFailed when there was no real answer, so it is not kept."""
@@ -216,18 +223,20 @@ def peek(url, step=None):
     return {"found": False}
 
 
-def over_limit(email, now=None):
-    """Count one look-up for this person; True if past today's limit."""
+def over_limit(email, kind="place", now=None):
+    """Count one look-up of this kind for this person; True if past today's
+    limit. Websites count apart, so they can't use up the places."""
     now = now or time.time()
     day = time.strftime("%Y%m%d", time.gmtime(now))
     tag = hashlib.sha256(email.strip().lower().encode()).hexdigest()[:12]
+    count_key = kind + ":" + tag
     with _lock:
         # A new day starts every count again.
         if _counts.get("day") != day:
             _counts.clear()
             _counts["day"] = day
-        _counts[tag] = _counts.get(tag, 0) + 1
-        return _counts[tag] > MAX_PER_DAY
+        _counts[count_key] = _counts.get(count_key, 0) + 1
+        return _counts[count_key] > MAX_PER_DAY
 
 
 def answer_for(url, step=None, now=None):
@@ -247,6 +256,41 @@ def answer_for(url, step=None, now=None):
             _answers.clear()
         _answers[key] = (result, now)
     return result
+
+
+def preview_for(url, now=None):
+    """The kept website preview for a link, or a fresh one. Keyed by a hash."""
+    now = now or time.time()
+    key = hashlib.sha256(url.encode()).hexdigest()
+    with _lock:
+        hit = _previews.get(key)
+        if hit and now - hit[1] < KEEP_ANSWER:
+            return hit[0]
+    try:
+        preview = website.website_preview(url)
+    except AskFailed:
+        return website.NO_PREVIEW
+    with _lock:
+        _previews.pop(key, None)
+        _previews[key] = (preview, now)
+        drop_old_previews()
+    return preview
+
+
+def drop_old_previews():
+    """Drop the oldest previews until the rest fit. Call it with the lock."""
+    kept_bytes = 0
+    for preview, _ in _previews.values():
+        kept_bytes += preview_bytes(preview)
+    while kept_bytes > MAX_KEPT_PREVIEW_BYTES:
+        oldest_key = next(iter(_previews))
+        oldest_preview, _ = _previews.pop(oldest_key)
+        kept_bytes -= preview_bytes(oldest_preview)
+
+
+def preview_bytes(preview):
+    """About how much memory a kept preview takes."""
+    return 2048 + len(preview.get("picture", ""))
 
 
 class Api(http.server.BaseHTTPRequestHandler):
@@ -288,11 +332,19 @@ class Api(http.server.BaseHTTPRequestHandler):
             url = json.loads(self.rfile.read(size)).get("url", "")
         except (ValueError, AttributeError, RecursionError):
             return self._send(400, {"error": "body is not usable JSON"})
-        if not isinstance(url, str) or not is_short_link(url):
-            return self._send(400, {"error": "not a short maps link"})
-        if over_limit(email):
+        if not isinstance(url, str):
+            return self._send(400, {"error": "not a link"})
+        if is_short_link(url):
+            return self._answer(email, url, "place", answer_for)
+        if website.is_web_link(url):
+            return self._answer(email, url, "website", preview_for)
+        return self._send(400, {"error": "not a link to look up"})
+
+    def _answer(self, email, url, kind, look_up):
+        """Look the link up, unless the person is past today's limit."""
+        if over_limit(email, kind):
             return self._send(429, {"error": "too many look-ups today"})
-        return self._send(200, answer_for(url))
+        return self._send(200, look_up(url))
 
 
 def main():
