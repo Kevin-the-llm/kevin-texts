@@ -56,12 +56,12 @@ class ChatShortcuts(private val context: Context) {
         null
     }
 
-    /** The chat has a new name. A chat with no shortcut gets none here. */
+    /** The chat has a new name or color. A chat with no shortcut gets none here. */
     fun rename(chat: ChatWho) {
         try {
             ShortcutManagerCompat.updateShortcuts(context, listOf(build(chat)))
         } catch (e: RuntimeException) {
-            Log.w(Sender.TAG, "a shortcut kept its old name: " + e.javaClass.simpleName)
+            Log.w(Sender.TAG, "a shortcut kept its old look: " + e.javaClass.simpleName)
         }
     }
 
@@ -149,7 +149,8 @@ class ChatShortcuts(private val context: Context) {
             .setRank(rank)
             .setIntent(open)
             .setIcon(IconCompat.createWithAdaptiveBitmap(
-                Faces.full(context, label, chat.numbers.firstOrNull() ?: "")))
+                Faces.full(context, label, chat.numbers.firstOrNull() ?: "",
+                    ChatColors(context).fillOf(chat.threadId))))
             .setPersons(chat.numbers.mapIndexed { i, n ->
                 Person.Builder().setName(chat.names.getOrNull(i) ?: n).setKey(n).build()
             }.toTypedArray())

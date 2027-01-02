@@ -692,6 +692,13 @@ abstract interface class TextsApi {
   /// the name. Gives the name as it was saved.
   Future<String?> setGroupName(int threadId, String? name);
 
+  /// The color the person picked for each chat: the chat's key (see
+  /// archiveKey) to the color's name (see ChatColor).
+  Future<Map<String, String>> chatColors();
+
+  /// Pick a chat's color, or give it the app's own again (null).
+  Future<void> setChatColor(String key, String? color);
+
   /// The pinned chats' keys (see archiveKey), top first. Text chats and
   /// secure chats share one order.
   Future<List<String>> pins();
@@ -1342,6 +1349,14 @@ class Texts implements TextsApi {
   @override
   Future<String?> setGroupName(int threadId, String? name) => _methods
       .invokeMethod<String>('setGroupName', {'thread': threadId, 'name': name});
+
+  @override
+  Future<Map<String, String>> chatColors() async =>
+      await _methods.invokeMapMethod<String, String>('chatColors') ?? const {};
+
+  @override
+  Future<void> setChatColor(String key, String? color) => _methods
+      .invokeMethod<void>('setChatColor', {'key': key, 'color': color});
 
   @override
   Future<List<String>> pins() async =>

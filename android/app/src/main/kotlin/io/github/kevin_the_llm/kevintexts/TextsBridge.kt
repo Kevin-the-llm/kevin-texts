@@ -569,6 +569,16 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 tell.run()
                 result.success(null)
             }
+            "chatColors" -> result.success(ChatColors(activity).all())
+            "setChatColor" -> {
+                val key = call.argument<String>("key") ?: ""
+                val color = call.argument<String>("color")
+                background(result) {
+                    ChatColors(activity).set(key, color)
+                    Logic.archivedThread(key)?.let { showNewLook(it) }
+                    null
+                }
+            }
             "groupName" -> {
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()
                 result.success(GroupNames(activity).of(thread))
@@ -663,6 +673,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     /** Delete a chat with everything the app keeps about it. On Work.thread. */
     private fun deleteChat(thread: Long) {
         Pins(activity).setPinned(Logic.textKey(thread), false)
+        ChatColors(activity).set(Logic.textKey(thread), null)
         // Before the texts go: the widget's title comes from the chat's people.
         nameGroup(thread, null)
         ChatShortcuts(activity.applicationContext).remove(thread)
@@ -729,7 +740,12 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         val names = GroupNames(app)
         val before = names.of(thread)
         names.set(thread, name)
-        if (names.of(thread) == before) return
+        if (names.of(thread) != before) showNewLook(thread)
+    }
+
+    /** A chat's name or color changed: show it on its widgets and shortcut. */
+    private fun showNewLook(thread: Long) {
+        val app = activity.applicationContext
         val who = TextStore(app).who(thread)
         ChatWidget.rename(app, thread, who.title.ifBlank { "No number" })
         ChatShortcuts(app).rename(who)
