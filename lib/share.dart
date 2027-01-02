@@ -244,6 +244,8 @@ class _ShareScreenState extends State<ShareScreen> {
           name: chat.people,
           seed: chat.members.isEmpty ? chat.id : chat.members.first,
           size: 40,
+          // A private chat has no color of its own.
+          chatKey: chat.private ? null : 's:${chat.id}',
         ),
         title: Text(
           chat.title,
@@ -265,7 +267,12 @@ class _ShareScreenState extends State<ShareScreen> {
     final thread = chat as ChatThread;
     final seed = thread.addresses.isEmpty ? '' : thread.addresses.first;
     return ListTile(
-      leading: Avatar(name: thread.title, seed: seed, size: 40),
+      leading: Avatar(
+        name: thread.title,
+        seed: seed,
+        size: 40,
+        chatKey: 't:${thread.id}',
+      ),
       title: Text(
         thread.title,
         maxLines: 1,

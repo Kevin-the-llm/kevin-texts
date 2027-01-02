@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'agents.dart';
+import 'chat_colors.dart';
 import 'chat_search.dart';
 import 'drafts.dart';
 import 'group_details.dart';
@@ -390,6 +391,8 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     openDrafts[_draftKey] = _takeUnsent;
     _box.addListener(_typed);
     if (_private) ScreenHide.hold(widget.texts.setSecure);
+    chatColors.addListener(_colorChanged);
+    loadChatColors(widget.texts);
     _changes = widget.api.changes.listen((what) {
       if (what == chat.id) _load();
       if (what == 'rooms') {
@@ -505,6 +508,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     if (_iType) widget.api.setTyping(chat.id, false).catchError((_) {});
     if (!newer) widget.api.close(chat.id).catchError((_) {});
     if (_private) ScreenHide.release(widget.texts.setSecure);
+    chatColors.removeListener(_colorChanged);
     _draft.close();
     _box.dispose();
     super.dispose();
@@ -579,10 +583,22 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     );
   }
 
+  /// The chat's key in the archive and among the colors.
+  String get _chatKey => 's:${chat.id}';
+
+  /// The color the person picked for this chat. Null: the app's own. A
+  /// private chat stays dark, so it never looks like another kind of chat.
+  ChatColor? get _color => _private ? null : chatColors.value[_chatKey];
+
+  void _colorChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _onMenu(String choice) {
     if (choice == 'kevin') _setKevin(!_kevinOn);
     if (choice == 'safety') _openSafetyNumber();
     if (choice == 'rename') _rename();
+    if (choice == 'color') askChatColor(context, widget.texts, _chatKey);
     if (choice == 'snooze') _changeSnooze();
   }
 
@@ -801,7 +817,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
     final messages = _messages;
     final now = (widget.now ?? DateTime.now)();
     final away = _state == SecureState.away;
-    final mineColor = _private ? k.ink : k.coralDeep;
+    final mineColor = _private ? k.ink : _color?.deep ?? k.coralDeep;
     final onMine = _private ? k.bg : Colors.white;
     final group = chat.members.length > 1;
     final found = _found;
@@ -905,6 +921,11 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                   child: const Text('Kevin can help'),
                 ),
               const PopupMenuItem(value: 'rename', child: Text('Rename chat')),
+              if (!_private)
+                const PopupMenuItem(
+                  value: 'color',
+                  child: Text('Change color'),
+                ),
               PopupMenuItem(
                 value: 'snooze',
                 child: Text(
@@ -928,6 +949,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                 name: chat.people,
                 seed: chat.members.isEmpty ? chat.id : chat.members.first,
                 size: 40,
+                chatKey: _private ? null : _chatKey,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1156,7 +1178,10 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                         ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(24),
-                          borderSide: BorderSide(color: mineColor, width: 2),
+                          borderSide: BorderSide(
+                            color: _color?.line(context) ?? mineColor,
+                            width: 2,
+                          ),
                         ),
                       ),
                     ),
@@ -1168,6 +1193,7 @@ class _SecureChatScreenState extends State<SecureChatScreen>
                         ? 'Send private message'
                         : 'Send secure message',
                     filled: true,
+                    fill: _color?.deep,
                     onTap: _box.text.trim().isEmpty ? null : _send,
                   ),
                 ],

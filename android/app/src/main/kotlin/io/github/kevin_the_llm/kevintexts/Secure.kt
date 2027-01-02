@@ -139,6 +139,7 @@ object Secure {
         SealedFile(context, "mls").write(null)
         SecureChats(context).wipe()
         Pins(context).dropSecure()
+        ChatColors(context).dropSecure()
         Snoozes(context).dropSecure()
         Drafts(context).forgetSecure()
         // A new login may be another relay, or a fresh inbox numbered from 1.
@@ -820,6 +821,7 @@ object Secure {
             Drafts(it).forget("s:$chatId")
             Notifier(it).cancelSecure(chatId)
             Pins(it).setPinned(Logic.secureKey(chatId), false)
+            ChatColors(it).set(Logic.secureKey(chatId), null)
             Snoozes(it).set(Logic.secureKey(chatId), null)
         }
         synchronized(told) { told.remove(chatId) }

@@ -85,6 +85,7 @@ class _GroupDetailsScreenState extends State<GroupDetailsScreen> {
                 name: title,
                 seed: widget.addresses.first,
                 size: 88,
+                chatKey: 't:${widget.threadId}',
               ),
             ),
             const SizedBox(height: 12),

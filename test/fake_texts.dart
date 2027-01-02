@@ -603,6 +603,23 @@ class FakeTexts implements TextsApi {
   /// [threadList].
   final securePins = <String, int>{};
 
+  /// The picked chat colors, by chat key. [colorFails]: a save throws.
+  final savedColors = <String, String>{};
+  bool colorFails = false;
+
+  @override
+  Future<Map<String, String>> chatColors() async => Map.of(savedColors);
+
+  @override
+  Future<void> setChatColor(String key, String? color) async {
+    if (colorFails) throw StateError('no save');
+    if (color == null) {
+      savedColors.remove(key);
+    } else {
+      savedColors[key] = color;
+    }
+  }
+
   /// [setPinned] throws.
   bool pinFails = false;
 

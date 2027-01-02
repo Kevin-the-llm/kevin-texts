@@ -117,7 +117,8 @@ class ChatWidget : AppWidgetProvider() {
                     .putExtra(Notifier.THREAD, chat.threadId)
                     .putExtra(Notifier.NUMBERS, chat.numbers.toTypedArray())
                 views.setTextViewText(R.id.chat_widget_name, chat.title)
-                views.setImageViewBitmap(R.id.chat_widget_face, Faces.round(context, chat.title, chat.seed))
+                views.setImageViewBitmap(R.id.chat_widget_face, Faces.round(context, chat.title,
+                    chat.seed, ChatColors(context).fillOf(chat.threadId)))
                 views.setContentDescription(R.id.chat_widget_root, "Open the chat with " + chat.title)
             } else {
                 views.setTextViewText(R.id.chat_widget_name, "Kevin Texts")
@@ -128,7 +129,7 @@ class ChatWidget : AppWidgetProvider() {
             manager.updateAppWidget(id, views)
         }
 
-        /** A group chat got another name: show it on that chat's widgets. */
+        /** A chat got another name or color: show it on that chat's widgets. */
         fun rename(context: Context, threadId: Long, title: String) {
             val manager = AppWidgetManager.getInstance(context) ?: return
             val pins = Pins(context)
