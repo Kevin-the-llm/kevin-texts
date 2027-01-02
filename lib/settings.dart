@@ -19,6 +19,7 @@ import 'secure_screens.dart';
 import 'spam.dart';
 import 'texts.dart';
 import 'trash.dart';
+import 'web_card.dart';
 
 /// Setting keys that the phone side (Kotlin, AppSettings) reads.
 const lockWordsSetting = 'lock_words'; // "hide"
@@ -88,6 +89,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     deliverySetting,
     secureReceiptsSetting,
     memoryRuleSetting,
+    websitePreviewsSetting,
   ];
 
   @override
@@ -242,6 +244,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _say('That did not work. Try again.');
       return false;
     }
+  }
+
+  /// Previews made before the switch moved must not stay.
+  Future<bool> _startPreviewsAgain(bool on) async {
+    forgetWebsitePreviews();
+    return true;
   }
 
   /// The background rescan as last read. Null: not read yet.
@@ -743,6 +751,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onTap: _preparing || _rescan?.running == true
                     ? null
                     : _rescanAll,
+              ),
+            if (kevinOn)
+              _switch(
+                websitePreviewsSetting,
+                'Website previews',
+                'Shows the title and picture of a website under a link from '
+                    'you or a contact. Your Kevin server opens the website, '
+                    'not this phone. Never in private chats.',
+                isOn: (v) => v != 'off',
+                store: (on) => on ? null : 'off',
+                ask: _startPreviewsAgain,
               ),
           ],
           head('Texts'),

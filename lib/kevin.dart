@@ -484,6 +484,10 @@ abstract interface class Kevin {
   /// link-peek service, with Kevin's login. Not Kevin: no model reads it. Null if
   /// the server found no place.
   Future<MapPlace?> peekLink(String url);
+
+  /// The preview of the website at [url], from the same service. The server
+  /// asks the website. Null if it has no preview.
+  Future<WebPreview?> peekWebsite(String url);
 }
 
 /// What Kevin's login needs to remember. Tests use a map.
@@ -861,4 +865,8 @@ class HomeKevin implements Kevin {
 
   @override
   Future<MapPlace?> peekLink(String url) => _guard((api) => api.peekLink(url));
+
+  @override
+  Future<WebPreview?> peekWebsite(String url) =>
+      _guard((api) => api.peekWebsite(url));
 }

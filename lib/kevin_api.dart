@@ -507,21 +507,35 @@ class KevinApi {
 
   /// Ask the link-peek server where a short Google Maps link goes. The
   /// server asks Google; the phone never does. Null: no place was found.
-  /// It runs with no tap, so a "no login" from it never ends the person's
-  /// Kevin login: only Kevin's own server can say that.
-  Future<MapPlace?> peekLink(String url) async {
-    final links = await _linksBase();
-    if (links == null) throw KevinError(404, 'The place was not found.');
+  Future<MapPlace?> peekLink(String url) async =>
+      MapPlace.fromJson(await _askLinkPeek(url));
+
+  /// Ask the link-peek server for the preview of a website. Null: it has
+  /// none, or the server is too old to make one (it refuses the link).
+  Future<WebPreview?> peekWebsite(String url) async {
     try {
-      final json = await _call(
+      return WebPreview.fromJson(await _askLinkPeek(url));
+    } on KevinError catch (error) {
+      if (error.status == 400) return null;
+      rethrow;
+    }
+  }
+
+  /// One call to link-peek. It runs with no tap, so a "no login" from it
+  /// never ends the person's Kevin login: only Kevin's own server can say
+  /// that.
+  Future<dynamic> _askLinkPeek(String url) async {
+    final links = await _linksBase();
+    if (links == null) throw KevinError(404, 'The link was not found.');
+    try {
+      return await _call(
         'POST',
         '/api/link/peek',
         body: {'url': url},
         at: links,
       );
-      return MapPlace.fromJson(json);
     } on SignedOut {
-      throw KevinError(401, 'The place was not found.');
+      throw KevinError(401, 'The link was not found.');
     }
   }
 
@@ -614,7 +628,7 @@ class KevinApi {
 
   /// One call to the errands address, where Kevin's inbox is too. Most run
   /// with no tap, so a "no login" from it
-  /// never ends the person's Kevin login, as in [peekLink].
+  /// never ends the person's Kevin login, as in [_askLinkPeek].
   Future<dynamic> _callInbox(
     String method,
     String path, {

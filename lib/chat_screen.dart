@@ -27,6 +27,7 @@ import 'snooze.dart';
 import 'spam.dart';
 import 'texts.dart';
 import 'voice.dart';
+import 'web_card.dart';
 import 'when.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -1441,8 +1442,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// A short map link in [t] may go to the home server for its place card:
-  /// only the person's own texts and saved contacts' texts, never a private
+  /// A link in [t] may go to the home server for its place card or website
+  /// preview: only the person's own texts and saved contacts' texts, never a private
   /// chat or words that came from one, and never with Kevin off.
   /// [newestMine]: see [_newestMine].
   bool _mayLookUp(TextMessage t, Set<String> newestMine) {
@@ -2061,7 +2062,8 @@ class _Bubble extends StatelessWidget {
   /// A tap on a phone number in the words.
   final void Function(String number) onPhoneNumber;
 
-  /// For the place card of a short map link (see [MapCard]).
+  /// For the place card of a short map link (see [MapCard]) and the website
+  /// preview (see [WebCard]).
   final Kevin? kevin;
   final bool mayLookUp;
 
@@ -2183,6 +2185,9 @@ class _Bubble extends StatelessWidget {
     );
     final words = text.waiting ? 'A picture text is on its way.' : text.body;
     final mapLink = words == text.body ? firstMapLink(words) : null;
+    final webLink = mapLink == null && words == text.body && mayLookUp
+        ? firstWebLink(words)
+        : null;
     return Column(
       crossAxisAlignment: mine
           ? CrossAxisAlignment.end
@@ -2281,6 +2286,17 @@ class _Bubble extends StatelessWidget {
                       url: mapLink,
                       kevin: kevin,
                       mayLookUp: mayLookUp,
+                      width: width,
+                    ),
+                  ),
+                if (webLink != null)
+                  IgnorePointer(
+                    ignoring: onTap != null,
+                    child: WebCard(
+                      key: ValueKey(webLink),
+                      api: api,
+                      url: webLink,
+                      kevin: kevin!,
                       width: width,
                     ),
                   ),
