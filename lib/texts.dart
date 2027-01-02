@@ -566,8 +566,14 @@ class Launch {
     this.newChat = false,
     this.alone = 0,
     this.tooLong,
+    this.textKey,
+    this.textTime,
   });
   final int? threadId;
+
+  /// Kevin's link to one text of the chat: its key and its time in ms.
+  final String? textKey;
+  final int? textTime;
   final List<String> to;
   final String? body;
 
@@ -597,7 +603,14 @@ class Launch {
     final thread = m['thread'];
     final to = _strings(m['to']);
     // A widget names the chat and, in case that chat is gone, its numbers.
-    if (thread is int) return Launch(threadId: thread, to: to);
+    if (thread is int) {
+      return Launch(
+        threadId: thread,
+        to: to,
+        textKey: m['text'] as String?,
+        textTime: m['textTime'] as int?,
+      );
+    }
     final body = m['body'];
     if (to.isEmpty && body is! String) return null;
     return Launch(to: to, body: body is String ? body : null);

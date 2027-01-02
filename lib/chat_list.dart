@@ -1522,7 +1522,15 @@ class _ChatListScreenState extends State<ChatListScreen>
       // The person opened a chat (or another screen) while this one was
       // looked up. Taking it away now would close their keyboard.
       if (listWasOnTop && !_listIsOnTop()) return;
-      _open(id, title, addresses, names: names, draft: launch.body);
+      _open(
+        id,
+        title,
+        addresses,
+        names: names,
+        draft: launch.body,
+        startKey: launch.textKey,
+        startTime: launch.textTime,
+      );
     } catch (_) {
       // A launch that can't be read opens the list, which is on screen.
     }
@@ -1652,6 +1660,7 @@ class _ChatListScreenState extends State<ChatListScreen>
     bool kevinOff = false,
     ChatSearch? search,
     String? startKey,
+    int? startTime,
   }) {
     _clearBar();
     // The chat may be open with words typed: keep them (before it closes).
@@ -1680,6 +1689,7 @@ class _ChatListScreenState extends State<ChatListScreen>
               draft: merged.words,
               search: search,
               startKey: startKey,
+              startTime: startTime,
               pictures: merged.pictures,
               now: widget.now,
               onForward: (share, {required kevinOff}) =>

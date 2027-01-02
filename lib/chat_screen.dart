@@ -48,6 +48,7 @@ class ChatScreen extends StatefulWidget {
     this.kevinOff = false,
     this.search,
     this.startKey,
+    this.startTime,
     this.onForward,
   });
   final TextsApi api;
@@ -55,8 +56,14 @@ class ChatScreen extends StatefulWidget {
   /// The search this chat was opened from. Null: it was not.
   final ChatSearch? search;
 
-  /// Open at the text with this key (a starred one). Null: at the newest.
+  /// Open at the text with this key (a starred one, or one that Kevin links
+  /// to). Null: at the newest.
   final String? startKey;
+
+  /// The time in ms of that text. The phone can give a deleted text's id to a
+  /// new one, so the chat opens at the newest when it does not match. Null:
+  /// the caller knows that the text is there.
+  final int? startTime;
 
   /// Let the person pick a chat for texts from this one. [kevinOff]: some of
   /// the words may be from a private chat, so Kevin must not read them there.
@@ -641,6 +648,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() {
         _texts = texts;
+        if (_startKey != null && !_hasStartText(texts)) {
+          _startKey = null;
+          _textLimit = _usualTextLimit;
+        }
         _error = null;
         // A picked text can be gone: deleted, or now shown as a reaction.
         final shownKeys = {for (final text in _shownTexts()) text.key};
@@ -655,6 +666,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     } catch (_) {
       if (mounted) setState(() => _error = 'The app could not read this chat.');
     }
+  }
+
+  /// Whether the text to start at is in [texts], at the time it should have.
+  bool _hasStartText(List<TextMessage> texts) {
+    final time = widget.startTime;
+    if (time == null) return true;
+    return texts.any(
+      (text) =>
+          text.key == _startKey && text.date.millisecondsSinceEpoch == time,
+    );
   }
 
   /// The texts with a star: key to time (see TextsApi.stars).
