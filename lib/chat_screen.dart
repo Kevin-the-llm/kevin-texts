@@ -739,7 +739,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // The phone gives a new text here another chat id, so this screen would
     // not show it. Words in the box are kept by staying open.
     final hasUnsent = _box.text.trim().isNotEmpty || _picked.isNotEmpty;
-    if (chatIsGone && !hasUnsent) {
+    // In a bubble there is no screen under this one.
+    if (chatIsGone && !hasUnsent && Navigator.of(context).canPop()) {
       Navigator.of(context).pop(true);
       return;
     }

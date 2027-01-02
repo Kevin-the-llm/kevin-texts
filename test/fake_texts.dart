@@ -891,6 +891,15 @@ class FakeTexts implements TextsApi {
   /// Each number the app gave the call app, and what the phone says.
   final called = <String>[];
   bool callAppOpens = true;
+  /// The phone has a page for bubbles, and how often it was opened.
+  bool hasBubbles = true;
+  int bubbleSettingsOpened = 0;
+  @override
+  Future<bool> openBubbleSettings() async {
+    if (hasBubbles) bubbleSettingsOpened++;
+    return hasBubbles;
+  }
+
   @override
   Future<bool> openCallApp(String number) async {
     called.add(number);

@@ -56,6 +56,11 @@ for reading, changing and building the app and its servers.
   texts, the Send button and the chat's round picture take the color, also on
   the widget and in the share menu. It stays on this phone. A private chat
   stays dark, so it never looks like another kind of chat.
+- **Chat bubbles.** On Android 11 and newer, tap the bubble button on a
+  text's notification to float that chat over other apps. Drag it to the
+  bottom to take it away. Settings > Chat bubbles opens the phone's own page
+  for them. Secure and private chats have none, nor a chat Kevin thinks is
+  spam, and there are none while words are hidden in notifications.
 - **Calls.** In a plain text chat with one person, the phone button at the
   top opens the phone's own call app with the number filled in. The call
   starts when you tap call there.
