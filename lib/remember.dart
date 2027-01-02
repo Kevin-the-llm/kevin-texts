@@ -368,13 +368,18 @@ Map<String, Object?>? memoryItem(MemoryChat chat, List<TextMessage> texts) {
   return {
     'source': 'text',
     // The time too: another phone with this login has its own numbers.
-    'source_id': '${chat.id}.${last.key}.${sentAt.millisecondsSinceEpoch}',
+    'source_id': '${chat.id}.${_textId(last)}',
     'change': 'new',
     'written_by': 'others',
     'text': textForMemory(chat.names.join(', '), lines),
     'sent_at': sentAt.toIso8601String(),
+    // One for each line of the texts, so that Kevin can link to the right one.
+    'text_ids': [for (final text in withWords) _textId(text)],
   };
 }
+
+String _textId(TextMessage text) =>
+    '${text.key}.${text.date.millisecondsSinceEpoch}';
 
 /// The name of the person who sent [text], or their number.
 String _nameOf(TextMessage text, MemoryChat chat) {

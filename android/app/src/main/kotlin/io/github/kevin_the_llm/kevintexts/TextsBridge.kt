@@ -1163,7 +1163,12 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             Notifier.OPEN_THREAD -> {
                 val thread = intent.getLongExtra(Notifier.THREAD, -1)
                 val numbers = intent.getStringArrayExtra(Notifier.NUMBERS)?.toList() ?: emptyList()
-                if (thread >= 0) mapOf("thread" to thread, "to" to numbers) else null
+                val textTime = intent.getLongExtra(Notifier.TEXT_TIME, -1)
+                if (thread < 0) null else mapOf(
+                    "thread" to thread,
+                    "to" to numbers,
+                    "text" to intent.getStringExtra(Notifier.TEXT),
+                    "textTime" to textTime.takeIf { it >= 0 })
             }
             ChatShortcuts.NEW_CHAT -> mapOf("new" to true)
             Intent.ACTION_SENDTO, Intent.ACTION_SEND, Intent.ACTION_VIEW -> {

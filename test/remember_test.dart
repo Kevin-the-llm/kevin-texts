@@ -58,6 +58,10 @@ void main() {
         'Dana: Camping Saturday at 4\n'
         'Me: I bring the tent',
       );
+      expect(item['text_ids'], [
+        's2.${minutesAfterStart(1).millisecondsSinceEpoch}',
+        's3.${minutesAfterStart(2).millisecondsSinceEpoch}',
+      ]);
     });
 
     test('a picture text in the second it was switched on still goes', () async {

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kevintexts/chat_list.dart';
 import 'package:kevintexts/chat_search.dart';
 import 'package:kevintexts/look.dart';
+import 'package:kevintexts/texts.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_texts.dart';
@@ -52,6 +53,41 @@ void expectInView(WidgetTester tester, String words) {
 }
 
 void main() {
+  group('a link from Kevin', () {
+    // Text 5 of 400, far above the newest ones.
+    final textTime = DateTime(2026, 11, 1, 0, 4).millisecondsSinceEpoch;
+
+    Future<void> openLink(WidgetTester tester, int time) async {
+      final api = phoneWith(400, {4: 'Camping Saturday at 4'})
+        ..launch = Launch(threadId: 7, textKey: 's5', textTime: time);
+      await tester.pumpWidget(app(ChatListScreen(api: api, now: now)));
+      await tester.pumpAndSettle();
+      expect(api.openThread, 7);
+    }
+
+    testWidgets('opens the chat at the one text', (tester) async {
+      await openLink(tester, textTime);
+      expect(find.text('Camping Saturday at 4').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('opens the newest text when its text is gone', (tester) async {
+      // Another text has the key now.
+      await openLink(tester, textTime + 1);
+      expect(find.text('Plain line 399').hitTestable(), findsOneWidget);
+    });
+
+    test('has the text and its time', () {
+      final launch = Launch.fromMap({
+        'thread': 7,
+        'to': const <String>[],
+        'text': 's5',
+        'textTime': textTime,
+      });
+      expect(launch?.textKey, 's5');
+      expect(launch?.textTime, textTime);
+    });
+  });
+
   testWidgets('a chat opens at an old match, also past the first 200 texts', (
     tester,
   ) async {

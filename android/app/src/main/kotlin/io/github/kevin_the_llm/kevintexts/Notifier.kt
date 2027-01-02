@@ -445,6 +445,11 @@ class Notifier(private val context: Context) {
         const val REPLY = "io.github.kevin_the_llm.kevintexts.REPLY"
         const val MARK_READ = "io.github.kevin_the_llm.kevintexts.MARK_READ"
         const val THREAD = "thread"
+
+        /** Kevin's link to one text names it, like s12, with its time in ms
+         *  (KevinItems.kt in kevin-app). */
+        const val TEXT = "text"
+        const val TEXT_TIME = "text_time"
         const val ADDRESS = "address"
         const val CODE = "code"
 
