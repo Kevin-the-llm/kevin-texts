@@ -1145,7 +1145,7 @@ class _ChatListScreenState extends State<ChatListScreen>
         : await _sureOfAll(threads.length);
     if (!sure || !mounted) return;
     await _changeEach(chats, (chat) async {
-      await widget.api.deleteThread((chat as ChatThread).id);
+      await widget.api.moveToTrash((chat as ChatThread).id);
       return true;
     });
   }
@@ -1372,7 +1372,7 @@ class _ChatListScreenState extends State<ChatListScreen>
       if (pick == 'pin') {
         await widget.api.setPinned(archiveKey(t), !t.pinned);
       } else if (await _sure(t)) {
-        await widget.api.deleteThread(t.id);
+        await widget.api.moveToTrash(t.id);
       }
     } catch (_) {
       if (mounted) {
@@ -1386,14 +1386,14 @@ class _ChatListScreenState extends State<ChatListScreen>
 
   Future<bool> _sure(ChatThread t) => _askToDelete(
     'Delete this chat?',
-    'Every text in the chat with ${t.title} goes away from this '
-        'phone. You can\'t get them back.',
+    'The chat with ${t.title} goes to the Trash in Settings. You can get it '
+        'back for 30 days. Scheduled texts in it are deleted now.',
   );
 
   Future<bool> _sureOfAll(int count) => _askToDelete(
     'Delete $count chats?',
-    'Every text in these $count chats goes away from this phone. You can\'t '
-        'get them back.',
+    'They go to the Trash in Settings. You can get them back for 30 days. '
+        'Scheduled texts in them are deleted now.',
   );
 
   Future<bool> _askToDelete(String title, String words) async =>

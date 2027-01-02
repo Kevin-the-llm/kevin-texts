@@ -189,13 +189,13 @@ void main() {
     expect(find.text('Delete 2 chats?'), findsOneWidget);
     await tester.tap(find.text('Keep it'));
     await tester.pumpAndSettle();
-    expect(api.threadsDeleted, isEmpty);
+    expect(api.idsInTrash, isEmpty);
     expect(find.byType(SelectedMark), findsNWidgets(2));
 
     await tapAction(tester, 'Delete');
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
-    expect(api.threadsDeleted, [1, 3]);
+    expect(api.idsInTrash, [1, 3]);
     expect(find.text('Bo'), findsOneWidget);
   });
 
@@ -211,7 +211,7 @@ void main() {
       find.textContaining('Secure chats can\'t be deleted'),
       findsOneWidget,
     );
-    expect(api.threadsDeleted, isEmpty);
+    expect(api.idsInTrash, isEmpty);
 
     await tapAction(tester, 'Mark as unread');
     expect(secure.markedUnread, ['!secure']);

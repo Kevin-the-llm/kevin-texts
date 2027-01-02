@@ -73,6 +73,13 @@ for reading, changing and building the app and its servers.
   message that comes in brings it back for good (the app compares unread
   counts, not times: the phone moves a chat's time without a new message).
   Archived chats are at the end of the list and at the top of Settings.
+- **Trash.** A deleted chat stays in Trash, at the top of Settings, for 30
+  days. Restore it there, or delete it for good sooner. A new text from the
+  same person starts the chat again with only the new text; the older ones
+  stay in the trash. Its texts stay in the phone's own text store until they
+  are deleted for good, so another texting app can still show them. The app
+  clears old trash when it starts and when a text comes in. Single texts that
+  you delete don't go to the trash.
 - **Spam & blocked.** At the top of Settings. The settings button shows how
   many chats in it have new texts since you last looked there.
 - **Spam protection** (off until you turn it on in Settings). See below.

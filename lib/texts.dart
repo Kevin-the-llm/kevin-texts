@@ -472,6 +472,34 @@ class TextMessage {
   );
 }
 
+/// A chat in the trash, and how many texts of it are there.
+class TrashedChat {
+  const TrashedChat({
+    required this.chat,
+    required this.count,
+    required this.snippet,
+    required this.goneAt,
+  });
+  final ChatThread chat;
+  final int count;
+
+  /// The words of its newest text there.
+  final String snippet;
+
+  /// When it is deleted for good.
+  final DateTime goneAt;
+
+  static TrashedChat fromMap(Map<Object?, Object?> m) {
+    final chat = m['chat'], count = m['count'], goneAt = m['goneAt'];
+    return TrashedChat(
+      chat: ChatThread.fromMap(chat is Map ? chat : const {}),
+      count: count is int ? count : 0,
+      snippet: '${m['snippet'] ?? ''}',
+      goneAt: DateTime.fromMillisecondsSinceEpoch(goneAt is int ? goneAt : 0),
+    );
+  }
+}
+
 /// A text with a star, and the chat it is in.
 class StarredText {
   const StarredText(this.text, this.chat);
@@ -709,7 +737,19 @@ abstract interface class TextsApi {
   /// Mark the newest text that came in on a chat as not read. False if no
   /// text ever came in on it.
   Future<bool> markUnread(int threadId);
-  Future<void> deleteThread(int threadId);
+
+  /// Put a chat in the trash for 30 days. Its scheduled texts are deleted.
+  /// A text that comes later starts the chat again without the old texts.
+  Future<void> moveToTrash(int threadId);
+
+  /// The chats in the trash.
+  Future<List<TrashedChat>> trashedChats();
+
+  /// Take a chat out of the trash, back to where it was.
+  Future<void> restoreChat(int threadId);
+
+  /// Delete what the trash holds of a chat now. There is no way back.
+  Future<void> deleteForGood(int threadId);
 
   /// Hide the app from screenshots and screen recorders, or show it again.
   /// On while a private chat is on the screen.
@@ -1134,8 +1174,25 @@ class Texts implements TextsApi {
   }
 
   @override
-  Future<void> deleteThread(int threadId) =>
-      _methods.invokeMethod<void>('deleteThread', {'thread': threadId});
+  Future<void> moveToTrash(int threadId) =>
+      _methods.invokeMethod<void>('moveToTrash', {'thread': threadId});
+
+  @override
+  Future<List<TrashedChat>> trashedChats() async {
+    final found = await _methods.invokeListMethod<Object?>('trashedChats');
+    return [
+      for (final trashed in found ?? const [])
+        if (trashed is Map) TrashedChat.fromMap(trashed),
+    ];
+  }
+
+  @override
+  Future<void> restoreChat(int threadId) =>
+      _methods.invokeMethod<void>('restoreChat', {'thread': threadId});
+
+  @override
+  Future<void> deleteForGood(int threadId) =>
+      _methods.invokeMethod<void>('deleteForGood', {'thread': threadId});
 
   @override
   Future<void> setSecure(bool on) =>

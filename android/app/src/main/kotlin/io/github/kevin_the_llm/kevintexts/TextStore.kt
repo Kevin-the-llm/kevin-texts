@@ -72,6 +72,18 @@ data class Part(val id: Long, val mime: String, val name: String)
 class TextStore(private val context: Context) {
     private val cr get() = context.contentResolver
 
+    /** The chats in the trash. Every reader here leaves their texts out. */
+    private val trash: Map<Long, TrashedChat> by lazy { Trash(context).all() }
+
+    private fun isInTrash(threadId: Long, id: Long, date: Long, isMms: Boolean): Boolean =
+        trash[threadId]?.holds(id, date, isMms) ?: false
+
+    /** Ends a question about one chat's texts, so the trash is left out. */
+    private fun andNotInTrash(threadId: Long, isMms: Boolean): String {
+        val trashed = trash[threadId] ?: return ""
+        return " AND NOT " + trashed.whereHeld(isMms)
+    }
+
     fun threadIdFor(address: String): Long =
         Telephony.Threads.getOrCreateThreadId(context, address)
 
@@ -443,10 +455,12 @@ class TextStore(private val context: Context) {
         val id = arrayOf(threadId.toString())
         val newestSms = query(
             Telephony.Sms.THREAD_ID + " = ? AND " +
-                Telephony.Sms.TYPE + " = " + Telephony.Sms.MESSAGE_TYPE_INBOX, id, 1)
+                Telephony.Sms.TYPE + " = " + Telephony.Sms.MESSAGE_TYPE_INBOX +
+                andNotInTrash(threadId, isMms = false), id, 1)
         val newestMms = queryMms(
             Telephony.Mms.THREAD_ID + " = ? AND " +
-                Telephony.Mms.MESSAGE_BOX + " = " + Telephony.Mms.MESSAGE_BOX_INBOX, id, 1)
+                Telephony.Mms.MESSAGE_BOX + " = " + Telephony.Mms.MESSAGE_BOX_INBOX +
+                andNotInTrash(threadId, isMms = true), id, 1)
         val newest = (newestSms + newestMms).maxByOrNull { it.date } ?: return false
         val table = if (newest.mms) Telephony.Mms.CONTENT_URI else Telephony.Sms.CONTENT_URI
         val readColumn = if (newest.mms) Telephony.Mms.READ else Telephony.Sms.READ
@@ -492,6 +506,7 @@ class TextStore(private val context: Context) {
         for (text in textsWithIds(smsIds, mmsIds)) {
             val key = (if (text.mms) "m" else "s") + text.id
             if (dates[key] != text.date) continue
+            if (isInTrash(text.threadId, text.id, text.date, text.mms)) continue
             val chat = chats.getOrPut(text.threadId) { chatOf(who(text.threadId)) }
             found.add(mapOf("text" to toMap(text), "chat" to chat))
         }
@@ -510,11 +525,97 @@ class TextStore(private val context: Context) {
             null, null)
     }
 
+    /** A chat as it goes to the trash now: with every text it has. */
+    fun asTrashed(threadId: Long, now: Long): TrashedChat {
+        val sms = idsAndDates(Telephony.Sms.CONTENT_URI, threadId)
+        val mms = idsAndDates(Telephony.Mms.CONTENT_URI, threadId)
+        val newestSms = sms.maxOfOrNull { (_, date) -> date } ?: 0
+        val newestMmsSecond = mms.maxOfOrNull { (_, date) -> date } ?: 0
+        return TrashedChat(
+            threadId,
+            lastSmsId = sms.maxOfOrNull { (id, _) -> id } ?: 0,
+            lastMmsId = mms.maxOfOrNull { (id, _) -> id } ?: 0,
+            lastDate = maxOf(newestSms, newestMmsSecond * 1000),
+            deletedAt = now,
+        )
+    }
+
+    /** Row ids and times of a chat's texts ([where]: only some). A picture text's time is in seconds. */
+    private fun idsAndDates(table: Uri, threadId: Long, where: String = ""): List<Pair<Long, Long>> {
+        val found = ArrayList<Pair<Long, Long>>()
+        // Both tables have the same names for these columns.
+        cr.query(table, arrayOf(Telephony.Sms._ID, Telephony.Sms.DATE),
+            Telephony.Sms.THREAD_ID + " = ?" + where, arrayOf(threadId.toString()), null)?.use { c ->
+            while (c.moveToNext()) found.add(c.getLong(0) to c.getLong(1))
+        }
+        return found
+    }
+
+    /** True: the chat was deleted, and no text came since. */
+    private fun isAllInTrash(threadId: Long): Boolean =
+        trash.containsKey(threadId) && messages(threadId, 1).isEmpty()
+
+    /** True if the stored text [text] of a chat is in the trash. */
+    fun isInTrash(text: Uri, threadId: Long): Boolean {
+        val isMms = text.authority == "mms"
+        val id = text.lastPathSegment?.toLongOrNull() ?: return false
+        val trashed = trash[threadId] ?: return false
+        val table = if (isMms) Telephony.Mms.CONTENT_URI else Telephony.Sms.CONTENT_URI
+        val held = idsAndDates(table, threadId, " AND " + trashed.whereHeld(isMms))
+        return held.any { (heldId, _) -> heldId == id }
+    }
+
+    /** The keys ("s12", "m12") of the texts that [trashed] holds. */
+    fun textKeysIn(trashed: TrashedChat): List<String> {
+        val sms = idsAndDates(Telephony.Sms.CONTENT_URI, trashed.threadId,
+            " AND " + trashed.whereHeld(isMms = false))
+        val mms = idsAndDates(Telephony.Mms.CONTENT_URI, trashed.threadId,
+            " AND " + trashed.whereHeld(isMms = true))
+        return sms.map { (id, _) -> "s$id" } + mms.map { (id, _) -> "m$id" }
+    }
+
+    /** Delete the texts that [trashed] holds, for good. */
+    fun deleteTextsIn(trashed: TrashedChat) {
+        val thread = arrayOf(trashed.threadId.toString())
+        cr.delete(Telephony.Sms.CONTENT_URI,
+            Telephony.Sms.THREAD_ID + " = ? AND " + trashed.whereHeld(isMms = false), thread)
+        cr.delete(Telephony.Mms.CONTENT_URI,
+            Telephony.Mms.THREAD_ID + " = ? AND " + trashed.whereHeld(isMms = true), thread)
+    }
+
+    /** What is in the trash, in the shape the Flutter side reads. */
+    fun trashedChats(): List<Map<String, Any?>> {
+        val chats = ArrayList<Map<String, Any?>>()
+        for (trashed in trash.values) {
+            val count = textKeysIn(trashed).size
+            // Another app deleted them. The entry goes when its 30 days end.
+            if (count == 0) continue
+            chats.add(mapOf(
+                "chat" to chatOf(who(trashed.threadId)),
+                "count" to count,
+                "snippet" to (newestIn(trashed)?.preview() ?: ""),
+                "goneAt" to trashed.goneAt,
+            ))
+        }
+        return chats
+    }
+
+    private fun newestIn(trashed: TrashedChat): StoredText? {
+        val thread = arrayOf(trashed.threadId.toString())
+        val sms = query(Telephony.Sms.THREAD_ID + " = ? AND " +
+            trashed.whereHeld(isMms = false), thread, 1)
+        val mms = queryMms(Telephony.Mms.THREAD_ID + " = ? AND " +
+            trashed.whereHeld(isMms = true), thread, 1)
+        return (sms + mms).maxByOrNull { it.date }
+    }
+
     /** The newest [limit] texts of a thread, plain and picture, oldest first. */
     fun messages(threadId: Long, limit: Int): List<StoredText> {
         val id = arrayOf(threadId.toString())
-        val all = query(Telephony.Sms.THREAD_ID + " = ?", id, limit) +
-            queryMms(Telephony.Mms.THREAD_ID + " = ?", id, limit)
+        val all = query(
+            Telephony.Sms.THREAD_ID + " = ?" + andNotInTrash(threadId, isMms = false), id, limit) +
+            queryMms(
+                Telephony.Mms.THREAD_ID + " = ?" + andNotInTrash(threadId, isMms = true), id, limit)
         return all.sortedWith(compareBy({ it.date }, { it.id })).takeLast(limit.coerceIn(1, MAX_TEXTS))
     }
 
@@ -529,7 +630,7 @@ class TextStore(private val context: Context) {
                 Telephony.Sms.READ,
             ),
             Telephony.Sms.THREAD_ID + " = ? AND " + Telephony.Sms.TYPE + " = " +
-                Telephony.Sms.MESSAGE_TYPE_INBOX,
+                Telephony.Sms.MESSAGE_TYPE_INBOX + andNotInTrash(threadId, isMms = false),
             arrayOf(threadId.toString()),
             Telephony.Sms.DATE + " ASC, " + Telephony.Sms._ID + " ASC LIMIT " +
                 limit.coerceIn(1, 50),
@@ -548,10 +649,12 @@ class TextStore(private val context: Context) {
         val pattern = arrayOf(Logic.likePattern(words))
         val threads = HashSet<Long>()
         cr.query(Telephony.Sms.CONTENT_URI,
-            arrayOf(Telephony.Sms.THREAD_ID, Telephony.Sms.BODY),
+            arrayOf(Telephony.Sms.THREAD_ID, Telephony.Sms.BODY, Telephony.Sms._ID,
+                Telephony.Sms.DATE),
             Telephony.Sms.BODY + " LIKE ? ESCAPE '\\'", pattern, null)?.use { c ->
             while (c.moveToNext()) {
                 val body = c.getString(1) ?: continue
+                if (isInTrash(c.getLong(0), c.getLong(2), c.getLong(3), isMms = false)) continue
                 if (body.contains(words, ignoreCase = true)) threads.add(c.getLong(0))
             }
         }
@@ -565,12 +668,13 @@ class TextStore(private val context: Context) {
         val thread = threadId.toString()
         val found = ArrayList<StoredText>()
         found.addAll(query(
-            Telephony.Sms.THREAD_ID + " = ? AND " + Telephony.Sms.BODY + " LIKE ? ESCAPE '\\'",
+            Telephony.Sms.THREAD_ID + " = ? AND " + Telephony.Sms.BODY + " LIKE ? ESCAPE '\\'" +
+                andNotInTrash(threadId, isMms = false),
             arrayOf(thread, pattern), MAX_TEXTS))
         for (ids in mmsWithWords(words, arrayOf(pattern)).chunked(500)) {
             found.addAll(queryMms(
                 Telephony.Mms.THREAD_ID + " = ? AND " + Telephony.Mms._ID +
-                    " IN (" + ids.joinToString(",") + ")",
+                    " IN (" + ids.joinToString(",") + ")" + andNotInTrash(threadId, isMms = true),
                 arrayOf(thread), MAX_TEXTS))
         }
         return found.filter { it.body.contains(words, ignoreCase = true) }
@@ -592,13 +696,18 @@ class TextStore(private val context: Context) {
         return found
     }
 
-    /** The chats that the picture and group texts [ids] are in. */
+    /** The chats that the picture and group texts [ids] are in. Not those in the trash. */
     private fun threadsOfMms(ids: Set<Long>): Set<Long> {
         val threads = HashSet<Long>()
         for (chunk in ids.chunked(500)) {
-            cr.query(Telephony.Mms.CONTENT_URI, arrayOf(Telephony.Mms.THREAD_ID),
+            cr.query(Telephony.Mms.CONTENT_URI,
+                arrayOf(Telephony.Mms.THREAD_ID, Telephony.Mms._ID, Telephony.Mms.DATE),
                 Telephony.Mms._ID + " IN (" + chunk.joinToString(",") + ")", null, null)?.use { c ->
-                while (c.moveToNext()) threads.add(c.getLong(0))
+                while (c.moveToNext()) {
+                    val threadId = c.getLong(0)
+                    if (isInTrash(threadId, c.getLong(1), c.getLong(2) * 1000, isMms = true)) continue
+                    threads.add(threadId)
+                }
             }
         }
         return threads
@@ -609,10 +718,12 @@ class TextStore(private val context: Context) {
         val id = arrayOf(threadId.toString())
         val all = query(
             Telephony.Sms.THREAD_ID + " = ? AND " + Telephony.Sms.READ + " = 0 AND " +
-                Telephony.Sms.TYPE + " = " + Telephony.Sms.MESSAGE_TYPE_INBOX, id, limit) +
+                Telephony.Sms.TYPE + " = " + Telephony.Sms.MESSAGE_TYPE_INBOX +
+                andNotInTrash(threadId, isMms = false), id, limit) +
             queryMms(
                 Telephony.Mms.THREAD_ID + " = ? AND " + Telephony.Mms.READ + " = 0 AND " +
-                    Telephony.Mms.MESSAGE_BOX + " = " + Telephony.Mms.MESSAGE_BOX_INBOX, id, limit)
+                    Telephony.Mms.MESSAGE_BOX + " = " + Telephony.Mms.MESSAGE_BOX_INBOX +
+                    andNotInTrash(threadId, isMms = true), id, limit)
         return all.sortedWith(compareBy({ it.date }, { it.id })).takeLast(limit.coerceIn(1, MAX_TEXTS))
     }
 
@@ -764,13 +875,18 @@ class TextStore(private val context: Context) {
                 val pinned = pinRank >= 0
                 // Walking the rows is cheap; the work for each row is not.
                 if (limit != null && newest >= limit && !pinned) continue
+                // The phone's own row of this chat can show a text in the trash.
+                val isPartInTrash = trash.containsKey(id)
+                val newestText = if (isPartInTrash) messages(id, 1).lastOrNull() else null
+                if (isPartInTrash && newestText == null) continue
                 newest++
-                val date = c.getLong(1)
+                val date = newestText?.date ?: c.getLong(1)
                 val addresses = others(Logic.recipientIds(c.getString(3)).mapNotNull { numbers[it] })
                 // A picture text has no words in the thread table. Its words
                 // are kept until the chat changes, so the list does not read
                 // every picture chat again after each new text.
-                val snippet = c.getString(4)?.takeIf { it.isNotBlank() }
+                val snippet = newestText?.preview()
+                    ?: c.getString(4)?.takeIf { it.isNotBlank() }
                     ?: synchronized(snippets) { snippets[id]?.takeIf { it.first == date }?.second }
                     ?: (messages(id, 1).lastOrNull()?.preview() ?: "").also {
                         synchronized(snippets) { snippets[id] = date to it }
@@ -804,6 +920,7 @@ class TextStore(private val context: Context) {
             while (c.moveToNext()) {
                 if (c.getInt(1) <= 0) continue
                 val id = c.getLong(0)
+                if (isAllInTrash(id)) continue
                 dates[id] = c.getLong(2)
                 out.add(id to (unread[id] ?: 0))
             }
@@ -815,17 +932,21 @@ class TextStore(private val context: Context) {
 
     private fun unreadCounts(): Map<Long, Int> {
         val counts = HashMap<Long, Int>()
-        cr.query(Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms.THREAD_ID),
+        cr.query(Telephony.Sms.Inbox.CONTENT_URI,
+            arrayOf(Telephony.Sms.THREAD_ID, Telephony.Sms._ID, Telephony.Sms.DATE),
             Telephony.Sms.READ + " = 0", null, null)?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
+                if (isInTrash(id, c.getLong(1), c.getLong(2), isMms = false)) continue
                 counts[id] = (counts[id] ?: 0) + 1
             }
         }
-        cr.query(Telephony.Mms.Inbox.CONTENT_URI, arrayOf(Telephony.Mms.THREAD_ID),
+        cr.query(Telephony.Mms.Inbox.CONTENT_URI,
+            arrayOf(Telephony.Mms.THREAD_ID, Telephony.Mms._ID, Telephony.Mms.DATE),
             Telephony.Mms.READ + " = 0", null, null)?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
+                if (isInTrash(id, c.getLong(1), c.getLong(2) * 1000, isMms = true)) continue
                 counts[id] = (counts[id] ?: 0) + 1
             }
         }

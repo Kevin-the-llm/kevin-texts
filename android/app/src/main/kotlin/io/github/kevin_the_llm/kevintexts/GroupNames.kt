@@ -9,6 +9,7 @@ import android.content.Context
  * same as the pins. (Named for groups, which had names first.)
  */
 class GroupNames(context: Context) {
+    private val app = context.applicationContext
     private val prefs = context.getSharedPreferences("kevintexts", Context.MODE_PRIVATE)
 
     fun of(threadId: Long): String? =
@@ -30,6 +31,20 @@ class GroupNames(context: Context) {
         prefs.edit().apply {
             if (clean.isEmpty()) remove(key(threadId)) else putString(key(threadId), clean)
         }.apply()
+    }
+
+    /** Name a chat (null: no name), everywhere its title shows. */
+    fun rename(threadId: Long, name: String?) {
+        val before = of(threadId)
+        set(threadId, name)
+        if (of(threadId) != before) showNewLook(threadId)
+    }
+
+    /** A chat's name or color changed: show it on its widgets and shortcut. */
+    fun showNewLook(threadId: Long) {
+        val who = TextStore(app).who(threadId)
+        ChatWidget.rename(app, threadId, who.title.ifBlank { "No number" })
+        ChatShortcuts(app).rename(who)
     }
 
     companion object {

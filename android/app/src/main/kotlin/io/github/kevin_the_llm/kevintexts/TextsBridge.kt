@@ -94,6 +94,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 Log.i(Sender.TAG, "no tidy of old sends: " + e.javaClass.simpleName)
             }
         }
+        ChatRemoval.deleteOldSoon(app)
         // Android drops the alarm when the person stops the app in the phone's
         // settings. Send what is late, and set it again.
         Work.thread.execute {
@@ -370,22 +371,16 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()
                 background(result) { TextStore(activity).markThreadUnread(thread) }
             }
-            "deleteThread" -> {
-                val thread = (call.argument<Number>("thread") ?: -1).toLong()
-                background(result) {
-                    // Only here: after deleting texts one by one, a scheduled
-                    // text still goes out.
-                    ScheduledTexts(activity).removeThread(thread)
-                    ScheduledSender(activity).setAlarm()
-                    deleteChat(thread)
-                    true
-                }
-            }
+            "moveToTrash" -> changeTrash(call, result) { removal, thread -> removal.moveToTrash(thread) }
+            "restoreChat" -> changeTrash(call, result) { removal, thread -> removal.restore(thread) }
+            "deleteForGood" ->
+                changeTrash(call, result) { removal, thread -> removal.deleteForGood(thread) }
+            "trashedChats" -> background(result, Work.read) { TextStore(activity).trashedChats() }
             "deleteTexts" -> {
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()
                 val smsIds = numbers(call, "sms")
                 val mmsIds = numbers(call, "mms")
-                background(result) { deleteTexts(thread, smsIds, mmsIds) }
+                background(result) { ChatRemoval(activity).deleteTexts(thread, smsIds, mmsIds) }
             }
             "stars" -> {
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()
@@ -587,7 +582,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 val color = call.argument<String>("color")
                 background(result) {
                     ChatColors(activity).set(key, color)
-                    Logic.archivedThread(key)?.let { showNewLook(it) }
+                    Logic.archivedThread(key)?.let { GroupNames(activity).showNewLook(it) }
                     null
                 }
             }
@@ -599,7 +594,7 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
                 val thread = (call.argument<Number>("thread") ?: -1).toLong()
                 val name = call.argument<String>("name")
                 background(result) {
-                    nameGroup(thread, name)
+                    GroupNames(activity).rename(thread, name)
                     // The chat list reads the chats again.
                     main.post(tell)
                     GroupNames(activity).of(thread)
@@ -613,6 +608,20 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
             }
             "contacts" -> background(result) { Contacts(activity).all() }
             else -> result.notImplemented()
+        }
+    }
+
+    /** Do [change] to the trash, and let the screens read the chats again. */
+    private fun changeTrash(
+        call: MethodCall,
+        result: MethodChannel.Result,
+        change: (ChatRemoval, Long) -> Unit,
+    ) {
+        val thread = (call.argument<Number>("thread") ?: -1).toLong()
+        background(result) {
+            change(ChatRemoval(activity), thread)
+            main.post(tell)
+            true
         }
     }
 
@@ -712,45 +721,6 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
     private fun numbers(call: MethodCall, name: String): List<Long> =
         (call.argument<List<*>>(name) ?: emptyList<Any>()).filterIsInstance<Number>().map { it.toLong() }
 
-    /** Delete a chat with everything the app keeps about it. On Work.thread. */
-    private fun deleteChat(thread: Long) {
-        Pins(activity).setPinned(Logic.textKey(thread), false)
-        ChatColors(activity).set(Logic.textKey(thread), null)
-        // Before the texts go: the widget's title comes from the chat's people.
-        nameGroup(thread, null)
-        ChatShortcuts(activity.applicationContext).remove(thread)
-        ReactionLinks(activity).clear(thread)
-        Stars(activity).clear(thread)
-        Drafts(activity).forget("t:$thread")
-        Snoozes(activity).set(Logic.textKey(thread), null)
-        AppSettings(activity).forgetMemory(thread)
-        Sims(activity).choose(thread, Sims.PHONE_CHOICE)
-        TextStore(activity).deleteThread(thread)
-        Notifier(activity).cancel(thread)
-        ChatShortcuts(activity.applicationContext).showRecent()
-    }
-
-    /**
-     * Delete some texts of a chat. True if they were its last ones: Android
-     * drops a chat with no texts, so what the app keeps about it goes too.
-     * On Work.thread, so no new text can come in between.
-     */
-    private fun deleteTexts(thread: Long, smsIds: List<Long>, mmsIds: List<Long>): Boolean {
-        val store = TextStore(activity)
-        val inChat = store.messages(thread, smsIds.size + mmsIds.size + 1).size
-        if (inChat <= smsIds.size + mmsIds.size) {
-            deleteChat(thread)
-            return true
-        }
-        val allGone = store.deleteTexts(smsIds, mmsIds)
-        val textKeys = smsIds.map { "s$it" } + mmsIds.map { "m$it" }
-        ReactionLinks(activity).forgetTexts(thread, textKeys.toSet())
-        for (textKey in textKeys) Stars(activity).set(thread, textKey, null)
-        // Last, so a text that is gone leaves no star or link behind.
-        if (!allGone) throw IllegalStateException("texts left")
-        return false
-    }
-
     /** What waits for the person's answer about the shared folder (Android 8 and 9). */
     private var saveAnswer: MethodChannel.Result? = null
     private var saveIds: List<Long> = emptyList()
@@ -775,23 +745,6 @@ class TextsBridge(private val activity: Activity, messenger: BinaryMessenger) :
         saveAnswer = null
         if (granted(Manifest.permission.WRITE_EXTERNAL_STORAGE)) saveMedia(saveIds, result)
         else result.success(0)
-    }
-
-    /** Name a chat (null: no name), everywhere its title shows. */
-    private fun nameGroup(thread: Long, name: String?) {
-        val app = activity.applicationContext
-        val names = GroupNames(app)
-        val before = names.of(thread)
-        names.set(thread, name)
-        if (names.of(thread) != before) showNewLook(thread)
-    }
-
-    /** A chat's name or color changed: show it on its widgets and shortcut. */
-    private fun showNewLook(thread: Long) {
-        val app = activity.applicationContext
-        val who = TextStore(app).who(thread)
-        ChatWidget.rename(app, thread, who.title.ifBlank { "No number" })
-        ChatShortcuts(app).rename(who)
     }
 
     /**

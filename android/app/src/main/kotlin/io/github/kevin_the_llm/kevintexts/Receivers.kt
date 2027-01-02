@@ -46,6 +46,7 @@ class SmsReceiver : BroadcastReceiver() {
                 } else {
                     MemoryJob.textChanged(app)
                     SpamHold.afterSave(app, saved.threadId) { pending.finish() }
+                    ChatRemoval.deleteOldSoon(app)
                 }
             } catch (e: RuntimeException) {
                 Log.e(Sender.TAG, "a text was not saved: " + e.javaClass.simpleName)
